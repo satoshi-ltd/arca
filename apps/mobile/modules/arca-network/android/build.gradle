@@ -6,7 +6,7 @@ group = 'expo.modules.arcanetwork'
 version = '0.10.27'
 android {
   namespace 'expo.modules.arcanetwork'
-  defaultConfig { versionCode 28; versionName '0.10.27' }
+  defaultConfig { versionCode 34; versionName '0.10.27' }
 }
 dependencies {
   implementation("com.facebook.react:react-android")
