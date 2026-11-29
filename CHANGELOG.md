@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.18 — 2026-11-29
+
+- A web sign-in request on desktop and on the phone now opens with the number field focused, so you can type the browser's number straight away. Before, Deny had focus and a reflexive Enter turned the request down. On the phone, each new request brings the number pad back up.
+
+Needs: native build
+
 ## 0.10.17 — 2026-11-26
 
 - On the phone, a film or show opens with its poster, title, facts and languages on the backdrop, as on desktop and the Fold, instead of a thin strip of picture with the poster hanging below it.

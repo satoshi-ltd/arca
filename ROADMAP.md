@@ -79,6 +79,32 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
   `bug · agent · normal · native` · small
   The credential is stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so a background task that starts on a locked phone cannot load it and ends as failed. Accept: after-first-unlock, this device only, re-saved once, pinned by a test; in the same change `NSAllowsLocalNetworking` replaces `NSAllowsArbitraryLoads` (the native module already refuses plain HTTP outside verified addresses) and the config test pins it.
 
+### Typing flow
+
+- **UX-APPROVAL-OVER-PALETTE** — The sign-in approval waits for the palette and Quick Look to close
+  `bug · agent · normal` · small
+  The approval poll checks only `#dialog`, so the prompt can open over the open palette or Quick Look; the palette's document keydown then takes Enter (runs its own action behind the prompt, Allow never submits), against SPEC's "Other open modals take precedence". Accept: the poll waits while either is open, or the palette ignores keys from inside `#dialog`, with a test.
+
+- **UX-PATH-FOCUS** — Path dialogs open on their field in the native app
+  `bug · agent · normal` · small
+  `pathInput` puts the picker button before the input, so Locate folder, Change folder location, Enable hub backup and a sync destination open on the button and a mouse-opened dialog ends with nothing focused, against SPEC's "it comes last in the tab order so a dialog still opens on its first field". Accept: the picker follows the input in the markup with its look unchanged, and a test shows each dialog opening on the path field.
+
+- **UX-CODE-RETRY** — A rejected pairing code clears its cells and focuses the first
+  `feature · agent · normal` · small
+  The web login already does this; the desktop Connect/Reconnect dialog and the wizard's pairing step keep the stale digits, and the phone's pairing clears them with the keyboard down. On a reconnect, or back on the wizard step, the address is already filled yet focus lands on it rather than the code. Accept: on all three a wrong code clears and focuses the first cell; with the address filled the code has focus on open (SPEC's wizard "first field" becomes "first empty field").
+
+- **UX-RENAME-SELECT** — Renaming selects the name, not the extension
+  `feature · agent · normal` · small
+  Desktop Rename file, Rename shared folder and Rename playlist, and Change hub address, select nothing, so behaviour differs between WebKit and WebView2 and `.jpg` gets typed over or kept by accident; the phone's Rename sheet opens with the keyboard down, caret at the end. Accept: desktop selects the name up to the last dot (a folder, a playlist or an address entirely); the phone's Rename and Change hub address sheets open focused with the same selection.
+
+- **UX-MOBILE-RETURN** — The phone's Return key moves on or submits
+  `feature · agent · low` · small
+  Return only hides the keyboard in Pairing (address → code → name → Pair), Rename, Change hub address (no URL keyboard either), the share picker's New folder and a typed-name confirmation; the pairing name field does not capitalise words as Settings does. The playlist name sheet is the pattern: `returnKeyType` plus `onSubmitEditing` guarded by the same condition as the button. Accept: each field chains or submits only when its button would be enabled, pinned by tests.
+
+- **UX-ERASE-FOCUS** — Erase this device opens on the typed-name field
+  `decision · maintainer · low` · small
+  SPEC gives Cancel focus on open; Delete shared folder, with the same kind of field, opens on the field. Erase stays disabled until the name matches, so focusing the field cannot erase by accident. Decide whether both match.
+
 ### Reliability — normal
 
 - **TEST-TIMING-FLAKES** — Two tests that fail under a slow runner pass reliably

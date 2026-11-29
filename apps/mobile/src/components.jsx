@@ -543,7 +543,7 @@ export function StepIndicator({ step, count = 3 }) {
     </View>
   );
 }
-export function CodeInput({ label, hint, error, value, onChangeText, editable = true, eyebrow = false, autofill = true }) {
+export function CodeInput({ label, hint, error, value, onChangeText, editable = true, eyebrow = false, autofill = true, autoFocus = false }) {
   const { s, c } = useDesign();
   const [focused, setFocused] = useState(false);
   const input = useRef(null);
@@ -592,6 +592,7 @@ export function CodeInput({ label, hint, error, value, onChangeText, editable = 
             ref={input}
             value={value}
             editable={editable}
+            autoFocus={autoFocus}
             accessibilityLabel={label}
             accessibilityHint={error || hint}
             onChangeText={(next) =>
@@ -2021,8 +2022,10 @@ export function ApprovalSheet({
       </Text>
       <View style={s.requestReference}>
         <CodeInput
+          key={request.id}
           eyebrow
           autofill={false}
+          autoFocus
           label="Type the browser’s number"
           value={reference}
           onChangeText={setReference}

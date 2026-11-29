@@ -156,7 +156,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.17";
+const APP_VERSION = "0.10.18";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -12228,7 +12228,7 @@ async function checkWebApprovals(asked = false) {
         approvalModal = null;
         void closeDialog();
       });
-    cancel.focus();
+    $('#dialog-content [data-code="approval"]').focus();
   } catch {
     /* Offline/older hubs keep their existing sign-in path. */
   } finally {

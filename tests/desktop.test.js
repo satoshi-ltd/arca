@@ -5505,7 +5505,7 @@ test("web approval uses the shared confirmation and closes after another machine
   );
   assert.equal(w.document.querySelector("#dialog-content .request-number"), null, "the prompt never shows the number");
   assert.match(w.document.querySelector("#dialog-content .request-reference").textContent, /Type the browser’s number/);
-  assert.equal(w.document.activeElement, w.document.querySelector("#cancel-dialog"), "Deny is the focused default");
+  assert.equal(w.document.activeElement, cells[0], "the first digit is focused so the number can be typed at once");
   assert.equal(w.document.querySelector("#submit-dialog").disabled, true, "Allow stays off until six digits are typed");
   assert.deepEqual(cells.map((cell) => cell.getAttribute("autocomplete")), Array(6).fill("off"), "the approval field never offers a one-time-code suggestion");
   cells[0].value = "0";
