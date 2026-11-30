@@ -50,6 +50,6 @@ test("onboarding warns before Start syncing when the ticked folders do not fit, 
   assert.match(screen, /import \{ notEnoughSpace, spaceShort \} from "\.\/space\.js";/);
   assert.match(screen, /const needed = downloadBytes\(chosen, modes\);\s+const short = spaceShort\(needed, free\);/, "recomputed on every tick and Stream choice");
   assert.match(screen, /<Text style=\{\[s\.caption, s\.centerText, short && s\.errorText\]\}>\s+\{short \? \(\s+notEnoughSpace\(needed, free\)/);
-  assert.match(screen, /disabled=\{!chosen\.length \|\| short\}\s+reason=\{short \? notEnoughSpace\(needed, free\) : undefined\}/, "screen readers hear why Start syncing is off");
-  assert.match(screen, /<Button\s+label="Skip for now"\s+ghost\s+busy=\{busy\}\s+onPress=\{skip\}/, "Skip for now stays available");
+  assert.match(screen, /disabled=\{locked \|\| !chosen\.length \|\| short\}\s+reason=\{short \? notEnoughSpace\(needed, free\) : undefined\}/, "screen readers hear why Start syncing is off");
+  assert.match(screen, /<Button\s+label="Skip for now"\s+ghost\s+disabled=\{locked\}\s+busy=\{running === "skip"\}\s+onPress=\{skip\}/, "Skip for now stays available when space is short");
 });

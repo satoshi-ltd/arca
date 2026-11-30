@@ -35,7 +35,7 @@ test("a sheet's commit buttons show their own busy state", () => {
 });
 
 test("a sheet is busy, locked open and shows an error only for an action it started", () => {
-  assert.match(app, /setActionSheet\(openSheet\.current\);\s+setBusy\(true\);/, "each action remembers the sheet open when it started");
+  assert.match(app, /setActionSheet\(openSheet\.current\);\s+setActionKey\(options\.key \|\| null\);\s+setBusy\(true\);/, "each action remembers the sheet open when it started");
   assert.match(app, /const ownSheet = !!shownSheet && actionSheet === shownSheet;\s+const sheetBusy = busy && ownSheet;/);
   assert.match(app, /videoSheet\(shownSheet\)\)\}\s+busy=\{sheetBusy\}\s+notice=\{!!error && ownSheet && <ErrorNotice error=\{error\} retry=\{retryAction\.current\} \/>\}/);
   assert.doesNotMatch(app, /\{!!error && shownSheet\.kind !== "folder-actions"/);

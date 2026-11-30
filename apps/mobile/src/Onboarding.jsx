@@ -28,7 +28,8 @@ export function Onboarding({
   back,
   catalog,
   free,
-  busy,
+  locked,
+  running,
   start,
   pair,
   download,
@@ -79,7 +80,8 @@ export function Onboarding({
           label="Get started"
           primary
           icon="arrow-right"
-          busy={busy}
+          disabled={locked}
+          busy={running === "start"}
           onPress={start}
         />
       </>
@@ -95,7 +97,8 @@ export function Onboarding({
           code={code}
           setCode={setCode}
           codeError={codeError}
-          busy={busy}
+          busy={running === "pair"}
+          blocked={locked}
           back={back}
           pair={pair}
         />
@@ -126,7 +129,7 @@ export function Onboarding({
         </Text>
       </View>
       {!catalog ? (
-        <Button label="Load folders" onPress={retry} busy={busy} />
+        <Button label="Load folders" onPress={retry} disabled={locked} busy={running === "retry"} />
       ) : !folders.length ? (
         <InlineMessage>
           Your hub has no shared folders yet. Add one on the hub, then choose it here.
@@ -141,7 +144,7 @@ export function Onboarding({
               selectable
               selected={selected.includes(folder.id)}
               disabled={
-                busy || !!folder.policyError || !Number.isFinite(folder.bytes)
+                locked || !!folder.policyError || !Number.isFinite(folder.bytes)
               }
               onPress={() =>
                 setSelected((previous) =>
@@ -183,15 +186,16 @@ export function Onboarding({
         label={action.label}
         icon={action.icon}
         primary
-        disabled={!chosen.length || short}
+        disabled={locked || !chosen.length || short}
         reason={short ? notEnoughSpace(needed, free) : undefined}
-        busy={busy}
+        busy={running === "download"}
         onPress={() => download(chosen.map((folder) => folder.id), modes)}
       />
       <Button
         label="Skip for now"
         ghost
-        busy={busy}
+        disabled={locked}
+        busy={running === "skip"}
         onPress={skip}
       />
       <StepIndicator step={2} />

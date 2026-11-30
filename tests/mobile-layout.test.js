@@ -772,9 +772,9 @@ test("phone hub-only actions say why they are unavailable offline and use the hu
     /\{ success: "Photos deleted", hubOnly: true \}/,
     /\}, \{ hubOnly: true \}\),\s+\);\s+\}\s+useEffect/,
     /retry=\{\(\) => run\(\(\) => client\.refresh\(\), \{ hubOnly: true \}\)\}/,
-    /\{ hubOnly: true \},\s+\)\s+\}\s+loadMore/,
+    /\{ hubOnly: true \},\s+\)\s+\}\s+loadingMore/,
     /run\(\(\) => chooseConflict\(shownSheet\.choice\), \{ hubOnly: true \}\)/,
-    /setView\("Folders"\);\s+\}, \{ hubOnly: true \}\)/,
+    /setView\("Folders"\);\s+\}, \{ hubOnly: true, key: "pair" \}\)/,
     /startSync\(\);\s+\},\s+\{ hubOnly: true \},/,
   ])
     assert.match(app, marker);
@@ -958,7 +958,7 @@ test("the mobile pairing form says where the hub shows its details, asks in the 
   assert.match(pair, /disabled=\{ blocked \|\| !name\.trim\(\) \|\| !address\.trim\(\) \|\| code\.length !== 6 \}/, "the same validation guards Pair");
   assert.match(pair, /label=\{`Name this \$\{device\}`\} icon="phone" value=\{name\} onChangeText=\{setName\}/, "the name keeps its state and its default");
   assert.match(step, /<PairingForm [^>]*pair=\{pair\} \/> <StepIndicator step=\{1\} \/>/, "Onboarding draws the form then the progress dots");
-  assert.match(app, /<PairingForm [^>]*blocked=\{!engine\.current\}/, "Devices without a hub draws the same form");
+  assert.match(app, /<PairingForm [^>]*blocked=\{actionLocked\}/, "Devices without a hub draws the same form");
   for (const old of ["Pair this device", "Name this device", "http://192.168.1.10:17831", "Use HTTPS or Tailscale"])
     assert.equal(app.includes(old), false, `Devices no longer carries its own ${old}`);
 });

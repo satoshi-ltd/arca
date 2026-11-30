@@ -24,6 +24,7 @@ export function FileHistory({
   loadMore,
   openFolder,
   loading = false,
+  loadingMore = false,
   error = "",
   localEntry,
   files,
@@ -180,7 +181,8 @@ export function FileHistory({
           {history.next && (
             <Button
               label="Show more versions"
-              busy={locked}
+              disabled={locked}
+              busy={loadingMore}
               onPress={loadMore}
             />
           )}

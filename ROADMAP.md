@@ -27,10 +27,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MOB-BUSY-OWNED** — Busy spinners belong to the action that runs
-  `bug · agent · high` · medium
-  Global `busy` drives spinners it did not start: Erase this device spins on any action and at launch (`busy={actionLocked}`), every onboarding button spins together (Skip for now included), Show more versions spins on a restore but not while loading (and a full skeleton appears under the list), a folder's Sync now spins while another folder syncs. SPEC: busy goes on the action that is submitting. Accept: each spinner reads its own action's state; others are only disabled.
-
 - **MOB-ERROR-PLACE** — Errors stay where they happened, with the right copy
   `bug · agent · high` · medium
   Settings switches and the device name send failures to the floating stack (SPEC: settings errors stay in place); pairing failures other than a bad code float over the form (SPEC: reason in place, address and code kept); a partial rename ("saved on this device, not on the hub") is a red "Could not complete action"; inline `ErrorNotice` drops `hubName`/`hubOnly`, so hub-only sheets say "Your edits are saved locally"; a sheet's error is pushed to the stack too and shows twice. Accept: each case in place with a test.

@@ -340,6 +340,9 @@ export default function App() {
     [fileView, setFileView] = useState("files"),
     [sheet, setSheet] = useState(null),
     [actionSheet, setActionSheet] = useState(null),
+    [actionKey, setActionKey] = useState(null),
+    [moreVersions, setMoreVersions] = useState(false),
+    [syncAsked, setSyncAsked] = useState(null),
     [renameName, setRenameName] = useState(""),
     [hubURL, setHubURL] = useState(""),
     [fileActionsOpen, setFileActionsOpen] = useState(false),
@@ -454,7 +457,7 @@ export default function App() {
   function startSync(force = false) {
     const replica = engine.current;
     if (!replica) return;
-    void replica.sync(force).catch((error) => {
+    return replica.sync(force).catch((error) => {
       if (mounted.current) setError(error.message || "Synchronization failed.");
     });
   }
@@ -592,6 +595,7 @@ export default function App() {
     action.current = true;
     retryAction.current = null;
     setActionSheet(openSheet.current);
+    setActionKey(options.key || null);
     setBusy(true);
     setSuccess("");
     setError("");
@@ -971,6 +975,7 @@ export default function App() {
   const [shownSheet, releaseSheet] = useRetained(
     sheet && !detail ? sheet : null,
   );
+  const running = busy ? actionKey : null;
   const ownSheet = !!shownSheet && actionSheet === shownSheet;
   const sheetBusy = busy && ownSheet;
   const selectMedia = shownSheet?.kind === "select" ? mediaKind(catalog, shownSheet.volume, playerAvailable) : null;
@@ -2355,6 +2360,7 @@ export default function App() {
           {
             errorTitle: "Could not erase this device",
             destroy: true,
+            key: "erase",
           },
         ),
       "Erase this device",
@@ -2933,11 +2939,19 @@ export default function App() {
           label="Sync now"
           swap
           icon={syncDone ? "check" : "refresh"}
-          activity={!status.offline && status.busy}
+          activity={
+            !status.offline &&
+            !status.paused &&
+            ((status.busy && status.syncingVolume === folder.id) || syncAsked === folder.id)
+          }
           disabled={status.paused || !engine.current}
           reason={status.paused ? PAUSED_REASON : undefined}
           onReason={explainPause}
-          onPress={() => startSync(true)}
+          onPress={() => {
+            const id = folder.id;
+            setSyncAsked(id);
+            startSync(true)?.finally(() => mounted.current && setSyncAsked((asked) => (asked === id ? null : asked)));
+          }}
         />
       )}
     </>
@@ -3738,11 +3752,13 @@ export default function App() {
                           { hubOnly: true },
                         )
                       }
-                      loadMore={() =>
-                        getHistory(sheet, true).catch((e) =>
-                          setDetailError(e.message),
-                        )
-                      }
+                      loadingMore={moreVersions}
+                      loadMore={() => {
+                        setMoreVersions(true);
+                        getHistory(sheet, true)
+                          .catch((e) => setDetailError(e.message))
+                          .finally(() => setMoreVersions(false));
+                      }}
                       openFolder={
                         locals.some((f) => f.id === sheet.volume)
                           ? () => {
@@ -3775,19 +3791,21 @@ export default function App() {
                       catalog={catalog}
                       free={status.free}
                       audioStreams={playerAvailable}
-                      busy={actionLocked}
+                      locked={actionLocked}
+                      running={running}
                       start={() =>
-                        run(() =>
-                          engine.current.store.set("onboarding", "pair"),
+                        run(
+                          () => engine.current.store.set("onboarding", "pair"),
+                          { key: "start" },
                         )
                       }
                       pair={() =>
                         run(async () => {
                           if (await redeemCode())
                             await engine.current.store.set("onboarding", "folders");
-                        }, { hubOnly: true })
+                        }, { hubOnly: true, key: "pair" })
                       }
-                      retry={() => run(() => client.refresh(), { hubOnly: true })}
+                      retry={() => run(() => client.refresh(), { hubOnly: true, key: "retry" })}
                       download={(ids, modes) =>
                         run(async () => {
                           const r = engine.current;
@@ -3803,13 +3821,13 @@ export default function App() {
                           await selectFirstFolders(r, client.state().catalog, ids, modes);
                           setView("Folders");
                           r.sync();
-                        })
+                        }, { key: "download" })
                       }
                       skip={() =>
                         run(async () => {
                           await engine.current.store.set("onboarding", null);
                           setView("Folders");
-                        })
+                        }, { key: "skip" })
                       }
                     />
                   )}
@@ -3824,14 +3842,14 @@ export default function App() {
                           code={code}
                           setCode={editCode}
                           codeError={pairError}
-                          busy={busy}
-                          blocked={!engine.current}
+                          busy={running === "pair"}
+                          blocked={actionLocked}
                           pair={() =>
                               run(async () => {
                                 if (!(await redeemCode())) return;
                                 startSync();
                                 setView("Folders");
-                              }, { hubOnly: true })
+                              }, { hubOnly: true, key: "pair" })
                             }
                         />
                       )}
@@ -4314,7 +4332,8 @@ export default function App() {
                             <Button
                               label="Erase this device…"
                               icon="trash"
-                              busy={actionLocked}
+                              disabled={actionLocked}
+                              busy={running === "erase"}
                               onPress={destroy}
                             />
                           }

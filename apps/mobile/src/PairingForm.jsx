@@ -24,7 +24,7 @@ export function PairingForm({
   return (
     <>
       {!!back && (
-        <Button label="Back" icon="back" ghost disabled={busy} onPress={back} />
+        <Button label="Back" icon="back" ghost disabled={busy || blocked} onPress={back} />
       )}
       <Text accessibilityRole="header" style={s.title}>
         Pair with your hub

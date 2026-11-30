@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.21 — 2026-11-30
+
+- On the phone, a busy mark spins only on the action that is running: Erase this device no longer spins during other work, Skip for now no longer spins with Start syncing, a folder's Sync now spins from your tap or while that folder syncs, not while another folder does, and Show more versions spins while more versions load.
+
+Needs: native build
+
 ## 0.10.20 — 2026-11-30
 
 - On the phone, a folder's Status card says what its row in Folders says: an error in another folder, or a hub error, no longer turns it to Needs attention.
