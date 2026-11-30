@@ -774,7 +774,7 @@ test("phone hub-only actions say why they are unavailable offline and use the hu
     /retry=\{\(\) => run\(\(\) => client\.refresh\(\), \{ hubOnly: true \}\)\}/,
     /\{ hubOnly: true \},\s+\)\s+\}\s+loadingMore/,
     /run\(\(\) => chooseConflict\(shownSheet\.choice\), \{ hubOnly: true \}\)/,
-    /setView\("Folders"\);\s+\}, \{ hubOnly: true, key: "pair" \}\)/,
+    /setView\("Folders"\);\s+\}, \{ hubOnly: true, key: "pair", place: "pair" \}\)/,
     /startSync\(\);\s+\},\s+\{ hubOnly: true \},/,
   ])
     assert.match(app, marker);

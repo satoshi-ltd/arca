@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.22 — 2026-11-30
+
+- On the phone, errors stay where they happened: a failed Pause sync, Background refresh, device name, appearance or text size shows in its own card, and a pairing failure shows on the form above Pair instead of floating over it.
+- Hub errors inside a screen or sheet name the hub and, for something that needs it, say so instead of "your edits are saved locally"; an error shown in a sheet is no longer repeated once it closes.
+- A device name saved on the phone but not yet on the hub is shown as news, not as a red failure.
+
+Needs: native build
+
 ## 0.10.21 — 2026-11-30
 
 - On the phone, a busy mark spins only on the action that is running: Erase this device no longer spins during other work, Skip for now no longer spins with Start syncing, a folder's Sync now spins from your tap or while that folder syncs, not while another folder does, and Show more versions spins while more versions load.

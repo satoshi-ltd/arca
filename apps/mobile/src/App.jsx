@@ -149,6 +149,7 @@ import {
   ApprovalSheet,
   EmptyState,
   OfflineEmpty,
+  InlineMessage,
 } from "./components";
 import { client, positionCache } from "./persistence";
 import { isPickerCancelled, sourceUnavailable } from "./action-errors.js";
@@ -283,6 +284,7 @@ export default function App() {
   const { width, height, fontScale } = useWindowDimensions();
   const keyboardVisible = useKeyboardVisible();
   const openSheet = useRef(null);
+  const sheetShownError = useRef(null);
   const layout = useRef(false);
   const fileMenuTrigger = useRef(null);
   const musicRepeat = useRef(null);
@@ -343,6 +345,7 @@ export default function App() {
     [actionKey, setActionKey] = useState(null),
     [moreVersions, setMoreVersions] = useState(false),
     [syncAsked, setSyncAsked] = useState(null),
+    [placeError, setPlaceError] = useState(null),
     [renameName, setRenameName] = useState(""),
     [hubURL, setHubURL] = useState(""),
     [fileActionsOpen, setFileActionsOpen] = useState(false),
@@ -564,6 +567,9 @@ export default function App() {
   const errorCode = useRef({});
   const localAction = useRef(false);
   useEffect(() => {
+    setPlaceError(null);
+  }, [view]);
+  useEffect(() => {
     if (success) notices.push({ kind: "info", title: success });
   }, [success, notices]);
   async function runLocal(work) {
@@ -583,6 +589,11 @@ export default function App() {
       localAction.current = false;
     }
   }
+  const clearPlace = (place) => setPlaceError((shown) => (shown?.place === place ? null : shown));
+  const placeMessage = (e, hubOnly = false) => {
+    const item = errorNotice(e?.message || "Could not complete this action.", { hubName: client.state().catalog?.name, hubOnly: !!hubOnly });
+    return item.title === "Could not complete action" ? item.body : `${item.title}. ${item.body}`;
+  };
   async function run(work, options = {}) {
     if (action.current) {
       if (!options.silent)
@@ -599,12 +610,18 @@ export default function App() {
     setBusy(true);
     setSuccess("");
     setError("");
+    sheetShownError.current = null;
+    if (options.place) setPlaceError(null);
     try {
       if (!options.destroy) await engine.current?.requireActiveReplica();
       await work();
       if (options.success) setSuccess(options.success);
     } catch (e) {
       if (isPickerCancelled(e)) return;
+      if (options.place && !(options.place === "pair" && client.state().connection)) {
+        setPlaceError({ place: options.place, message: placeMessage(e, options.hubOnly) });
+        return;
+      }
       retryAction.current = e.journaled
         ? () => {
             if (engine.current?.paused) return;
@@ -978,6 +995,9 @@ export default function App() {
   const running = busy ? actionKey : null;
   const ownSheet = !!shownSheet && actionSheet === shownSheet;
   const sheetBusy = busy && ownSheet;
+  if (error && ownSheet && sheet === shownSheet) sheetShownError.current = error;
+  const placed = (place) =>
+    placeError?.place === place && <InlineMessage tone="error">{placeError.message}</InlineMessage>;
   const selectMedia = shownSheet?.kind === "select" ? mediaKind(catalog, shownSheet.volume, playerAvailable) : null;
   const selectMode = shownSheet?.mode || (selectMedia ? defaultMode(selectMedia) : "keep");
   const [sheetFolders, setSheetFolders] = useState(null);
@@ -2237,7 +2257,12 @@ export default function App() {
   }
   function editCode(value) {
     setPairError("");
+    clearPlace("pair");
     setCode(value);
+  }
+  function editAddress(value) {
+    clearPlace("pair");
+    setAddress(value);
   }
   async function redeemCode() {
     const r = engine.current;
@@ -2644,7 +2669,9 @@ export default function App() {
         notices.clear(`status:${kind}:${folder.id}`);
     noticeFolder.current = folder?.id || null;
     notices.reconcile(conditions);
-    if (error)
+    if (error && sheetShownError.current === error) notices.clear("action");
+    else if (error) {
+      sheetShownError.current = null;
       notices.push(
         settingsAction(
           errorNotice(
@@ -2660,7 +2687,10 @@ export default function App() {
           errorCode.current.message === error ? errorCode.current.code : undefined,
         ),
       );
-    else notices.clear("action");
+    } else {
+      sheetShownError.current = null;
+      notices.clear("action");
+    }
   }, [error, status.error, locals, state.catalog, notices, folder?.id]);
   async function savedShare({ count: saved, folder: target }) {
     await update();
@@ -3409,6 +3439,7 @@ export default function App() {
                                   offline={status.offline}
                                   reconnect={reconnect}
                                   devices={() => setView("Devices")}
+                                  hubName={catalog?.name}
                                   date={date}
                                   open={(row) =>
                                     getHistory({
@@ -3724,6 +3755,7 @@ export default function App() {
                       history={fileHistory}
                       loading={detailLoading}
                       error={detailError}
+                      hubName={catalog?.name}
                       localEntry={sheet.localEntry}
                       files={engine.current?.files}
                       retry={() => {
@@ -3781,13 +3813,14 @@ export default function App() {
                       name={name}
                       setName={setName}
                       address={address}
-                      setAddress={setAddress}
+                      setAddress={editAddress}
                       code={code}
                       setCode={editCode}
                       codeError={pairError}
-                      back={() =>
-                        run(() => engine.current.store.set("onboarding", null))
-                      }
+                      back={() => {
+                        clearPlace("pair");
+                        run(() => engine.current.store.set("onboarding", null));
+                      }}
                       catalog={catalog}
                       free={status.free}
                       audioStreams={playerAvailable}
@@ -3803,8 +3836,9 @@ export default function App() {
                         run(async () => {
                           if (await redeemCode())
                             await engine.current.store.set("onboarding", "folders");
-                        }, { hubOnly: true, key: "pair" })
+                        }, { hubOnly: true, key: "pair", place: "pair" })
                       }
+                      pairFailure={placeError?.place === "pair" ? placeError.message : ""}
                       retry={() => run(() => client.refresh(), { hubOnly: true, key: "retry" })}
                       download={(ids, modes) =>
                         run(async () => {
@@ -3838,18 +3872,19 @@ export default function App() {
                           name={name}
                           setName={setName}
                           address={address}
-                          setAddress={setAddress}
+                          setAddress={editAddress}
                           code={code}
                           setCode={editCode}
                           codeError={pairError}
                           busy={running === "pair"}
                           blocked={actionLocked}
+                          failure={placeError?.place === "pair" ? placeError.message : ""}
                           pair={() =>
                               run(async () => {
                                 if (!(await redeemCode())) return;
                                 startSync();
                                 setView("Folders");
-                              }, { hubOnly: true, key: "pair" })
+                              }, { hubOnly: true, key: "pair", place: "pair" })
                             }
                         />
                       )}
@@ -3983,6 +4018,8 @@ export default function App() {
                       {!historyLoading && !!historyError && (
                         <ErrorNotice
                           error={historyError}
+                          hubName={catalog?.name}
+                          hubOnly
                           retry={() =>
                             client
                               .refresh()
@@ -4133,9 +4170,12 @@ export default function App() {
                                 setName(nextName);
                                 setDeviceName(null);
                                 if (!reported && engine.current.nameReportError)
-                                  setError(
-                                    `Name saved on this device, but not updated on the hub. ${engine.current.nameReportError}`,
-                                  );
+                                  notices.push({
+                                    id: "name-saved",
+                                    kind: "info",
+                                    title: "Name saved on this device",
+                                    body: `Not updated on the hub yet. ${engine.current.nameReportError}`,
+                                  });
                                 else if (!reported)
                                   notices.push({
                                     id: "name-saved",
@@ -4145,10 +4185,11 @@ export default function App() {
                                       ? "It reaches the hub once the hub is reachable."
                                       : "It is used when this phone connects to a hub.",
                                   });
-                              });
+                              }, { place: "name" });
                             }}
                           />
                         </DeviceRow>
+                        {placed("name")}
                       </Section>
                       <Section>
                         <Eyebrow>Local synchronization</Eyebrow>
@@ -4163,9 +4204,10 @@ export default function App() {
                                 run(async () => {
                                   await engine.current.pause(v);
                                   if (!v) startSync();
-                                })
+                                }, { place: "pause" })
                               }
                             />
+                            {placed("pause")}
                           </Card>
                         </SettingsGroup>
                       </Section>
@@ -4178,8 +4220,9 @@ export default function App() {
                               description="Sync runs while the app is open. In the background it depends on this device’s permissions and system limits."
                               value={!!prefs.background}
                               disabled={busy}
-                              onChange={(v) => run(() => setBackground(v))}
+                              onChange={(v) => run(() => setBackground(v), { place: "background" })}
                             />
+                            {placed("background")}
                           </Card>
                           {Platform.OS === "android" && (
                             <Card
@@ -4290,8 +4333,9 @@ export default function App() {
                                 onChange={(value) =>
                                   engine.current.store
                                     .set("theme", value)
+                                    .then(() => clearPlace("theme"), (e) => setPlaceError({ place: "theme", message: placeMessage(e) }))
                                     .then(update)
-                                    .catch((e) => setError(e.message))
+                                    .catch((e) => mounted.current && setError(e.message || "Could not refresh this view."))
                                 }
                               />
                             }
@@ -4299,6 +4343,7 @@ export default function App() {
                             <Text style={s.caption}>
                               Use light, dark or your system appearance.
                             </Text>
+                            {placed("theme")}
                           </Card>
                           <Card
                             title="Text size"
@@ -4310,8 +4355,9 @@ export default function App() {
                                 onChange={(value) =>
                                   engine.current.store
                                     .set("textSize", value)
+                                    .then(() => clearPlace("textSize"), (e) => setPlaceError({ place: "textSize", message: placeMessage(e) }))
                                     .then(update)
-                                    .catch((e) => setError(e.message))
+                                    .catch((e) => mounted.current && setError(e.message || "Could not refresh this view."))
                                 }
                               />
                             }
@@ -4320,6 +4366,7 @@ export default function App() {
                               Adjust text in the app alongside your system text
                               size. Applies to phone and Fold layouts.
                             </Text>
+                            {placed("textSize")}
                           </Card>
                         </SettingsGroup>
                       </Section>
@@ -4616,7 +4663,17 @@ export default function App() {
                                   }
                             : musicSheet(shownSheet) || videoSheet(shownSheet))}
               busy={sheetBusy}
-              notice={!!error && ownSheet && <ErrorNotice error={error} retry={retryAction.current} />}
+              notice={
+                !!error &&
+                ownSheet && (
+                  <ErrorNotice
+                    error={error}
+                    retry={retryAction.current}
+                    hubName={catalog?.name}
+                    hubOnly={errorCode.current.message === error && !!errorCode.current.hubOnly}
+                  />
+                )
+              }
               onClose={() =>
                 setSheet(
                   ["conflict", "rename-file"].includes(shownSheet.kind)

@@ -21,6 +21,7 @@ export function FolderRecent({
   open,
   devices,
   onLoading,
+  hubName,
 }) {
   const { s, c, wide } = useDesign();
   const key = `${scope}:${volume}`;
@@ -66,7 +67,7 @@ export function FolderRecent({
       />
     );
   if (error && !page)
-    return <ErrorNotice error={error} retry={() => retry((n) => n + 1)} />;
+    return <ErrorNotice error={error} hubName={hubName} hubOnly retry={() => retry((n) => n + 1)} />;
   if (!page) return <Scaffold kind="history" label="Loading recent changes" />;
   const unreachable = !!page.offline || !!offline;
   if (!page.versions.length && unreachable)
@@ -83,7 +84,7 @@ export function FolderRecent({
     );
   return (
     <View style={s.section}>
-      {error && <ErrorNotice error={error} retry={() => retry((n) => n + 1)} />}
+      {error && <ErrorNotice error={error} hubName={hubName} hubOnly retry={() => retry((n) => n + 1)} />}
       {(!connected || page.offline) && (
         <Text style={s.caption}>Offline · last known versions</Text>
       )}

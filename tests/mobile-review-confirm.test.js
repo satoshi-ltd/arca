@@ -130,7 +130,7 @@ test("a rejected pairing code is explained under the field and offers no retry",
   assert.doesNotMatch(form.replace(/\{details && \([\s\S]*?\)\}/, ""), /private\s+IPv4/);
   assert.match(form, /\{!!back && \(\s*<Button label="Back"/);
   assert.match(read("Onboarding.jsx"), /back=\{back\}/);
-  assert.match(app, /back=\{\(\) =>\s*run\(\(\) => engine\.current\.store\.set\("onboarding", null\)\)/);
+  assert.match(app, /back=\{\(\) => \{\s+clearPlace\("pair"\);\s+run\(\(\) => engine\.current\.store\.set\("onboarding", null\)\)/);
 });
 
 test("a phone pairs with its model name and falls back to the platform name", async () => {
@@ -345,7 +345,7 @@ test("Recent and History offline use the shared offline empty state with Retry a
   const app = read("App.jsx");
   assert.match(app, /\{!connected && \(\s+<OfflineEmpty\s+icon="history"[\s\S]*?devices=\{\(\) => setView\("Devices"\)\}/);
   assert.match(app, /history\.offline \? \(\s+<OfflineEmpty\s+\{\.\.\.historyEmpty\(\{ offline: true \}\)\}/);
-  assert.match(app, /devices=\{\(\) => setView\("Devices"\)\}\s+date=\{date\}/);
+  assert.match(app, /devices=\{\(\) => setView\("Devices"\)\}\s+hubName=\{catalog\?\.name\}\s+date=\{date\}/);
 });
 
 test("file rows read name and size, folder rows say folder, photo tiles read their date and the current queue row is not a button", async () => {

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { Tailscale, discoverPeers, tailAddress } from "./tailscale.js";
 import { fail } from "./storage.js";
 export const release = {
-  version: "0.10.21",
+  version: "0.10.22",
 };
 export function tuneServer(server) {
   server.requestTimeout = 65000;

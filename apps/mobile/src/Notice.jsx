@@ -273,7 +273,7 @@ export function StateBanner({ item, onAction, disabled }) {
   );
 }
 
-export function ErrorNotice({ error, retry }) {
+export function ErrorNotice({ error, retry, hubName, hubOnly = false }) {
   const [dismissed, setDismissed] = useState("");
   const [leaving, setLeaving] = useState("");
   useEffect(() => {
@@ -281,7 +281,7 @@ export function ErrorNotice({ error, retry }) {
     setLeaving("");
   }, [error]);
   if (!error || dismissed === error) return null;
-  const item = errorNotice(error);
+  const item = errorNotice(error, { hubName, hubOnly });
   return (
     <Notice
       item={{

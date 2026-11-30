@@ -30,13 +30,14 @@ export function FileHistory({
   files,
   retry,
   author,
+  hubName,
 }) {
   const { s, c, wide } = useDesign();
   const current = history.versions[0];
   const reachable = connected && !offline;
   return (
     <>
-      <ErrorNotice error={error} retry={retry} />
+      <ErrorNotice error={error} hubName={hubName} hubOnly retry={retry} />
       {!connected && (
         <Text style={s.caption}>
           Offline. Local files are available; connect to load hub revisions.

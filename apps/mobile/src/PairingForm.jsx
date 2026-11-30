@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { Text } from "./Text";
-import { useDesign, Field, CodeInput, Button } from "./components";
+import { useDesign, Field, CodeInput, Button, InlineMessage } from "./components";
 import { geometry as g } from "./design-tokens.js";
 import { touchSlop } from "./touch-target.js";
 
@@ -15,6 +15,7 @@ export function PairingForm({
   codeError = "",
   busy,
   blocked = false,
+  failure = "",
   back,
   pair,
 }) {
@@ -75,6 +76,7 @@ export function PairingForm({
         editable={!busy}
       />
       <View style={s.flex} />
+      {!!failure && <InlineMessage tone="error">{failure}</InlineMessage>}
       <Button
         label={`Pair this ${device}`}
         primary

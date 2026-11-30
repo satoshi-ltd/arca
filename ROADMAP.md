@@ -27,10 +27,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MOB-ERROR-PLACE** — Errors stay where they happened, with the right copy
-  `bug · agent · high` · medium
-  Settings switches and the device name send failures to the floating stack (SPEC: settings errors stay in place); pairing failures other than a bad code float over the form (SPEC: reason in place, address and code kept); a partial rename ("saved on this device, not on the hub") is a red "Could not complete action"; inline `ErrorNotice` drops `hubName`/`hubOnly`, so hub-only sheets say "Your edits are saved locally"; a sheet's error is pushed to the stack too and shows twice. Accept: each case in place with a test.
-
 - **MOB-PODCAST-WORDS** — Podcasts read as podcasts
   `bug · agent · normal` · small
   Show pages always say Play from the newest episode (SPEC: Continue when an episode has a position); Now playing's cover falls back to the album glyph (SPEC: Podcast glyph); a shows-only library says "Loading music", "artists and albums", "No music on this phone yet" (SPEC: episodes and shows); episode rows say "Track actions", "Show more tracks", "Next track". Accept: wording and glyph by `track.podcast`/library kind, Continue wired, with tests.

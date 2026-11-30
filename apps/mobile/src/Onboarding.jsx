@@ -30,6 +30,7 @@ export function Onboarding({
   free,
   locked,
   running,
+  pairFailure,
   start,
   pair,
   download,
@@ -99,6 +100,7 @@ export function Onboarding({
           codeError={codeError}
           busy={running === "pair"}
           blocked={locked}
+          failure={pairFailure}
           back={back}
           pair={pair}
         />
