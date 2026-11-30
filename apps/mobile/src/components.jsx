@@ -56,6 +56,7 @@ import Svg, {
 import { icons } from "./icons";
 export const Design = createContext(null);
 export const useDesign = () => useContext(Design);
+const SheetAction = createContext(null);
 // One representative row for pending lists, matching desktop scaffold geometry.
 export function Scaffold({
   kind = "card",
@@ -427,6 +428,7 @@ export function Button({
   onReason,
 }) {
   const { s, c } = useDesign();
+  const sheet = useContext(SheetAction);
   const explained = disabled && !!reason;
   const filled = primary || danger;
   const ink = filled ? c.onAccent : c.ink;
@@ -442,7 +444,14 @@ export function Button({
         busy: busy || activity,
       }}
       disabled={(disabled && !explained) || busy}
-      onPress={explained ? () => onReason?.(reason) : onPress}
+      onPress={
+        explained
+          ? () => onReason?.(reason)
+          : () => {
+              sheet?.press(null);
+              onPress?.();
+            }
+      }
       hitSlop={small ? 8 : undefined}
       style={({ pressed }) => [
         s.button,
@@ -976,7 +985,7 @@ export function Sheet({
   onClose,
   children,
   busy = false,
-  busyLabel = "",
+  notice = null,
   centered = false,
   closing = false,
   onExited,
@@ -989,6 +998,29 @@ export function Sheet({
   const dialog = wide || centered;
   const [height, setHeight] = useState(null);
   const [footer, setFooter] = useState(null);
+  const [pressed, setPressed] = useState(null);
+  const armed = useRef(false);
+  const action = useMemo(
+    () => ({
+      busy,
+      pressed,
+      press: (label) => {
+        if (busy) return;
+        armed.current = !!label;
+        setPressed(label);
+      },
+    }),
+    [busy, pressed],
+  );
+  useEffect(() => {
+    if (busy && !armed.current) setPressed(null);
+    if (!busy) setPressed(null);
+    armed.current = false;
+  }, [busy]);
+  useEffect(() => {
+    armed.current = false;
+    setPressed(null);
+  }, [title]);
   const animate = (to, ms, then) =>
     Animated.timing(progress, {
       toValue: to,
@@ -1127,15 +1159,16 @@ export function Sheet({
               contentContainerStyle={menu ? s.sheetMenu : s.content}
               keyboardShouldPersistTaps="handled"
             >
-              {busy && !!busyLabel && (
-                <View style={s.row} accessibilityLiveRegion="polite">
-                  <Busy />
-                  <Text style={s.text}>{busyLabel}</Text>
-                </View>
-              )}
-              <SheetSlot.Provider value={setFooter}>{children}</SheetSlot.Provider>
+              {!!notice && <View style={menu ? s.sheetNotice : undefined}>{notice}</View>}
+              <SheetAction.Provider value={action}>
+                <SheetSlot.Provider value={setFooter}>{children}</SheetSlot.Provider>
+              </SheetAction.Provider>
             </KeyboardScrollView>
-            {footer != null && <View style={s.sheetFooter}>{footer}</View>}
+            {footer != null && (
+              <SheetAction.Provider value={action}>
+                <View style={s.sheetFooter}>{footer}</View>
+              </SheetAction.Provider>
+            )}
           </AnimatedSafeArea>
           {overlay}
         </KeyboardPane>
@@ -1223,23 +1256,34 @@ export function ActionRow({
   note,
 }) {
   const { s, c } = useDesign();
+  const sheet = useContext(SheetAction);
+  const running = !!sheet?.busy && sheet.pressed === label;
   return (
     <PressScale
       scale={false}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={note}
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityState={{ disabled: !!disabled || running, busy: running }}
+      disabled={disabled || running}
+      onPress={() => {
+        sheet?.press(label);
+        onPress?.();
+      }}
       style={({ pressed }) => [
         s.actionRow,
         divider && s.separator,
         pressed && !disabled && s.pressed,
-        disabled && s.disabled,
+        disabled && !running && s.disabled,
       ]}
     >
-      <Icon name={icon} size={20} color={danger ? c.danger : c.soft} />
+      {running ? (
+        <View style={s.actionRowMark}>
+          <Busy color={danger ? c.danger : c.soft} accessibilityLabel={label} />
+        </View>
+      ) : (
+        <Icon name={icon} size={g.buttonIcon} color={danger ? c.danger : c.soft} />
+      )}
       {note ? (
         <View style={s.flex}>
           <Text style={[s.buttonLabel, danger && s.errorText]}>{label}</Text>

@@ -1235,7 +1235,7 @@ export function MusicLibrary({
   );
 }
 
-function PlaylistName({ name = "", label, locked, submit }) {
+function PlaylistName({ name = "", label, locked, busy, submit }) {
   const { s } = useDesign();
   const [value, setValue] = useState(name);
   const clean = value.trim();
@@ -1253,7 +1253,7 @@ function PlaylistName({ name = "", label, locked, submit }) {
         onSubmitEditing={() => ready && submit(clean)}
       />
       <SheetFooter>
-        <Button primary label={label} disabled={!ready} onPress={() => submit(clean)} />
+        <Button primary label={label} disabled={!ready} busy={busy} onPress={() => submit(clean)} />
       </SheetFooter>
     </View>
   );
@@ -1277,7 +1277,7 @@ function DownloadActions({ names, act, divider }) {
   ));
 }
 
-export function MusicSheet({ sheet, library, cover, locked, open, change, remove, removeTrack, favorite, downloads }) {
+export function MusicSheet({ sheet, library, cover, locked, busy, open, change, remove, removeTrack, favorite, downloads }) {
   const { s } = useDesign();
   if (sheet.kind === "music-actions")
     return (
@@ -1358,6 +1358,7 @@ export function MusicSheet({ sheet, library, cover, locked, open, change, remove
       <PlaylistName
         label="Create"
         locked={locked}
+        busy={busy}
         submit={(name) => change("create", { name, track: sheet.track })}
       />
     );
@@ -1367,6 +1368,7 @@ export function MusicSheet({ sheet, library, cover, locked, open, change, remove
         name={sheet.playlist.name}
         label="Rename"
         locked={locked}
+        busy={busy}
         submit={(name) => change("rename", { name, playlist: sheet.playlist })}
       />
     );

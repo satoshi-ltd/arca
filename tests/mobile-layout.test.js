@@ -773,9 +773,9 @@ test("phone hub-only actions say why they are unavailable offline and use the hu
     /\}, \{ hubOnly: true \}\),\s+\);\s+\}\s+useEffect/,
     /retry=\{\(\) => run\(\(\) => client\.refresh\(\), \{ hubOnly: true \}\)\}/,
     /\{ hubOnly: true \},\s+\)\s+\}\s+loadMore/,
-    /label: "Restoring selected version…",\s+hubOnly: true,/,
+    /run\(\(\) => chooseConflict\(shownSheet\.choice\), \{ hubOnly: true \}\)/,
     /setView\("Folders"\);\s+\}, \{ hubOnly: true \}\)/,
-    /label: source \? "Saving changes…" : "Enabling uploads…",\s+hubOnly: true,/,
+    /startSync\(\);\s+\},\s+\{ hubOnly: true \},/,
   ])
     assert.match(app, marker);
   assert.match(app, /errorCode\.current = \{ message, code: e\.code, hubOnly: !!options\.hubOnly \}/);
@@ -1024,7 +1024,7 @@ test("phone buttons, rows, tabs and photo tiles show a pressed state", () => {
   const components = read("components.jsx");
   assert.match(read("theme.js"), /pressed: \{ backgroundColor: c\.hover \},\s+pressedFade: \{ opacity: 0\.85 \},/);
   assert.match(components, /pressed && !disabled && !busy && \(filled \? s\.pressedFade : s\.pressed\)/, "filled buttons fade, the others fill");
-  assert.match(components, /pressed && !disabled && s\.pressed,\s+disabled && s\.disabled/, "action rows fill");
+  assert.match(components, /pressed && !disabled && s\.pressed,\s+disabled && !running && s\.disabled/, "action rows fill");
   assert.match(components, /divider && s\.separator,\s+pressed && !disabled && s\.pressed,/, "folder rows fill");
   assert.match(components, /pressed && s\.pressed,\s+view === tab && !box && s\.navSelected/, "tabs fill without hiding the selection");
   assert.match(read("FolderGallery.jsx"), /pressed && s\.pressedFade,/, "photo tiles fade");

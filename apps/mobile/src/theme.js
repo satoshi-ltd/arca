@@ -1113,6 +1113,7 @@ export function styles(
       overflow: "hidden",
     },
     availableRow: { borderRadius: 0 },
+    actionRowMark: { width: g.buttonIcon, height: g.buttonIcon, alignItems: "center", justifyContent: "center" },
     actionRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1183,6 +1184,7 @@ export function styles(
       borderColor: c.divider,
     },
     sheetMenu: { paddingVertical: sp[2] },
+    sheetNotice: { paddingHorizontal: wide ? g.workspaceInset : g.rowPaddingX },
     iconButton: {
       width: g.touchControlHeight,
       height: g.touchControlHeight,

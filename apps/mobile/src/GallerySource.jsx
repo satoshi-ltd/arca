@@ -72,7 +72,7 @@ function PhotoTile({ item }) {
   );
 }
 
-export function GallerySetup({ gallery, source, locked, enable }) {
+export function GallerySetup({ gallery, source, locked, busy, enable }) {
   const { s } = useDesign();
   const [options, setOptions] = useState(null);
   const [videos, setVideos] = useState(source?.videos || false);
@@ -307,6 +307,7 @@ export function GallerySetup({ gallery, source, locked, enable }) {
             <Button
               primary
               label={source ? "Save changes" : "Enable uploads"}
+              busy={busy}
               disabled={
                 locked ||
                 loading ||

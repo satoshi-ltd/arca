@@ -27,7 +27,21 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-_None._
+- **MOB-FOLDER-STATUS-SAME** — A folder's Status card says what its row in Folders says
+  `bug · agent · high` · small
+  The detail Status uses `currentFolder?.issue || status.error` and `pending: false`, so another folder's error turns every open folder to Needs attention and a scanning photo folder reads Up to date in detail but Incomplete in Folders; the Fold's Local copy card is a third variant. SPEC: "Folders and the folder's Status card use the same word". Accept: all three use the row's per-folder state, with a test.
+
+- **MOB-BUSY-OWNED** — Busy spinners belong to the action that runs
+  `bug · agent · high` · medium
+  Global `busy` drives spinners it did not start: Erase this device spins on any action and at launch (`busy={actionLocked}`), every onboarding button spins together (Skip for now included), Show more versions spins on a restore but not while loading (and a full skeleton appears under the list), a folder's Sync now spins while another folder syncs. SPEC: busy goes on the action that is submitting. Accept: each spinner reads its own action's state; others are only disabled.
+
+- **MOB-ERROR-PLACE** — Errors stay where they happened, with the right copy
+  `bug · agent · high` · medium
+  Settings switches and the device name send failures to the floating stack (SPEC: settings errors stay in place); pairing failures other than a bad code float over the form (SPEC: reason in place, address and code kept); a partial rename ("saved on this device, not on the hub") is a red "Could not complete action"; inline `ErrorNotice` drops `hubName`/`hubOnly`, so hub-only sheets say "Your edits are saved locally"; a sheet's error is pushed to the stack too and shows twice. Accept: each case in place with a test.
+
+- **MOB-PODCAST-WORDS** — Podcasts read as podcasts
+  `bug · agent · normal` · small
+  Show pages always say Play from the newest episode (SPEC: Continue when an episode has a position); Now playing's cover falls back to the album glyph (SPEC: Podcast glyph); a shows-only library says "Loading music", "artists and albums", "No music on this phone yet" (SPEC: episodes and shows); episode rows say "Track actions", "Show more tracks", "Next track". Accept: wording and glyph by `track.podcast`/library kind, Continue wired, with tests.
 
 ## In progress
 
@@ -78,6 +92,38 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
 - **SEC-IOS-HARDENING** — The iPhone's background sync can read its credential while the phone is locked
   `bug · agent · normal · native` · small
   The credential is stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so a background task that starts on a locked phone cannot load it and ends as failed. Accept: after-first-unlock, this device only, re-saved once, pinned by a test; in the same change `NSAllowsLocalNetworking` replaces `NSAllowsArbitraryLoads` (the native module already refuses plain HTTP outside verified addresses) and the config test pins it.
+
+### Phone review — 2026-11-30
+
+Found reviewing the phone after the stray "Working…" row in sheets. Items marked SPEC break a contract SPEC already states.
+
+- **MOB-DISMISSED-BLANK** — Dismissing an inline error never leaves an empty tab
+  `bug · agent · normal` · small
+  Recent, History and a file's versions render only the error card when loading failed; its × leaves a blank body. Devices keeps "Loading devices" forever after a failed `/v1/machines` (beside "No saved devices"), or when the connection is not linked. Accept: an empty state with Retry replaces the dismissed error; the skeleton only while loading.
+
+- **MOB-EPISODE-MENU** — An episode's ⋯ offers what an episode needs
+  `decision · maintainer · normal` · small
+  Episodes lead with Add to playlist… (SPEC currently requires it on every track) and have no Mark as played, which Movies & TV episodes have; finished episodes look unplayed. Decide: drop Add to playlist for episodes, add a played state and Mark as played/unplayed; then a board.
+
+- **MOB-QUIET-DISABLE** — Nothing is dimmed without a reason
+  `bug · agent · normal` · small
+  Video Download, Cancel download, Remove from this device and Details dim on any running action though they never use `run()` (music's do not); notice actions (Retry now, Undo, Open, Resume), the hub ⋯, View history and not-selected folder rows dim on any action; iPhone Continue/Start over dim with no note; the mini player's Next is disabled but looks live while Now playing keeps it enabled; Add to playlist rows ignore taps silently when locked. Accept: navigation and non-`run` actions never lock; a needed lock shows its reason.
+
+- **MOB-DOWNLOAD-FEEDBACK** — Download actions report failure and scale
+  `bug · agent · normal` · small
+  Audio and video download actions close the sheet and swallow `add`/`removeMany` failures; a whole show or artist Download gives no count. Accept: a failure notice naming the item; a collection download says how many it queued.
+
+- **MOB-GLYPH-COLUMN** — Streamed-library rows keep a fixed download column
+  `decision · maintainer · low` · small
+  `DownloadGlyph` returns null without state, so durations and ⋯ zig-zag in a streamed album; desktop keeps the column. Decide whether the phone matches; then a board.
+
+- **MOB-SHOW-COUNTS** — Show and playlist status agree with what is on the phone
+  `bug · agent · low` · small
+  `showSummary` counts episodes not on the phone while albums say "N of M on this phone"; a pending playlist entry's ⋯ offers Add to playlist… and Delete… for a track that cannot play; a missing track reads "Not in this folder" while downloading; Storage shows "Unknown free" while still measuring. Accept: wording from the row's state, with tests.
+
+- **MOB-RAW-OFFSETS** — Media badges use spacing tokens
+  `chore · agent · low` · small
+  `continuePlay`, `newPill`, `videoWatched`, `videoSaved` and `progressLine` use raw 6/8/2 offsets; move them to `sp` or named geometry.
 
 ### Typing flow
 

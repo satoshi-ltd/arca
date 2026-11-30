@@ -39,7 +39,7 @@ test("the sheet and the engine share the formula, and a folder that does not fit
   assert.match(fs.readFileSync(new URL("../apps/mobile/src/replica.js", import.meta.url), "utf8"), /neededBytes\(volume, folders,/);
   assert.match(app, /neededBytes\(shownSheet\.volume, sheetFolders, volumes\)/);
   assert.match(app, /\[s\.caption, tooBig && s\.errorText\]/);
-  assert.match(app, /label="Start syncing"\s+icon="refresh"\s+primary\s+disabled=\{tooBig\}/);
+  assert.match(app, /label="Start syncing"\s+icon="refresh"\s+primary\s+disabled=\{tooBig \|\| actionLocked\}/);
   assert.match(app, /\? notEnoughSpace\(sheetNeeds, status\.free\)/);
 });
 

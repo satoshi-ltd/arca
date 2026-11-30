@@ -326,7 +326,6 @@ export default function App() {
     [lastChange, setLastChange] = useState(undefined),
     [status, setStatus] = useState({}),
     [busy, setBusy] = useState(false),
-    [actionLabel, setActionLabel] = useState(""),
     [success, setSuccess] = useState(""),
     [error, setError] = useState(""),
     [address, setAddress] = useState(""),
@@ -340,6 +339,7 @@ export default function App() {
     [galleryFocus, setGalleryFocus] = useState(null),
     [fileView, setFileView] = useState("files"),
     [sheet, setSheet] = useState(null),
+    [actionSheet, setActionSheet] = useState(null),
     [renameName, setRenameName] = useState(""),
     [hubURL, setHubURL] = useState(""),
     [fileActionsOpen, setFileActionsOpen] = useState(false),
@@ -566,6 +566,7 @@ export default function App() {
   async function runLocal(work) {
     if (localAction.current) return;
     localAction.current = true;
+    setActionSheet(openSheet.current);
     try {
       await work();
     } catch (e) {
@@ -590,8 +591,8 @@ export default function App() {
     }
     action.current = true;
     retryAction.current = null;
+    setActionSheet(openSheet.current);
     setBusy(true);
-    setActionLabel(options.silent ? "" : options.label || "Working…");
     setSuccess("");
     setError("");
     try {
@@ -615,7 +616,6 @@ export default function App() {
       action.current = false;
       if (mounted.current) {
         setBusy(false);
-        setActionLabel("");
         void update().catch((e) => {
           if (mounted.current)
             setError(e.message || "Could not refresh this view.");
@@ -971,6 +971,8 @@ export default function App() {
   const [shownSheet, releaseSheet] = useRetained(
     sheet && !detail ? sheet : null,
   );
+  const ownSheet = !!shownSheet && actionSheet === shownSheet;
+  const sheetBusy = busy && ownSheet;
   const selectMedia = shownSheet?.kind === "select" ? mediaKind(catalog, shownSheet.volume, playerAvailable) : null;
   const selectMode = shownSheet?.mode || (selectMedia ? defaultMode(selectMedia) : "keep");
   const [sheetFolders, setSheetFolders] = useState(null);
@@ -2198,10 +2200,7 @@ export default function App() {
           await listFiles();
           startSync();
         },
-        {
-          label: source ? "Saving changes…" : "Enabling uploads…",
-          hubOnly: true,
-        },
+        { hubOnly: true },
       );
     if (source && source.mode !== "damaged" && !switchedToAll) {
       save();
@@ -2278,7 +2277,6 @@ export default function App() {
               setFolder(null);
               setView("Folders");
             },
-            { label: "Stopping sync…" },
           ),
       );
       return;
@@ -2301,7 +2299,6 @@ export default function App() {
               setFolder(null);
               setView("Folders");
             },
-            { label: "Stopping sync…" },
           ),
       );
       return;
@@ -2324,7 +2321,6 @@ export default function App() {
             setFolder(null);
             setView("Folders");
           },
-          { label: "Stopping sync…" },
         ),
     );
   }
@@ -2354,7 +2350,6 @@ export default function App() {
             setView("Devices");
           },
           {
-            label: "Erasing this device…",
             errorTitle: "Could not erase this device",
             destroy: true,
           },
@@ -4609,8 +4604,8 @@ export default function App() {
                                     subtitle: connection ? new URL(connection.url).host : "",
                                   }
                             : musicSheet(shownSheet) || videoSheet(shownSheet))}
-              busy={busy}
-              busyLabel={actionLabel}
+              busy={sheetBusy}
+              notice={!!error && ownSheet && <ErrorNotice error={error} retry={retryAction.current} />}
               onClose={() =>
                 setSheet(
                   ["conflict", "rename-file"].includes(shownSheet.kind)
@@ -4619,9 +4614,6 @@ export default function App() {
                 )
               }
             >
-              {!!error && shownSheet.kind !== "folder-actions" && (
-                <ErrorNotice error={error} retry={retryAction.current} />
-              )}
               {shownSheet.kind === "peek" && (
                 <>
                   <View style={s.sheetPreview}>
@@ -4699,6 +4691,7 @@ export default function App() {
                     <Button
                       primary
                       label="Change address"
+                      busy={sheetBusy}
                       disabled={actionLocked || !hubURL.trim()}
                       onPress={() =>
                         run(
@@ -4735,6 +4728,7 @@ export default function App() {
                     <Button
                       primary
                       label="Rename"
+                      busy={sheetBusy}
                       disabled={
                         actionLocked ||
                         !renameName ||
@@ -4767,6 +4761,7 @@ export default function App() {
                   library={shownMusic?.library}
                   cover={musicCover}
                   locked={actionLocked}
+                  busy={sheetBusy}
                   open={setSheet}
                   change={changePlaylist}
                   remove={deletePlaylist}
@@ -4783,6 +4778,7 @@ export default function App() {
                   gallery={engine.current.gallery}
                   source={source}
                   locked={actionLocked}
+                  busy={sheetBusy}
                   enable={configureGallery}
                 />
               )}
@@ -4993,7 +4989,7 @@ export default function App() {
                         { value: "keep", label: "Keep" },
                       ]}
                       value={selectMode}
-                      onChange={(value) => setSheet({ ...shownSheet, mode: value })}
+                      onChange={(value) => !sheetBusy && setSheet({ ...shownSheet, mode: value })}
                     />
                   )}
                   {selectMode === "stream" ? (
@@ -5008,7 +5004,8 @@ export default function App() {
                           label="Start streaming"
                           icon="play"
                           primary
-                          busy={busy}
+                          disabled={actionLocked}
+                          busy={sheetBusy}
                           onPress={() =>
                             run(async () => {
                               if (selectMedia === "video") await engine.current.streamVideo(shownSheet.volume);
@@ -5039,8 +5036,8 @@ export default function App() {
                           label="Start syncing"
                           icon="refresh"
                           primary
-                          disabled={tooBig}
-                          busy={busy}
+                          disabled={tooBig || actionLocked}
+                          busy={sheetBusy}
                           onPress={() =>
                             run(async () => {
                               await engine.current.select(shownSheet.volume);
@@ -5100,13 +5097,10 @@ export default function App() {
                     <Button
                       primary
                       label="Restore selected"
-                      busy={busy}
+                      busy={sheetBusy}
                       disabled={!connected || status.offline || actionLocked}
                       onPress={() =>
-                        run(() => chooseConflict(shownSheet.choice), {
-                          label: "Restoring selected version…",
-                          hubOnly: true,
-                        })
+                        run(() => chooseConflict(shownSheet.choice), { hubOnly: true })
                       }
                     />
                     <Button

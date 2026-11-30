@@ -312,7 +312,7 @@ test("pulling to refresh or pressing Sync now while paused says Sync is paused w
   assert.match(app, /item\.action === "resume"\) \{\s+notices\.clear\(item\.id\);\s+run\(async \(\) => \{\s+await engine\.current\.pause\(false\);\s+startSync\(\);/);
   const components = read("components.jsx");
   assert.match(components, /accessibilityHint=\{explained \? reason : undefined\}/);
-  assert.match(components, /disabled=\{\(disabled && !explained\) \|\| busy\}\s+onPress=\{explained \? \(\) => onReason\?\.\(reason\) : onPress\}/);
+  assert.match(components, /disabled=\{\(disabled && !explained\) \|\| busy\}\s+onPress=\{\s+explained\s+\? \(\) => onReason\?\.\(reason\)\s+: \(\) => \{\s+sheet\?\.press\(null\);\s+onPress\?\.\(\);\s+\}\s+\}/);
 });
 
 test("a saved share confirms with an Open action and the no-folder state keeps the shared files", () => {

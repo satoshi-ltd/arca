@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.19 — 2026-11-30
+
+- On the phone, a sheet no longer shows a "Working…" line, greys out or refuses to close because of an action running somewhere else. The action you start shows its progress on the row or button you tapped, and its error appears in that sheet, lined up with the rows.
+
+Needs: native build
+
 ## 0.10.18 — 2026-11-29
 
 - A web sign-in request on desktop and on the phone now opens with the number field focused, so you can type the browser's number straight away. Before, Deny had focus and a reflexive Enter turned the request down. On the phone, each new request brings the number pad back up.
