@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.23 — 2026-11-30
+
+- On the phone, a show page says Continue and picks up the episode you were listening to, instead of always playing the newest one from the start.
+- Podcasts read as podcasts: episode rows, the mini player and Now playing say episode instead of track, Now playing shows the podcast glyph when an episode has no cover, and a library still loading no longer calls itself music.
+
+Needs: native build
+
 ## 0.10.22 — 2026-11-30
 
 - On the phone, errors stay where they happened: a failed Pause sync, Background refresh, device name, appearance or text size shows in its own card, and a pairing failure shows on the form above Pair instead of floating over it.

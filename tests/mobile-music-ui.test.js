@@ -85,15 +85,15 @@ test("a track still downloading stays in its album, dimmed, labelled and not pla
   const waiting = list.slice(list.indexOf('if (row.state !== "ready")'), list.indexOf("const { track } = row;"));
   assert.match(waiting, /<View\s+key=\{key\}\s+accessible\s+accessibilityLabel=\{`\$\{row\.title\}, \$\{NOTES\[row\.state\]\.toLowerCase\(\)\}`\}/, "read as “title, downloading”");
   const menu = waiting.slice(waiting.indexOf("{removable && ("), waiting.indexOf("</Pressable>") + "</Pressable>".length);
-  assert.match(menu, /^\{removable && \(\s+<Pressable\s+accessibilityRole="button"\s+accessibilityLabel="Track actions"\s+hitSlop=\{4\}\s+onPress=\{\(\) => actions\(row\)\}/, "an editable playlist keeps its ⋯ on an entry that cannot play");
-  assert.match(waiting, /accessibilityActions=\{\s+removable \? \[\{ name: "actions", label: "Track actions" \}\] : undefined\s+\}/);
+  assert.match(menu, /^\{removable && \(\s+<Pressable\s+accessibilityRole="button"\s+accessibilityLabel=\{rowActions\(row\.track\)\}\s+hitSlop=\{4\}\s+onPress=\{\(\) => actions\(row\)\}/, "an editable playlist keeps its ⋯ on an entry that cannot play");
+  assert.match(waiting, /accessibilityActions=\{\s+removable \? \[\{ name: "actions", label: rowActions\(row\.track\) \}\] : undefined\s+\}/);
   assert.doesNotMatch(waiting.replace(menu, ""), /Pressable|onPress|duration/, "a pending row ignores taps and shows no length");
   assert.match(waiting, /<Text style=\{\[s\.mono, s\.musicPending\]\}>\{row\.number\}<\/Text>/);
   assert.match(waiting, /style=\{\[s\.rowTitle, s\.musicPending\]\}/);
   assert.match(waiting, /style=\{\[s\.caption, s\.musicPending\]\}>\s+\{NOTES\[row\.state\]\}/);
   assert.match(read("src/theme.js"), /musicPending: \{ color: c\.mute \},/);
   assert.match(library, /subtitle=\{albumSummary\(album\)\}\s+coverUri=\{cover\(album\.cover, "large"\)\}\s+rows=\{albumRows\(library, album\)\}\s+tracks=\{album\.tracks\}/, "rows include pending tracks; Play and Shuffle use the tracks on the phone");
-  assert.match(library, /onPress=\{\(\) =>\s+play\(context, first, false, 0, savedPosition\(positions, first\)\?\.position \|\| 0\)\s+\}/, "Play starts at the first track on the phone, where it was left");
+  assert.match(library, /: \{ track: first, index: 0, position: savedPosition\(positions, first\)\?\.position \|\| 0 \};[\s\S]*?onPress=\{\(\) => play\(context, start\.track, false, start\.index, start\.position\)\}/, "Play starts at the first track on the phone, where it was left");
 });
 
 test("playlists get their tab, screen, search group and Recent rows, and every track row ends in a ⋯", () => {
@@ -113,8 +113,8 @@ test("playlists get their tab, screen, search group and Recent rows, and every t
   assert.match(app, /\{!!musicPageMenu && \(\s+<Button\s+iconOnly\s+size="small"\s+label=\{`\$\{musicPageMenu\.kind\[0\]\.toUpperCase\(\)\}\$\{musicPageMenu\.kind\.slice\(1\)\} actions`\}\s+icon="more"\s+onPress=\{\(\) =>\s+musicPageMenu\.kind === "playlist"\s+\? setSheet\(\{ kind: "playlist-actions", playlist: musicShown\.playlists\.get\(musicPageMenu\.id\) \}\)\s+: musicCollectionSheet\(musicPageMenu\)/);
   assert.match(library, /actions=\{\(row\) => trackActions\(\{ track: row\.track \}\)\}/, "an album's tracks open the same sheet");
   const list = library.slice(library.indexOf("function TrackList("), library.indexOf("const readyRows"));
-  assert.match(list, /\{actions && \(\s+<Pressable\s+accessibilityRole="button"\s+accessibilityLabel="Track actions"[\s\S]*?onPress=\{\(\) => actions\(row\)\}[\s\S]*?<Icon name="more"/);
-  assert.match(list, /accessibilityActions=\{\s+actions \? \[\{ name: "actions", label: "Track actions" \}\] : undefined\s+\}/, "screen readers reach the ⋯ as a row action");
+  assert.match(list, /\{actions && \(\s+<Pressable\s+accessibilityRole="button"\s+accessibilityLabel=\{rowActions\(track\)\}[\s\S]*?onPress=\{\(\) => actions\(row\)\}[\s\S]*?<Icon name="more"/);
+  assert.match(list, /accessibilityActions=\{\s+actions \? \[\{ name: "actions", label: rowActions\(track\) \}\] : undefined\s+\}/, "screen readers reach the ⋯ as a row action");
   assert.match(list, /play\(context, track, false, row\.position, current && track\.podcast \? null : saved\?\.position \|\| 0\)/);
   const sheet = library.slice(library.indexOf("export function MusicSheet("), library.indexOf("const playingTrack"));
   assert.match(sheet, /const editing = sheet\.track && !sheet\.streamed;/, "a streamed library's playlists are read-only");

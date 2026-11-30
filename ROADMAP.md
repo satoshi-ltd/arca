@@ -27,9 +27,7 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MOB-PODCAST-WORDS** — Podcasts read as podcasts
-  `bug · agent · normal` · small
-  Show pages always say Play from the newest episode (SPEC: Continue when an episode has a position); Now playing's cover falls back to the album glyph (SPEC: Podcast glyph); a shows-only library says "Loading music", "artists and albums", "No music on this phone yet" (SPEC: episodes and shows); episode rows say "Track actions", "Show more tracks", "Next track". Accept: wording and glyph by `track.podcast`/library kind, Continue wired, with tests.
+_None._
 
 ## In progress
 
@@ -88,6 +86,10 @@ Found reviewing the phone after the stray "Working…" row in sheets. Items mark
 - **MOB-DISMISSED-BLANK** — Dismissing an inline error never leaves an empty tab
   `bug · agent · normal` · small
   Recent, History and a file's versions render only the error card when loading failed; its × leaves a blank body. Devices keeps "Loading devices" forever after a failed `/v1/machines` (beside "No saved devices"), or when the connection is not linked. Accept: an empty state with Retry replaces the dismissed error; the skeleton only while loading.
+
+- **PODCAST-WORDS-REST** — The last track wording on episodes, and desktop's Continue episode
+  `bug · agent · low` · small
+  Deleting an episode on the phone says "Track deleted" and the iPhone show page says "Open a track"; desktop's show Continue picks the newest-dated episode with a position, while its tile and the phone pick the most recently played. Accept: episode wording on both notices; desktop Continue uses the tile's choice, with tests.
 
 - **MOB-EPISODE-MENU** — An episode's ⋯ offers what an episode needs
   `decision · maintainer · normal` · small

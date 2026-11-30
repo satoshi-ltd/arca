@@ -185,7 +185,7 @@ export function NowPlayingPage({ visible, library, cover, command, play, openAlb
       {!!track && <Row track={track} current />}
       {rows}
       {!rows.length && (
-        <Text style={s.caption}>{queue.shuffled ? "Shuffling: the order is chosen as you go." : "Nothing after this track."}</Text>
+        <Text style={s.caption}>{queue.shuffled ? "Shuffling: the order is chosen as you go." : podcast ? "Nothing after this episode." : "Nothing after this track."}</Text>
       )}
     </>
   );
@@ -199,11 +199,11 @@ export function NowPlayingPage({ visible, library, cover, command, play, openAlb
   ) : (
     <View style={s.nowPage}>
       <Animated.View ref={flight.frame} style={flight.style}>
-        <Cover uri={cover(track?.cover, "large")} size={twoPane ? 320 : Math.min(width - 64, 320)} />
+        <Cover uri={cover(track?.cover, "large")} size={twoPane ? 320 : Math.min(width - 64, 320)} icon={podcast ? "podcast" : "album"} />
       </Animated.View>
       <View style={[s.stack, s.nowPlayingText]}>
         <Text numberOfLines={2} style={[s.title, s.centerText]}>
-          {track?.title || state.title || "Unknown track"}
+          {track?.title || state.title || (podcast ? "Unknown episode" : "Unknown track")}
         </Text>
         <View style={s.nowLinks}>
           {podcast && (
@@ -260,9 +260,9 @@ export function NowPlayingPage({ visible, library, cover, command, play, openAlb
         {podcast
           ? control("Back 15 seconds", "rotate-ccw", () => seek(position - 15000))
           : control("Shuffle", "shuffle", () => command("shuffle", state.shuffle ? 0 : 1), state.shuffle)}
-        {control("Previous track", "skip-back", () => command("previous"))}
+        {control(podcast ? "Previous episode" : "Previous track", "skip-back", () => command("previous"))}
         {control(playing ? "Pause" : "Play", playing ? "pause" : "play", () => command("toggle"), false, true)}
-        {control("Next track", "skip-forward", () => command("next"))}
+        {control(podcast ? "Next episode" : "Next track", "skip-forward", () => command("next"))}
         {podcast
           ? control("Forward 30 seconds", "rotate-cw", () => seek(position + 30000))
           : control(

@@ -39,6 +39,7 @@ import {
   playlistSummary,
   plural,
   recentPlayed,
+  showResume,
   showRows,
   showSummary,
   showTile,
@@ -410,6 +411,7 @@ const trackCaption = (track, numbered, withAlbum, started) =>
       ? track.artist
       : `${track.artist} · ${track.album}`;
 
+const rowActions = (track) => (track?.podcast ? "Episode actions" : "Track actions");
 function TrackList({
   rows,
   context,
@@ -444,7 +446,7 @@ function TrackList({
                 accessible
                 accessibilityLabel={`${row.title}, ${NOTES[row.state].toLowerCase()}`}
                 accessibilityActions={
-                  removable ? [{ name: "actions", label: "Track actions" }] : undefined
+                  removable ? [{ name: "actions", label: rowActions(row.track) }] : undefined
                 }
                 onAccessibilityAction={() => removable && actions(row)}
                 style={style}
@@ -474,7 +476,7 @@ function TrackList({
                 {removable && (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Track actions"
+                    accessibilityLabel={rowActions(row.track)}
                     hitSlop={4}
                     onPress={() => actions(row)}
                     style={({ pressed }) => [s.musicRowAction, pressed && s.musicPressed]}
@@ -495,7 +497,7 @@ function TrackList({
               accessibilityRole="button"
               accessibilityLabel={`${canPlay ? (saved ? "Resume" : "Play") : "Open"} ${track.title}, ${track.artist}${saved ? `, ${timeLeft(saved.duration - saved.position)}` : ""}${glyph ? `, ${glyph.label}` : ""}`}
               accessibilityActions={
-                actions ? [{ name: "actions", label: "Track actions" }] : undefined
+                actions ? [{ name: "actions", label: rowActions(track) }] : undefined
               }
               onAccessibilityAction={() => actions?.(row)}
               onPress={() =>
@@ -535,7 +537,7 @@ function TrackList({
               {actions && (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Track actions"
+                  accessibilityLabel={rowActions(track)}
                   hitSlop={4}
                   onPress={() => actions(row)}
                   style={({ pressed }) => [s.musicRowAction, pressed && s.musicPressed]}
@@ -549,7 +551,7 @@ function TrackList({
       </View>
       {rows.length > shown && (
         <Button
-          label="Show more tracks"
+          label={rows.some((row) => row.track?.podcast) ? "Show more episodes" : "Show more tracks"}
           onPress={showMore}
         />
       )}
@@ -588,6 +590,7 @@ function Collection({
   offline,
   positions,
   episodes = false,
+  show,
   menu,
   menuLabel,
   download,
@@ -598,6 +601,10 @@ function Collection({
   const flight = useFlight("collection", true);
   const shownMenu = wide && !compact ? menu : null;
   const first = library.tracks.get(tracks[0]);
+  const resume = show ? showResume(show, library, positions) : null;
+  const start = resume
+    ? { track: resume.track, index: tracks.indexOf(resume.track.id), position: isCurrent({ track: resume.track }) ? null : resume.row.position }
+    : { track: first, index: 0, position: savedPosition(positions, first)?.position || 0 };
   const shuffle = () => {
     const index = Math.floor(Math.random() * tracks.length);
     play(context, library.tracks.get(tracks[index]), true, index);
@@ -618,11 +625,9 @@ function Collection({
               {canPlay && first && (
                 <Button
                   primary
-                  label="Play"
+                  label={resume ? "Continue" : "Play"}
                   icon="play"
-                  onPress={() =>
-                    play(context, first, false, 0, savedPosition(positions, first)?.position || 0)
-                  }
+                  onPress={() => play(context, start.track, false, start.index, start.position)}
                 />
               )}
               {canPlay && tracks.length > 1 && !episodes && (
@@ -813,7 +818,7 @@ export function MusicLibrary({
     const frame = requestAnimationFrame(() => requestAnimationFrame(() => place?.scrollTo(y)));
     return () => cancelAnimationFrame(frame);
   }, [scrollKey]);
-  if (!library) return <Scaffold label="Loading music" />;
+  if (!library) return <Scaffold label="Loading the library" />;
   if (!saved)
     return offline ? (
       <OfflineEmpty
@@ -826,7 +831,7 @@ export function MusicLibrary({
       <>
         <Scaffold label="Loading the library" />
         <Text style={s.caption}>
-          The hub lists this folder's artists and albums after the next sync.
+          The hub lists what this folder holds after the next sync.
         </Text>
         <Button label="Sync now" icon="refresh" ghost onPress={sync} />
       </>
@@ -842,11 +847,11 @@ export function MusicLibrary({
     ) : (
       <EmptyState
         icon="arca"
-        title="No music on this phone yet"
+        title="Nothing to play on this phone yet"
         text={
           indexing
             ? "The hub is reading this folder's tags. Tracks appear here as they sync."
-            : "Tracks appear here as this folder finishes syncing."
+            : "Tracks and episodes appear here as this folder finishes syncing."
         }
       />
     );
@@ -1134,6 +1139,7 @@ export function MusicLibrary({
           menu={streamed ? () => collectionActions({ kind: "show", id: show.id }) : undefined}
           menuLabel="Show actions"
           episodes
+          show={show}
           flat={flat}
         />
       ) : null;
@@ -1504,7 +1510,7 @@ export function MiniPlayer({ library, cover, open, command, sleep }) {
         </View>
         <View style={[s.flex, s.stack]}>
           <Text numberOfLines={1} style={s.rowTitle}>
-            {track?.title || state.title || "Unknown track"}
+            {track?.title || state.title || (track?.podcast ? "Unknown episode" : "Unknown track")}
           </Text>
           {state.error ? (
             <Text numberOfLines={1} style={[s.caption, s.errorText]}>
@@ -1536,7 +1542,7 @@ export function MiniPlayer({ library, cover, open, command, sleep }) {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Next track"
+          accessibilityLabel={track?.podcast ? "Next episode" : "Next track"}
           hitSlop={8}
           disabled={!state.hasNext}
           onPress={() => command("next")}
