@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.20 — 2026-11-30
+
+- On the phone, a folder's Status card says what its row in Folders says: an error in another folder, or a hub error, no longer turns it to Needs attention.
+
+Needs: native build
+
 ## 0.10.19 — 2026-11-30
 
 - On the phone, a sheet no longer shows a "Working…" line, greys out or refuses to close because of an action running somewhere else. The action you start shows its progress on the row or button you tapped, and its error appears in that sheet, lined up with the rows.

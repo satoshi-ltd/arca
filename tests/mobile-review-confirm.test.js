@@ -252,7 +252,7 @@ test("a first-sync folder says Waiting while a cycle runs, and Folders and folde
   assert.equal(folderStatus({ ...base, issue: "x", offline: true }), "Needs attention");
   assert.equal(folderStatus({ ...base, connected: false }), "Disconnected");
   const app = read("App.jsx");
-  assert.equal(app.split("folderStatus({").length - 1, 2, "the list and the detail card use the same function");
+  assert.equal(app.split("folderStatus({").length - 1, 1, "the list and the detail card use the same per-folder call");
   assert.match(app, /state === "Waiting" && Number\.isFinite\(remote\?\.bytes\)\s+\? unbroken\(`\$\{bytes\(remote\.bytes\)\} to download`\)/);
 });
 

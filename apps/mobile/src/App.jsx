@@ -1803,14 +1803,15 @@ export default function App() {
     (entry) => describeFavorite(entry).label,
   );
   const pinnedFolders = pinnedFolderIds(favorites.items);
-  const folderRowFor = (f, index) => {
-    const state = folderStatus({
+  const folderIssue = (f) => f?.issue || galleryConfig(f)?.issue;
+  const folderStateOf = (f) =>
+    folderStatus({
       paused: status.paused,
-      issue: f.issue || galleryConfig(f)?.issue,
+      issue: folderIssue(f),
       offline: status.offline,
       connected,
-      syncing: status.busy && status.syncingVolume === f.id,
-      completed: f.completed,
+      syncing: status.busy && !!f && status.syncingVolume === f.id,
+      completed: f?.completed,
       pending:
         galleryConfig(f)?.enabled &&
         (galleryConfig(f).summary?.pending ||
@@ -1818,6 +1819,8 @@ export default function App() {
           Object.keys(galleryConfig(f).cursors || {}).length),
       cycle: status.busy,
     });
+  const folderRowFor = (f, index) => {
+    const state = folderStateOf(f);
     const remote = catalog?.volumes?.find((v) => v.id === f.id);
     return (
     <FolderRow
@@ -3186,18 +3189,7 @@ export default function App() {
                       {[
                         [
                           "Status",
-                          folderStatus({
-                            paused: status.paused,
-                            issue: currentFolder?.issue || status.error,
-                            offline: status.offline,
-                            connected,
-                            syncing:
-                              status.busy &&
-                              status.syncingVolume === currentFolder?.id,
-                            completed: currentFolder?.completed,
-                            pending: false,
-                            cycle: status.busy,
-                          }),
+                          folderStateOf(currentFolder),
                           currentFolder?.completed
                             ? `Completed ${relative(currentFolder.completed)}`
                             : "No completed sync yet",
@@ -3544,7 +3536,7 @@ export default function App() {
                                   <Eyebrow>Local copy</Eyebrow>
                                   <Card>
                                     <Text style={s.text}>
-                                      {currentFolder?.issue
+                                      {folderIssue(currentFolder)
                                         ? "Sync needs attention."
                                         : currentFolder?.completed
                                           ? "Available offline."

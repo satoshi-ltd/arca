@@ -27,10 +27,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MOB-FOLDER-STATUS-SAME** — A folder's Status card says what its row in Folders says
-  `bug · agent · high` · small
-  The detail Status uses `currentFolder?.issue || status.error` and `pending: false`, so another folder's error turns every open folder to Needs attention and a scanning photo folder reads Up to date in detail but Incomplete in Folders; the Fold's Local copy card is a third variant. SPEC: "Folders and the folder's Status card use the same word". Accept: all three use the row's per-folder state, with a test.
-
 - **MOB-BUSY-OWNED** — Busy spinners belong to the action that runs
   `bug · agent · high` · medium
   Global `busy` drives spinners it did not start: Erase this device spins on any action and at launch (`busy={actionLocked}`), every onboarding button spins together (Skip for now included), Show more versions spins on a restore but not while loading (and a full skeleton appears under the list), a folder's Sync now spins while another folder syncs. SPEC: busy goes on the action that is submitting. Accept: each spinner reads its own action's state; others are only disabled.
