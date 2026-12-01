@@ -108,7 +108,7 @@ test("feedback is one inline message in three tones, and state overlays use the 
   assert.deepEqual([s.messageText.fontSize, s.messageText.lineHeight], [geometry.touchCaptionFont, geometry.touchCaptionLine]);
   assert.match(components, /<Icon name=\{icon \|\| \(tone === "neutral" \? "info" : "alert"\)\} size=\{16\} color=\{ink\} \/>/);
   assert.match(components, /accessibilityRole=\{tone === "error" \? "alert" : undefined\}/);
-  assert.match(read("NowPlayingPage.jsx"), /<InlineMessage tone="error">\{state\.error\}<\/InlineMessage>/);
+  assert.match(read("NowPlayingPage.jsx"), /<InlineMessage tone="error">\{failure\}<\/InlineMessage>/);
   assert.match(read("GallerySource.jsx"), /<InlineMessage tone="warning">\s+Limited photo access/);
   assert.doesNotMatch(read("Onboarding.jsx"), /<Card/);
   for (const name of ["videoNext", "levelPill", "newPill", "badge"]) {

@@ -196,3 +196,87 @@ test("a copy that diverged from what this device last saw is refused, even when 
   await assert.rejects(f.replica.api("/v1/hub-url", { url: fork.url, confirmed: true }), { status: 409, message: /latest copy/ });
   assert.equal(f.replica.engine.config.hub.url, atlas.url);
 });
+
+test("a revoked replica pairs again with the same hub without replacement recovery, and a plain connect to another hub is still refused", async (t) => {
+  const f = await setup(t);
+  const mac = f.hub.engine.store.db.prepare("SELECT id FROM devices WHERE name='mac'").get().id;
+  await f.hub.api("/v1/revoke", { id: mac });
+  const again = await f.hub.api("/v1/devices", { name: "mac", role: "replica" });
+  const before = counts(f.replica);
+  const hubId = f.replica.engine.config.hub.id;
+  await f.replica.api("/v1/connect", { url: f.hub.url, token: again.token, reconcile: false });
+  assert.equal(f.replica.engine.config.hub.token, again.token);
+  assert.ok(f.replica.engine.store.volume(f.volume.id).selected, "the folder stays selected");
+  assert.deepEqual(counts(f.replica), before, "nothing was reset as for a replacement hub");
+  assert.equal(fs.readFileSync(path.join(f.folder(), "notes.txt"), "utf8"), "before the move");
+  const other = await f.node("helios", "hub");
+  const invite = await other.api("/v1/devices", { name: "mac", role: "replica" });
+  await assert.rejects(f.replica.api("/v1/connect", { url: other.url, token: invite.token, reconcile: false }), { status: 409 });
+  assert.equal(f.replica.engine.config.hub.id, hubId);
+  assert.equal(f.replica.engine.config.hub.url, f.hub.url);
+});
+
+test("a full backup uses the new credential after the replica pairs again with the same hub", async (t) => {
+  const f = await setup(t);
+  await f.replica.api("/v1/backup", { enabled: true, path: path.join(f.root, "backup") });
+  await f.replica.sync();
+  assert.ok(f.replica.engine.backupEngine, "the backup is open before the re-pair");
+  const mac = f.replica.engine.config.hub.deviceId;
+  await f.hub.api("/v1/revoke", { id: mac });
+  const again = await f.hub.api("/v1/devices", { name: "mac", role: "replica" });
+  await f.replica.api("/v1/connect", { url: f.hub.url, token: again.token, reconcile: false });
+  fs.writeFileSync(path.join(f.folder(), "after.txt"), "after the re-pair");
+  await f.replica.sync();
+  assert.equal(f.replica.engine.backupEngine?.config.hub.token, again.token);
+  assert.equal(f.replica.engine.status().backup?.error ?? null, null);
+});
+
+const imposterAt = async (t, port) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "arca-imposter-"));
+  init(home, { name: "imposter", role: "hub", port });
+  const imposter = await start(home, { timer: false });
+  t.after(async () => {
+    await imposter.close();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  assert.equal(imposter.port, port);
+  const call = async (route, data) => {
+    const request = () =>
+      fetch(`http://127.0.0.1:${port}${route}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${imposter.engine.config.adminToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+    const r = await request().catch((e) => (e.cause?.code === "ECONNRESET" ? request() : Promise.reject(e)));
+    return r.json();
+  };
+  await call("/v1/volumes", { name: "Documents" });
+  return (await call("/v1/devices", { name: "mac", role: "replica" })).token;
+};
+
+test("a different hub answering at the same address is refused and the folder stays selected", async (t) => {
+  const f = await setup(t);
+  const before = JSON.stringify(f.replica.engine.config.hub);
+  const port = f.hub.port;
+  await f.hub.stop();
+  const token = await imposterAt(t, port);
+  await assert.rejects(f.replica.api("/v1/connect", { url: `http://127.0.0.1:${port}/`, token, reconcile: false }), { status: 409, message: /original hub/ });
+  assert.equal(JSON.stringify(f.replica.engine.config.hub), before);
+  assert.ok(f.replica.engine.store.volume(f.volume.id).selected, "the folder stays selected");
+});
+
+test("a replica with no folders but a backup location is refused a different hub at the same address", async (t) => {
+  const f = await setup(t);
+  const pc = await f.node("pc", "replica");
+  const invite = await f.hub.api("/v1/devices", { name: "pc", role: "replica" });
+  await pc.api("/v1/connect", { url: f.hub.url, token: invite.token });
+  await pc.api("/v1/backup", { enabled: true, path: path.join(f.root, "pc-backup") });
+  assert.equal(pc.engine.store.volumes().length, 0, "no folders are known");
+  const before = JSON.stringify(pc.engine.config.hub);
+  const port = f.hub.port;
+  await f.hub.stop();
+  const token = await imposterAt(t, port);
+  await assert.rejects(pc.api("/v1/connect", { url: `http://127.0.0.1:${port}/`, token, reconcile: false }), { status: 409, message: /original hub/ });
+  assert.equal(JSON.stringify(pc.engine.config.hub), before);
+  assert.ok(pc.engine.config.backup.path, "the backup location is kept");
+});

@@ -16,3 +16,11 @@ export const clockTime = (value) =>
     minute: "2-digit",
     hourCycle: "h23",
   });
+export const recentWhen = (value, now = new Date()) =>
+  new Date(value).toDateString() === now.toDateString()
+    ? clockTime(value)
+    : new Date(value).toLocaleDateString("en", {
+        month: "short",
+        day: "numeric",
+        ...(new Date(value).getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+      });

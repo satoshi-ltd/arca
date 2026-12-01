@@ -1,6 +1,6 @@
 import React from "react";
-import { Button, MachineRow, useDesign } from "./components";
-import { deviceCells, deviceSegments, foldRowFits } from "./device-line.js";
+import { Button, MachineRow } from "./components";
+import { deviceCells, deviceSegments } from "./device-line.js";
 export function HubConnection({
   connection,
   name,
@@ -8,11 +8,8 @@ export function HubConnection({
   presence,
   busy,
   actions,
-  retry,
   grouped = false,
 }) {
-  const { wide: wideLayout, fontScale = 1 } = useDesign();
-  const wide = wideLayout && foldRowFits(fontScale);
   const address = new URL(connection.url);
   return (
     <MachineRow
@@ -35,13 +32,7 @@ export function HubConnection({
       address={[address.host, connection.leaving ? "Disconnection pending" : ""]
         .filter(Boolean)
         .join(" · ")}
-      actions={
-        connection.leaving ? (
-          <Button iconOnly={!wide} size="small" icon="unplug" label="Retry disconnect" disabled={busy} onPress={retry} />
-        ) : (
-          <Button iconOnly size="small" icon="more" label={`Actions for ${name || "Hub"}`} disabled={busy} onPress={actions} />
-        )
-      }
+      actions={<Button iconOnly size="small" icon="more" label={`Actions for ${name || "Hub"}`} disabled={busy} onPress={actions} />}
     />
   );
 }

@@ -11,6 +11,7 @@ export const QUICK_PART = 4 * 1024 * 1024;
 export const SPACE_MARGIN = 512 * 1024 * 1024;
 export const DOWNLOAD_NOTE = "Downloads stay in the app until you remove them.";
 export const OFFLINE_DOWNLOADS = "Offline · showing your downloads";
+export const OFFLINE_KEPT = "Offline · playing from this phone";
 export const HUB_AWAY = "Waiting for your hub.";
 export const NO_SPACE = "Not enough free space on this phone for this download.";
 export const MISMATCH = "The download did not match the hub’s copy. Download it again.";
@@ -458,6 +459,9 @@ export function keptSource(files, scope, volume, item, platform) {
   if (files.present && !files.present(uri)) return null;
   return { uri, local: true, lan: false, offset: 0 };
 }
+
+export const playableHere = ({ files, scope, volume, platform, downloads }) => (item) =>
+  !!((files && keptSource(files, scope, volume, item, platform)) || downloads?.localSource(volume, item));
 
 export async function playbackSource({ downloads, kept = null, volume, item, mode = "auto", audio = null, stream }) {
   const local = mode !== "compatible" && (kept || downloads?.localSource(volume, item));

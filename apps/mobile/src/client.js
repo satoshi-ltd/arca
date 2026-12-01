@@ -488,6 +488,13 @@ export function createClient({
         }
         return state();
       }),
+    forgetHub: () =>
+      exclusive(async () => {
+        if (!connection?.leaving) return state();
+        await secrets.clear();
+        connection = null;
+        return state();
+      }),
     history: (volume, before) =>
       serial(async () => {
         if (!connection || connection.leaving)

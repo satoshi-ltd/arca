@@ -45,6 +45,13 @@ export function isVerticalIntent(dx, dy, scale) {
   return scale <= 1.02 && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.5;
 }
 
+export const VIDEO_SLOP = 12;
+export function videoDragIntent({ dx, dy, moveY, height, controls, ignored = false }) {
+  if (ignored || moveY - dy > height - controls) return { capture: false, ignored: true };
+  if (Math.abs(dx) > VIDEO_SLOP && Math.abs(dy) <= VIDEO_SLOP) return { capture: false, ignored: true };
+  return { capture: Math.abs(dy) > VIDEO_SLOP && Math.abs(dy) > 2 * Math.abs(dx), ignored: false };
+}
+
 export function decideRelease({ dy, vy = 0, height, wide = false }) {
   if (dy > 0)
     return dy > height * DISMISS_FRACTION || vy > DISMISS_VELOCITY ? "close" : "back";

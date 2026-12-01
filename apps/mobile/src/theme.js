@@ -372,6 +372,15 @@ export function styles(
       alignItems: "center",
       justifyContent: "center",
     },
+    videoWatchedMark: {
+      width: 20,
+      height: 20,
+      borderRadius: r.pill,
+      backgroundColor: c.fill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    videoWatchedLabel: { color: c.accent },
     videoRating: {
       position: "absolute",
       left: 6,
@@ -1429,6 +1438,7 @@ export function styles(
     nowScroll: { flexGrow: 1, backgroundColor: c.paper, paddingBottom: sp[6] },
     nowPage: { alignItems: "center", gap: sp[4], paddingTop: sp[6], paddingHorizontal: sp[6] },
     nowLinks: { alignItems: "center", gap: 2 },
+    nowError: { alignItems: "center", gap: sp[2], marginTop: sp[2] },
     nowUpNext: { flexDirection: "row", alignItems: "center", gap: sp[2], alignSelf: "stretch", minHeight: g.touchControlHeight, paddingHorizontal: sp[3], borderRadius: g.controlRadius, borderWidth: 1, borderColor: c.divider, backgroundColor: c.surface },
     nowSplit: { flex: 1, flexDirection: "row" },
     nowQueue: { width: g.detailSideWidth, backgroundColor: c.paper, borderLeftWidth: 1, borderLeftColor: c.divider },

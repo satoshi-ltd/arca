@@ -334,7 +334,7 @@ export async function setNotifications(enabled) {
   if (enabled) {
     const permission = await Notifications.requestPermissionsAsync();
     if (!permission.granted)
-      throw Object.assign(new Error("Allow Arca notifications in system settings"), {
+      throw Object.assign(new Error("Allow Arca notifications in system settings."), {
         code: NOTIFICATIONS_DENIED,
       });
     if (Platform.OS === "android")

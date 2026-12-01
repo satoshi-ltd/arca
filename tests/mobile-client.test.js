@@ -190,6 +190,30 @@ test("mobile persists pending disconnect across restart and never refreshes fold
   assert.equal(await store.secrets.read(), null);
 });
 
+test("a pending disconnect can be completed locally without contacting a hub that is gone", async () => {
+  const store = persistence();
+  await store.secrets.write({ url: "https://hub", token: "fixture-secret", hubId: "hub", id: "replica" });
+  await store.cache.write({ protocol: 1, id: "hub", name: "Casa", volumes: [] });
+  const calls = [];
+  const client = createClient({
+    ...store,
+    fetcher: async (url) => {
+      calls.push(url);
+      throw new TypeError("Network request failed");
+    },
+  });
+  await client.load();
+  assert.equal((await client.forgetHub()).connection.linked, true, "a linked hub is never forgotten this way");
+  assert.ok(await store.secrets.read());
+  await client.disconnect();
+  calls.length = 0;
+  const left = await client.forgetHub();
+  assert.equal(left.connection, null);
+  assert.deepEqual(calls, [], "the hub is not contacted");
+  assert.equal(await store.secrets.read(), null);
+  assert.equal(left.catalog.name, "Casa", "the forced disconnect ends like a completed leave");
+});
+
 test("mobile rejects changed hub identity and clears revoked credentials without clearing cached catalog", async () => {
   const store = persistence();
   await store.secrets.write({

@@ -13,5 +13,5 @@ test("a folder's Status card, its Folders row and the Fold's Local copy read one
   assert.match(app, /const state = folderStateOf\(f\);/);
   assert.match(app, /"Status",\s+folderStateOf\(currentFolder\),/);
   assert.doesNotMatch(app, /currentFolder\?\.issue \|\| status\.error|pending: false,\s+cycle: status\.busy/);
-  assert.match(app, /\{folderIssue\(currentFolder\)\s+\? "Sync needs attention\."/);
+  assert.match(app, /\{localCopyNote\(\{\s+issue: folderIssue\(currentFolder\),/, "the Local copy card reads the same folder issue");
 });

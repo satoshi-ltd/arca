@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, AppState, Image, Modal, Pressable, StatusBar, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Animated, AppState, Image, Modal, Platform, Pressable, StatusBar, View, useWindowDimensions } from "react-native";
 import { Text } from "./Text";
 import { requireOptionalNativeModule, useEvent } from "expo";
 import { Busy, Button, Icon, Scrub, useDesign } from "./components";
@@ -11,11 +11,13 @@ import { clock, controlsLeave, countdown, initialPlayer, playerStep, scrubAction
 import { screenReaderOn } from "./announce.js";
 import { audioOptions, currentAudio, libraryAudioOptions, rememberedAudio, sameLanguage } from "./video-audio.js";
 import { COMPATIBLE_AUDIO, absoluteTime, audioForLanguage, createRestarter, fullDuration, recoveryPlan, seekPlan } from "./video-compatible.js";
-import { applyChoice, chosenKey, cueText, restoreChoice, subtitleOptions, titleKey } from "./subtitles.js";
+import { applyChoice, chosenKey, cueFailure, cueText, restoreChoice, subtitleFallback, subtitleOptions, titleKey } from "./subtitles.js";
+import { hubFailure } from "./stream-state.js";
 
 const video = requireOptionalNativeModule("ExpoVideo") ? require("expo-video") : null;
 const { useVideoPlayer, VideoView } = video || {};
 const TICK = 1000;
+const CUE_NOTICE = 4000;
 const remembered = new Map();
 const rememberedLanguage = new Map();
 
@@ -53,6 +55,22 @@ function Scrubber({ position, duration, seek, onActive, onDragging }) {
         </View>
       )}
     />
+  );
+}
+
+function Titles({ titles }) {
+  const { s } = useDesign();
+  return (
+    <View style={[s.flex, s.stack]}>
+      <Text numberOfLines={1} style={s.videoTitle}>
+        {titles.title}
+      </Text>
+      {!!titles.subtitle && (
+        <Text numberOfLines={1} style={s.videoSubtitle}>
+          {titles.subtitle}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -181,11 +199,14 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
   const [sidecar, setSidecar] = useState(null);
   const [cues, setCues] = useState(null);
   const [cueError, setCueError] = useState("");
+  const [cueNotice, setCueNotice] = useState("");
   const cueCache = useRef(new Map());
   const restored = useRef(false);
   const engineTrack = useRef(null);
+  const applied = useRef(null);
+  const attempted = useRef(null);
   const options = subtitleOptions({ availableSubtitleTracks }, session.item.subtitles || []);
-  const choose = (option, remember = true) => {
+  const choose = (option, remember = true, reverting = false) => {
     const choice = applyChoice(option);
     try {
       player.subtitleTrack = choice.track;
@@ -193,6 +214,13 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
       choice.track = null;
     }
     engineTrack.current = choice.track;
+    if (choice.sidecar && !cueCache.current.has(choice.sidecar))
+      attempted.current = { sidecar: choice.sidecar, option, label: option.label, previous: applied.current, remember, reverting };
+    else {
+      attempted.current = null;
+      applied.current = choice.track || choice.sidecar ? option : null;
+    }
+    setCueError("");
     setSidecar(choice.sidecar);
     if (remember) remembered.set(titleKey(session.item), option ? { key: option.key, kind: option.kind, label: option.label } : null);
   };
@@ -210,8 +238,12 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
     choose(option, false);
   }, [availableSubtitleTracks?.length]);
   useEffect(() => {
+    if (!cueNotice) return undefined;
+    const timer = setTimeout(() => setCueNotice(""), CUE_NOTICE);
+    return () => clearTimeout(timer);
+  }, [cueNotice]);
+  useEffect(() => {
     let live = true;
-    setCueError("");
     if (!sidecar) {
       setCues(null);
       return undefined;
@@ -225,9 +257,23 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
     loadCues(sidecar)
       .then((value) => {
         cueCache.current.set(sidecar, value);
-        if (live) setCues(value);
+        if (!live) return;
+        if (attempted.current?.sidecar === sidecar) {
+          applied.current = attempted.current.option;
+          attempted.current = null;
+        }
+        setCues(value);
       })
-      .catch((failure) => live && setCueError(failure.message || "These subtitles could not be loaded."));
+      .catch(() => {
+        if (!live) return;
+        const tried = attempted.current?.sidecar === sidecar ? attempted.current : null;
+        const message = cueFailure(tried?.label);
+        const fallback = subtitleFallback(tried);
+        choose(fallback.option, fallback.remember, true);
+        setCueError(`${message}.`);
+        setCueNotice(message);
+        if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+      });
     return () => {
       live = false;
     };
@@ -394,16 +440,7 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
           importantForAccessibility={controls || failed ? "auto" : "no-hide-descendants"}
         >
           <Round icon="back" label="Close player" onPress={close} />
-          <View style={[s.flex, s.stack]}>
-            <Text numberOfLines={1} style={s.videoTitle}>
-              {titles.title}
-            </Text>
-            {!!titles.subtitle && (
-              <Text numberOfLines={1} style={s.videoSubtitle}>
-                {titles.subtitle}
-              </Text>
-            )}
-          </View>
+          <Titles titles={titles} />
           {!failed && audios.length > 1 && <Round icon="audio-lines" label="Audio" onPress={() => { wake(); setPanel(panel === "audio" ? null : "audio"); }} />}
           {!failed && <Round icon="captions" label="Subtitles" onPress={() => { wake(); setPanel(panel === "subtitles" ? null : "subtitles"); }} />}
         </Animated.View>
@@ -436,9 +473,11 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
           />
         </Animated.View>
       )}
-      {!!cue && !failed && (
+      {(!!cueNotice || !!cue) && !failed && (
         <View pointerEvents="none" style={[s.videoCueBox, controls && s.videoCueRaised]}>
-          <Text style={[s.videoCue, cue.italic && s.videoCueItalic]}>{cue.text}</Text>
+          <Text accessibilityLiveRegion={cueNotice ? "polite" : "none"} style={[s.videoCue, !cueNotice && cue.italic && s.videoCueItalic]}>
+            {cueNotice || cue.text}
+          </Text>
         </View>
       )}
       {shownPanel === "audio" && !failed && (
@@ -514,7 +553,7 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
   );
 }
 
-export function VideoPlayer({ session: current, resolve, save, nextOf, art, onClose, onNext, watchNetwork, loadCues }) {
+export function VideoPlayer({ session: current, resolve, save, nextOf, art, onClose, onNext, watchNetwork, loadCues, hubName = "" }) {
   const [session, release] = useRetained(current);
   const { duration: ms, easing: ease, enterEasing } = useMotion();
   const appear = useRef(new Animated.Value(0)).current;
@@ -534,7 +573,8 @@ export function VideoPlayer({ session: current, resolve, save, nextOf, art, onCl
   const { width, height } = useWindowDimensions();
   const [source, setSource] = useState(null);
   const [failure, setFailure] = useState("");
-  const key = session ? `${session.volume}:${session.item.id}:${session.attempt || 0}` : "";
+  const [retry, setRetry] = useState(0);
+  const key = session ? `${session.volume}:${session.item.id}:${session.attempt || 0}:${retry}` : "";
   useEffect(() => {
     let live = true;
     setSource(null);
@@ -546,7 +586,7 @@ export function VideoPlayer({ session: current, resolve, save, nextOf, art, onCl
     }
     resolve(opening(session))
       .then((value) => live && setSource({ key, value }))
-      .catch((error) => live && setFailure(error.message));
+      .catch((error) => live && setFailure(hubFailure(error, hubName)));
     return () => {
       live = false;
     };
@@ -574,14 +614,27 @@ export function VideoPlayer({ session: current, resolve, save, nextOf, art, onCl
               leaving={!current}
             />
           ) : (
-            <View style={s.videoMessage}>
-              {failure ? (
-                <>
-                  <Text style={s.videoMessageText}>{failure}</Text>
-                  <Button label="Close" onPress={onClose} />
-                </>
-              ) : (
-                <Busy color={c.onMedia} />
+            <View style={s.videoFrame}>
+              <View style={s.videoMessage}>
+                {failure ? (
+                  <>
+                    <Text accessibilityRole="alert" style={s.videoMessageText}>
+                      {failure}
+                    </Text>
+                    <View style={s.row}>
+                      {!!video && <Button label="Try again" icon="refresh" primary onPress={() => setRetry((value) => value + 1)} />}
+                      <Button label="Close" onPress={onClose} />
+                    </View>
+                  </>
+                ) : (
+                  <Busy color={c.onMedia} />
+                )}
+              </View>
+              {!!session && (
+                <View style={s.videoTop}>
+                  <Round icon="back" label="Close player" onPress={onClose} />
+                  <Titles titles={playerTitles(session.library, session.item)} />
+                </View>
               )}
             </View>
           )}

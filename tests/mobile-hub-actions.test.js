@@ -8,9 +8,9 @@ test("the phone's hub row ends in a ⋯ that opens Change address… and Disconn
   const hub = read("HubConnection.jsx");
   assert.match(hub, /icon="more" label=\{`Actions for \$\{name \|\| "Hub"\}`\}/);
   assert.match(hub, /onPress=\{actions\} \/>/);
-  assert.match(hub, /label="Retry disconnect"/, "a pending disconnect keeps its retry");
   const app = read("App.jsx");
-  const menu = app.slice(app.indexOf('shownSheet.kind === "hub-actions" && ('), app.indexOf('shownSheet.kind === "hub-address" && ('));
+  assert.match(app, /label="Retry disconnect"/, "a pending disconnect keeps its retry, in the sheet");
+  const menu = app.slice(app.indexOf('shownSheet.kind === "hub-actions" && !sheetLeaving && ('), app.indexOf('shownSheet.kind === "hub-address" && ('));
   assert.ok(menu.indexOf('label="Change address…"') < menu.indexOf('label="Disconnect…"'), "Change address… comes first");
   assert.match(menu.slice(menu.indexOf('label="Disconnect…"')), /danger/);
   assert.match(app, /setSheet\(\{ kind: "hub-actions" \}\)/);

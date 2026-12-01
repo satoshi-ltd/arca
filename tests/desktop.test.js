@@ -3121,8 +3121,9 @@ test("share web routes survive reload and history navigation; hub edits use real
   rq("#dialog-form").dispatchEvent(
     new renameWindow.Event("submit", { cancelable: true }),
   );
-  await until(() => !rq("#dialog-error").hidden && renameIdle());
+  await until(() => rq('#dialog [name="name"]').getAttribute("aria-invalid") === "true" && renameIdle());
   assert.ok(rq("#dialog").open);
+  assert.ok(rq("#dialog-error").hidden, "a refused name shows at its field");
   assert.equal(
     fs.readFileSync(path.join(v.path, "occupied.txt"), "utf8"),
     "do not replace",
@@ -3991,13 +3992,13 @@ test("Machines refreshes backup acknowledgements without navigation", async (t) 
   const menu = w.document.querySelector(".details-menu");
   menu.open = true;
   daemon.engine.store.db
-    .prepare("UPDATE backup_ack SET revision=43 WHERE device=?")
-    .run(device.id);
+    .prepare("UPDATE backup_ack SET revision=43, updated=? WHERE device=?")
+    .run("2025-03-04T12:06:00.000Z", device.id);
   await poll();
   assert.equal(w.document.querySelector(".details-menu"), menu);
   menu.open = false;
   await poll();
-  assert.match(w.document.querySelector("#devices-list").textContent, /rev 43/);
+  assert.match(w.document.querySelector("#devices-list .backup-card p").textContent, new RegExp(`^Last report ${new Date("2025-03-04T12:06:00.000Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}, \\d\\d:\\d\\d$`), "the refreshed report shows its time alone");
   assert.match(
     w.document.querySelector("#devices-list").textContent,
     /Reported/,
@@ -4064,12 +4065,12 @@ test("Devices prints a backup's acknowledged revision as a number, never as mark
   store('<form id="injected"><button data-action="revoke" data-id="hub">Remove</button></form>');
   await poll();
   assert.match(card().textContent, /Backup Mac backs up this hub/);
-  assert.match(card().querySelector("p").textContent, /· history rev 0$/);
+  assert.match(card().querySelector("p").textContent, /^Last report [^·]+$/);
   assert.equal(w.document.querySelector("#injected"), null);
   assert.equal(card().querySelector("form, [data-action]"), null);
   store(43);
   await poll();
-  assert.match(card().querySelector("p").textContent, /· history rev 43$/);
+  assert.match(card().querySelector("p").textContent, /^Last report [^·]+$/, "a refreshed report still shows its time alone");
 });
 
 test("LAN mobile metadata appears on hub and other machines appear read-only on desktop replicas", async (t) => {
@@ -4457,14 +4458,14 @@ test(`desktop destroy confirmation cancels safely and returns to first-run onboa
   assert.ok(
     w.document.querySelector("#submit-dialog").classList.contains("danger"),
   );
-  typeEraseName(w, "Type the device name to confirm", "replica");
+  typeEraseName(w, "Type “replica” to confirm", "replica");
   w.document.querySelector("#cancel-dialog").click();
   assert.ok(fs.existsSync(destination));
   assert.ok(replica.engine.config.hub);
   await until(() => w.document.body.getAttribute("aria-busy") === "false");
   w.document.querySelector('[data-action="destroy-replica"]').click();
   await until(() => w.document.querySelector("#dialog").open);
-  typeEraseName(w, "Type the device name to confirm", "replica");
+  typeEraseName(w, "Type “replica” to confirm", "replica");
   const storageMethods = new Map();
   if (storageDenied)
     for (const method of ["getItem", "setItem", "removeItem"]) {
@@ -5536,13 +5537,19 @@ test("web approval uses the shared confirmation and closes after another machine
   w.document
     .querySelector("#dialog-form")
     .dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
-  await until(() => !w.document.querySelector("#dialog").open);
-  assert.deepEqual(JSON.parse(JSON.stringify(decisions)), [{ id: "request", decision: "allow", reference: "042123" }], "Allow carries the typed number and a mismatch sends no Deny");
-  await until(() => /That number belongs to a different request\./.test(w.document.querySelector("#notice").textContent));
+  await until(() => w.document.querySelector("#dialog-content .message-error"));
+  assert.ok(w.document.querySelector("#dialog").open, "a mismatch keeps the prompt open");
+  assert.equal(w.document.querySelector("#dialog-content .message-error").textContent, "That number does not match. Ask the browser to start again.");
+  assert.doesNotMatch(w.document.querySelector("#notice").textContent, /does not match|different request/, "and pushes no notice");
   requests = [{ ...current, id: "next" }];
   timers[0]();
-  await until(() => w.document.querySelector("#dialog").open);
-  assert.equal(w.document.querySelector("#dialog").dataset.approval, "next");
+  await settle();
+  assert.equal(w.document.querySelector("#dialog").dataset.approval, "request", "the next request waits until the ended one is closed");
+  w.document.querySelector("#cancel-dialog").click();
+  await until(() => !w.document.querySelector("#dialog").open);
+  timers[0]();
+  await until(() => w.document.querySelector("#dialog").open && w.document.querySelector("#dialog").dataset.approval === "next");
+  assert.deepEqual(JSON.parse(JSON.stringify(decisions)), [{ id: "request", decision: "allow", reference: "042123" }], "Allow carries the typed number and a mismatch sends no Deny");
   assert.equal(readCells(), "", "the next request starts with empty cells");
   assert.equal(w.document.querySelector("#submit-dialog").disabled, true);
   requests = [];
@@ -5828,14 +5835,14 @@ test(`hub danger zone cancels safely and returns to onboarding after local destr
   assert.ok(
     w.document.querySelector("#submit-dialog").classList.contains("danger"),
   );
-  typeEraseName(w, "Type the hub name to confirm", "hub");
+  typeEraseName(w, "Type “hub” to confirm", "hub");
   w.document.querySelector("#cancel-dialog").click();
   assert.ok(fs.existsSync(destination));
   assert.equal(hub.engine.config.role, "hub");
   await until(() => w.document.body.getAttribute("aria-busy") === "false");
   w.document.querySelector('[data-action="destroy-hub"]').click();
   await until(() => w.document.querySelector("#dialog").open);
-  typeEraseName(w, "Type the hub name to confirm", "hub");
+  typeEraseName(w, "Type “hub” to confirm", "hub");
   w.document.querySelector("#submit-dialog").click();
   await until(
     () =>
@@ -6548,9 +6555,11 @@ test("Review opens the folder error details without navigating away", async (t) 
     w.document.querySelector("#dialog-content").textContent.includes(problem),
   );
   assert.equal(
-    w.document.querySelector("#submit-dialog").textContent,
-    "Retry now",
+    w.document.querySelector("#submit-dialog").hidden,
+    true,
+    "a problem with no fix offers Close alone",
   );
+  assert.equal(w.document.querySelector("#cancel-dialog").textContent, "Close");
   assert.ok(w.document.querySelector(".folder-card"));
   w.document.querySelector("#cancel-dialog").click();
   assert.equal(w.document.querySelector("#dialog").open, false);
@@ -8403,13 +8412,19 @@ test("deleting from a gallery on a computer says what goes and what is not touch
     { ...wallItem("c.mp4", "2026-09-25T10:00:00"), kind: "video" },
     { ...wallItem("d.mp4", "2026-09-24T10:00:00"), kind: "video" },
   ];
+  const running = [];
+  let page = null;
   const { w } = await mountWall(t, {
     page: () => ({ items, timeline: [{ month: "2026-09", count: 4, videos: 2 }], undated: noUndated }),
     preview: () => ({ data: "data:image/jpeg;base64,AAAA" }),
-    answer: (route, args) =>
-      route === "/v1/gallery/delete" ? { paths: [args.body.path], rows: [{ path: args.body.path, rev: 1 }] } : undefined,
+    answer: (route, args) => {
+      if (route !== "/v1/gallery/delete") return undefined;
+      const button = page.querySelector("#submit-dialog");
+      running.push([button.getAttribute("aria-busy"), button.querySelector('[role="status"]')?.textContent ?? button.textContent]);
+      return { paths: [args.body.path], rows: [{ path: args.body.path, rev: 1 }] };
+    },
   });
-  const page = w.document;
+  page = w.document;
   await until(() => page.querySelectorAll(".photo-thumb").length === 4);
   const select = (name) => page.querySelector(`.photo-open[aria-label="Open ${name}"]`).closest(".photo-thumb").querySelector(".photo-select").click();
   const asked = () => [page.querySelector("#dialog .modal-title h2").textContent, page.querySelector("#dialog .modal-title p").textContent];
@@ -8426,6 +8441,7 @@ test("deleting from a gallery on a computer says what goes and what is not touch
   assert.deepEqual(asked(), ["Delete 2 photos and 1 video?", body]);
   confirm();
   await until(() => /2 photos and 1 video deleted\./.test(page.querySelector("#notice").textContent));
+  assert.deepEqual(running, [["true", "Delete"], ["true", "Deleting 0 of 3…"], ["true", "Deleting 1 of 3…"], ["true", "Deleting 2 of 3…"]], "a single item keeps its label; many count what is done");
 });
 
 const tilePx = (element, name) => parseFloat(element.style.getPropertyValue(name));

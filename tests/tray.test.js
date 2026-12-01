@@ -51,8 +51,8 @@ async function tray(t, status, { api = null, update = { available: false }, cove
     },
     window: { getCurrentWindow: () => ({ isVisible: () => ui.shown() }) },
   };
-  const shared = read("clock-time.js").replace(/export /g, "");
-  const own = read("tray.js").replace(/^import \{ clockTime \} from "\.\/clock-time\.js";\r?\n/, "");
+  const shared = [read("clock-time.js"), read("notice-contract.js")].join("\n").replace(/export /g, "");
+  const own = read("tray.js").replace(/^import \{ dayTime, pauseEnd \} from "\.\/clock-time\.js";\r?\nimport \{ folderProblem \} from "\.\/notice-contract\.js";\r?\n/, "");
   await w.eval(`(async () => {${shared}\n${own}\nwindow.refreshTray = refresh;})()`);
   await settle();
   ui.$ = (selector) => w.document.querySelector(selector);
@@ -63,7 +63,7 @@ async function tray(t, status, { api = null, update = { available: false }, cove
 }
 
 const folder = (id, extra = {}) => ({ id, name: id, selected: true, bytes: 1024, sync: { state: "synced" }, ...extra });
-const LAST = "2026-09-30T14:02:00.000Z";
+const LAST = new Date(new Date().setHours(14, 2, 0, 0)).toISOString();
 
 test("up to date is exactly the heading and the footer, whatever the number of folders", async (t) => {
   for (const count of [1, 50]) {
@@ -143,7 +143,8 @@ test("paused shows when it ends, offers Resume and lists no folders; offline nam
   const until = Date.now() + 3600000;
   const ui = await tray(t, { role: "replica", phase: "paused", pauseUntil: until, lastSync: LAST, volumes: [folder("a", { sync: { state: "paused" }, conflicts: 1 })] });
   const heading = ui.$(".tray-heading");
-  assert.equal(heading.querySelector("strong").textContent, `Paused until ${clock(until)}`);
+  const day = new Date(until).toDateString() === new Date().toDateString() ? "" : `${new Date(until).toLocaleDateString("en", { weekday: "short" })} `;
+  assert.equal(heading.querySelector("strong").textContent, `Paused until ${day}${clock(until)}`);
   assert.equal(heading.querySelector("p").textContent, `Sync resumes on its own · last completed ${clock(LAST)}`);
   assert.ok(heading.classList.contains("tray-warn"));
   assert.equal(ui.$(".tray-folders"), null);
@@ -161,6 +162,64 @@ test("paused shows when it ends, offers Resume and lists no folders; offline nam
     assert.ok(offline.$(".tray-heading.tray-warn"));
     assert.equal(offline.$(".tray-folders"), null);
   }
+});
+
+test("paused offers no Sync now in the footer and ⌘R sends no sync", async (t) => {
+  const ui = await tray(t, { role: "replica", phase: "paused", pauseUntil: null, lastSync: LAST, volumes: [folder("a")] });
+  assert.deepEqual(ui.$$(".tray-foot > button").map((el) => el.dataset.action), ["open", "more"]);
+  assert.ok(ui.$('.tray-heading [data-action="resume"]'), "Resume stays beside the heading");
+  const key = new ui.w.KeyboardEvent("keydown", { key: "r", metaKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+  ui.w.document.dispatchEvent(key);
+  await settle();
+  assert.equal(key.defaultPrevented, true, "the webview never reloads");
+  assert.equal(ui.routes().includes("/v1/sync"), false);
+  ui.$('[data-action="more"]').click();
+  await settle();
+  assert.deepEqual(ui.$$(".tray-more-menu button").map((el) => el.dataset.action), ["resume", "quit"]);
+  const running = await tray(t, { role: "replica", phase: "idle", lastSync: LAST, volumes: [folder("a")] });
+  running.w.document.dispatchEvent(new running.w.KeyboardEvent("keydown", { key: "r", metaKey: true, ctrlKey: true, bubbles: true }));
+  await settle();
+  assert.ok(running.routes().includes("/v1/sync"));
+});
+
+test("a folder row takes the window's state word, offline keeps decisions, and an old time carries its day", async (t) => {
+  const volumes = [
+    folder("scans", { sync: { state: "error", error: "ENOSPC: no space left on device, write '/Volumes/Scans/a.pdf'" } }),
+    folder("projects", { sync: { state: "error", error: "ENOENT: no such file or directory, scandir '/Volumes/Archive/projects'" } }),
+    folder("notes", { sync: { state: "error", error: 'Folder scan stopped: "A.md" and "a.md" differ only by letter case.' } }),
+    folder("held", { sync: { state: "synced", held: { files: 2 } } }),
+  ];
+  const ui = await tray(t, { role: "replica", phase: "idle", lastSync: LAST, volumes });
+  const words = () => ui.$$(".tray-folders > button").map((el) => [el.querySelector(".tray-folder-name").textContent, el.querySelector("small").textContent]);
+  assert.deepEqual(words(), [["scans", "Disk full"], ["projects", "Path missing"], ["notes", "Name collision"], ["held", "Needs attention"]]);
+  const offline = await tray(t, {
+    role: "replica",
+    phase: "idle",
+    hubUnavailable: true,
+    hubName: "casa",
+    lastSync: LAST,
+    volumes: [folder("documents", { conflicts: 2 }), folder("held", { sync: { state: "synced", held: { files: 1 } } }), folder("photos", { sync: { state: "syncing" } })],
+  });
+  assert.equal(offline.$(".tray-heading strong").textContent, "Offline");
+  assert.deepEqual(
+    offline.$$(".tray-folders > button").map((el) => [el.dataset.folder, el.querySelector("small").textContent]),
+    [["held", "Needs attention"], ["documents", "2 conflicts"]],
+    "conflicts and held deletions still need a decision; transfers are not listed",
+  );
+  const monday = new Date();
+  monday.setDate(monday.getDate() - 2);
+  monday.setHours(14, 32, 0, 0);
+  const away = await tray(t, { role: "replica", phase: "idle", hubUnavailable: true, hubName: "casa", lastSync: monday.toISOString(), volumes: [] });
+  assert.equal(away.$(".tray-heading p").textContent, `Cannot reach casa · last completed ${monday.toLocaleDateString("en", { weekday: "long" })} 14:32`);
+  const old = new Date(monday);
+  old.setDate(old.getDate() - 20);
+  const stale = await tray(t, { role: "replica", phase: "idle", lastSync: old.toISOString(), volumes: [] });
+  assert.equal(stale.$(".tray-heading p").textContent, `Last completed ${old.toLocaleDateString("en", { month: "short", day: "numeric" })} 14:32 · 0 folders`);
+  const until = new Date();
+  until.setDate(until.getDate() + 2);
+  until.setHours(8, 0, 0, 0);
+  const paused = await tray(t, { role: "replica", phase: "paused", pauseUntil: until.getTime(), lastSync: LAST, volumes: [] });
+  assert.equal(paused.$(".tray-heading strong").textContent, `Paused until ${until.toLocaleDateString("en", { weekday: "short" })} 08:00`);
 });
 
 test("⋯ expands the footer in place with both pauses and Quit; Escape closes it, then the popover", async (t) => {
@@ -560,7 +619,7 @@ test("an unchanged refresh rewrites nothing, and a changed one finds the focused
   const heading = ui.$(".tray-heading");
   const sync = ui.$('[data-action="sync"]');
   sync.focus();
-  ui.status = { role: "replica", phase: "idle", lastSync: "2026-09-30T14:02:40.000Z", volumes: [folder("docs", { bytes: 4096 })] };
+  ui.status = { role: "replica", phase: "idle", lastSync: new Date(Date.parse(LAST) + 40000).toISOString(), volumes: [folder("docs", { bytes: 4096 })] };
   await every();
   await settle();
   ui.w.dispatchEvent(new ui.w.Event("focus"));

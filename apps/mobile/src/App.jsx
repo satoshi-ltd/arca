@@ -33,7 +33,7 @@ import {
   watchPrivateNetwork,
   withQueuedPositions,
 } from "./video-sync.js";
-import { createVideoDownloads, downloadAction, downloadKey, downloadable, itemDownload, keptSource, playbackCues, playbackSource } from "./video-downloads.js";
+import { createVideoDownloads, downloadAction, downloadKey, downloadable, itemDownload, keptSource, playableHere, playbackCues, playbackSource } from "./video-downloads.js";
 import { audioActions, audioRows, audioTargets, createAudioDownloads } from "./audio-downloads.js";
 import {
   DISCOVERY_MS,
@@ -79,7 +79,7 @@ import { Onboarding } from "./Onboarding";
 import { defaultDeviceName } from "./device-name.js";
 import { rejectedCode } from "./pairing.js";
 import { albumNote, historyNote, uploadsNote, PAUSED_REASON } from "./folder-actions.js";
-import { notificationsOn, settingsAction } from "./notification-permission.js";
+import { NOTIFICATIONS_DENIED, notificationsOn } from "./notification-permission.js";
 import { PairingForm } from "./PairingForm";
 import { defaultMode, mediaKind, selectFirstFolders } from "./onboarding";
 import {
@@ -152,7 +152,7 @@ import {
   InlineMessage,
 } from "./components";
 import { client, positionCache } from "./persistence";
-import { isPickerCancelled, sourceUnavailable } from "./action-errors.js";
+import { isPickerCancelled, sourceUnavailable, titledError } from "./action-errors.js";
 import { shouldStopSync } from "./transfer-session.js";
 import {
   runtime,
@@ -165,7 +165,9 @@ import {
 import config from "../app.json";
 import { HubConnection } from "./HubConnection";
 import { FileHistory } from "./FileHistory";
-import { offlineFileHistory, sameDetail } from "./file-history.js";
+import { missingNote, offlineFileHistory, sameDetail } from "./file-history.js";
+import { announce } from "./announce";
+import { rememberTheme } from "./crash-theme.js";
 import { IncomingShare } from "./IncomingShare";
 import { GalleryDateRail } from "./GalleryDateRail";
 import { FolderGallery } from "./FolderGallery";
@@ -220,7 +222,7 @@ import { bytes, count, fileCount, folderSize, unbroken } from "./format";
 import { neededBytes, notEnoughSpace, spaceShort } from "./space";
 import { deviceCells, deviceIcon, deviceSegments, presence, rosterPresence } from "./device-line.js";
 import { FIRST_ROWS, browseEntries, entryLabel, revealWindow } from "./browse";
-import { deviceStatus, folderSections, folderStatus, historyCaption, historyPath, hubChecking, pullHeld, streamedOfflineCaption } from "./home-data";
+import { deviceStatus, folderSections, folderStatus, historyCaption, historyPath, hubChecking, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
 import { FavoritesDrawer, FavoritesSection } from "./Favorites";
 import {
   FAVORITE_ICONS,
@@ -241,6 +243,7 @@ import {
 import { FilePreview, RowThumb } from "./FilePreview";
 import { GlobalSearch } from "./GlobalSearch";
 import { NowPlayingPage } from "./NowPlayingPage";
+import { mediaCount } from "./media-words.js";
 import { SEARCH_PAGE, SEARCH_PHOTOS, buildResults, forgetSearch, rememberSearch, searchLanding } from "./search-local";
 import { searchFold, searchTokens } from "../../../packages/core/search.js";
 import { cachedGalleryItems } from "./hub-gallery.js";
@@ -274,6 +277,7 @@ const downloadsCanRetry = (replica) => () =>
 export default function App() {
   const system = useColorScheme();
   const [prefs, setPrefs] = useState({});
+  useEffect(() => rememberTheme(prefs.theme), [prefs.theme]);
   const c =
     palettes[
       (prefs.theme === "system" || !prefs.theme ? system : prefs.theme) ===
@@ -619,7 +623,7 @@ export default function App() {
     } catch (e) {
       if (isPickerCancelled(e)) return;
       if (options.place && !(options.place === "pair" && client.state().connection)) {
-        setPlaceError({ place: options.place, message: placeMessage(e, options.hubOnly) });
+        setPlaceError({ place: options.place, message: placeMessage(e, options.hubOnly), code: e.code });
         return;
       }
       retryAction.current = e.journaled
@@ -631,7 +635,7 @@ export default function App() {
         : () => run(work, options);
       const message = e.message || "Could not complete this action.";
       retryAction.current.message = message;
-      errorCode.current = { message, code: e.code, hubOnly: !!options.hubOnly };
+      errorCode.current = { message, code: e.code, hubOnly: !!options.hubOnly, title: options.errorTitle };
       setError(message);
     } finally {
       action.current = false;
@@ -722,9 +726,6 @@ export default function App() {
   const edge = useRef(new Animated.Value(0)).current;
   const pull = useRef(new Animated.Value(0)).current;
   const backRef = useRef(null);
-  useEffect(() => {
-    pull.setValue(0);
-  }, [screen, folder]);
   const edgeState = useRef({ ready: false, width: 0, ms: motionMs, easing: motionEase, enterEasing });
   edgeState.current = { ready: !!folder && view === "Folders" && !sheet && !fileActionsOpen, width, ms: motionMs, easing: motionEase, enterEasing };
   const edgeSwipe = useMemo(
@@ -992,10 +993,16 @@ export default function App() {
   const [shownSheet, releaseSheet] = useRetained(
     sheet && !detail ? sheet : null,
   );
+  useEffect(() => {
+    if (!connection && sheet?.kind === "hub-actions") setSheet(null);
+  }, [connection, sheet?.kind]);
   const running = busy ? actionKey : null;
   const ownSheet = !!shownSheet && actionSheet === shownSheet;
   const sheetBusy = busy && ownSheet;
   if (error && ownSheet && sheet === shownSheet) sheetShownError.current = error;
+  const hubLeaving = useRef(false);
+  if (sheet?.kind === "hub-actions" && connection) hubLeaving.current = !!connection.leaving;
+  const sheetLeaving = sheet === shownSheet && connection ? !!connection.leaving : hubLeaving.current;
   const placed = (place) =>
     placeError?.place === place && <InlineMessage tone="error">{placeError.message}</InlineMessage>;
   const selectMedia = shownSheet?.kind === "select" ? mediaKind(catalog, shownSheet.volume, playerAvailable) : null;
@@ -1016,6 +1023,9 @@ export default function App() {
   const tooBig = sheetNeeds !== null && spaceShort(sheetNeeds, status.free);
   const screen = onboarding ? "Onboarding" : detail ? "File detail" : view;
   const pullSync = screen === "Folders" && !folder && connected && !!replica;
+  useEffect(() => {
+    pull.setValue(0);
+  }, [folder]);
   useEffect(() => {
     let cancelled = false;
     if (
@@ -1080,7 +1090,7 @@ export default function App() {
       active = false;
     };
   }, [musicFolder, folder?.id, replica, status.last, status.musicTick, musicEdits, musicOnline, status.streamed]);
-  const playingId = usePlayingId(musicFolder && screen === "Folders");
+  const playingId = usePlayingId(!onboarding);
   useEffect(() => {
     if (replica && catalog)
       pruneVideoLibraries(replica, catalog)
@@ -1257,6 +1267,10 @@ export default function App() {
     });
   }
   const videoDownload = (item) => (folder && item?.path ? itemDownload(videoDownloads.get(downloadKey(folder.id, item.path)), item) : null);
+  const keptPlayable = useMemo(
+    () => playableHere({ files: replica?.files, scope: replica?.scope, volume: folder?.id, platform: Platform.OS, downloads: downloads.current }),
+    [replica, replica?.scope, folder?.id, videoDownloads, status.last],
+  );
   function startDownload(items) {
     if (folder) downloads.current?.add(folder.id, items).catch(() => {});
   }
@@ -1375,7 +1389,7 @@ export default function App() {
   const playingVolume = playingFolder(playingId);
   const [playingMusic, setPlayingMusic] = useState(null);
   useEffect(() => {
-    if (!replica || !playingVolume || playingVolume === folder?.id) return undefined;
+    if (!replica || !playingVolume) return undefined;
     let active = true;
     const key = `${replica.scope}:${playingVolume}`;
     folderLibrary(replica, playingVolume).then(
@@ -1385,7 +1399,12 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [replica, playingVolume, folder?.id, status.musicTick]);
+  }, [replica, playingVolume, status.musicTick, status.last, musicEdits]);
+  const playingStream = {
+    streamed: !!playingVolume && streamedSet.has(playingVolume) && !locals.some((f) => f.id === playingVolume),
+    reachable: !!connected && !status.offline,
+    hubName: catalog?.name || "",
+  };
   const playingLibrary =
     playingVolume && playingVolume !== folder?.id
       ? playingMusic?.key === `${replica?.scope}:${playingVolume}`
@@ -1603,9 +1622,6 @@ export default function App() {
       .sort()
       .join(","),
   ]);
-  useEffect(() => {
-    setPreviewEntry(null);
-  }, [folder?.id, directory, screen]);
   useEffect(() => {
     if (!globalSearch) return;
     engine.current?.store.get("searchRecents", []).then((list) => Array.isArray(list) && setSearchRecents(list)).catch(() => {});
@@ -2111,7 +2127,7 @@ export default function App() {
                 if (connected && !status.paused) startSync();
               }
             },
-            { success: "Photos deleted", hubOnly: true },
+            { success: `${mediaCount(item)} deleted`, hubOnly: true },
           ).then(() => resolve(false));
         },
         () => resolve(false),
@@ -2388,7 +2404,6 @@ export default function App() {
             key: "erase",
           },
         ),
-      "Erase this device",
     );
   }
   function disconnect() {
@@ -2412,8 +2427,24 @@ export default function App() {
         }),
     );
   }
+  function disconnectAnyway() {
+    confirm(confirmCopy.disconnectAnyway(catalog?.name), () =>
+      run(async () => {
+        const r = engine.current;
+        r.stop();
+        if (r.active) await r.active;
+        await client.forgetHub();
+        notices.clear("disconnect-pending");
+        setFolder(null);
+        setHistory({ versions: [], next: null });
+      }),
+    );
+  }
   const [directory, setDirectory] = useState(""),
     [shownRows, setShownRows] = useState(FIRST_ROWS);
+  useEffect(() => {
+    setPreviewEntry(null);
+  }, [folder?.id]);
   const visibleEntries = useMemo(
     () => browseEntries(entries, directory),
     [entries, directory],
@@ -2470,6 +2501,7 @@ export default function App() {
         api={galleryAPI}
         connected={connected}
         offline={!!status.offline}
+        paused={!!status.paused}
         reconnect={reconnect}
         store={engine.current.store}
         scope={engine.current.scope}
@@ -2673,7 +2705,7 @@ export default function App() {
     else if (error) {
       sheetShownError.current = null;
       notices.push(
-        settingsAction(
+        titledError(
           errorNotice(
             errorCode.current.message === error ? errorCode.current : error,
             {
@@ -2684,7 +2716,7 @@ export default function App() {
                 errorCode.current.message === error && !!errorCode.current.hubOnly,
             },
           ),
-          errorCode.current.message === error ? errorCode.current.code : undefined,
+          errorCode.current.message === error ? errorCode.current.title : undefined,
         ),
       );
     } else {
@@ -2745,9 +2777,6 @@ export default function App() {
         await engine.current.pause(false);
         startSync();
       });
-    } else if (item.action === "settings") {
-      setError("");
-      Linking.openSettings().catch(() => {});
     } else if (item.id === "action" && retryAction.current)
       retryAction.current();
     else startSync();
@@ -2883,6 +2912,13 @@ export default function App() {
             size="small"
             iconOnly={!wide}
             disabled={!engine.current || !sheet.localEntry}
+            reason={missingNote({
+              localEntry: sheet.localEntry,
+              connected,
+              offline: status.offline || !!fileHistory.offline,
+              current: fileHistory.versions[0],
+            }) || undefined}
+            onReason={announce}
             onPress={() => runLocal(openCurrentFile)}
           />
           <View>
@@ -3350,6 +3386,7 @@ export default function App() {
                             cancelDownload={(items) => removeDownloads(folder.id, items)}
                             canDownload={(item) => downloadable(item, Platform.OS)}
                             kept={!!currentFolder?.selected}
+                            keptPlayable={keptPlayable}
                             scrollRef={galleryScroll}
                             scrollY={galleryScrollY}
                           />
@@ -3581,11 +3618,13 @@ export default function App() {
                                   <Eyebrow>Local copy</Eyebrow>
                                   <Card>
                                     <Text style={s.text}>
-                                      {folderIssue(currentFolder)
-                                        ? "Sync needs attention."
-                                        : currentFolder?.completed
-                                          ? "Available offline."
-                                          : "Keep the app open to finish syncing."}
+                                      {localCopyNote({
+                                        issue: folderIssue(currentFolder),
+                                        completed: currentFolder?.completed,
+                                        paused: status.paused,
+                                        offline: status.offline,
+                                        connected,
+                                      })}
                                     </Text>
                                   </Card>
                                 </Section>
@@ -3918,7 +3957,6 @@ export default function App() {
                                   setError("");
                                   setSheet({ kind: "hub-actions" });
                                 }}
-                                retry={() => run(() => client.refresh(), { hubOnly: true })}
                               />
                               <MachineRow
                                 grouped
@@ -4169,19 +4207,22 @@ export default function App() {
                                   await engine.current.rename(nextName);
                                 setName(nextName);
                                 setDeviceName(null);
-                                if (!reported && engine.current.nameReportError)
+                                const failure = engine.current.nameReportError;
+                                if (!reported && failure && !(isHubUnreachable(failure) && !client.state().connection?.leaving))
+                                  setPlaceError({ place: "name", message: placeMessage(failure), code: failure.code });
+                                else if (!reported && failure)
                                   notices.push({
                                     id: "name-saved",
                                     kind: "info",
                                     title: "Name saved on this device",
-                                    body: `Not updated on the hub yet. ${engine.current.nameReportError}`,
+                                    body: `Not updated on the hub yet. It reaches the hub once ${client.state().catalog?.name || "your hub"} answers.`,
                                   });
                                 else if (!reported)
                                   notices.push({
                                     id: "name-saved",
                                     kind: "info",
                                     title: "Name saved on this device",
-                                    body: client.state().connection
+                                    body: client.state().connection && !client.state().connection.leaving
                                       ? "It reaches the hub once the hub is reachable."
                                       : "It is used when this phone connects to a hub.",
                                   });
@@ -4231,7 +4272,7 @@ export default function App() {
                                 <Button
                                   label="Open app settings"
                                   onPress={() =>
-                                    run(() => Linking.openSettings())
+                                    run(() => Linking.openSettings(), { place: "app-settings" })
                                   }
                                 />
                               }
@@ -4240,6 +4281,7 @@ export default function App() {
                                 On Samsung, set Battery to Unrestricted and keep
                                 Arca out of Sleeping apps.
                               </Text>
+                              {placed("app-settings")}
                             </Card>
                           )}
                           <Card>
@@ -4248,8 +4290,18 @@ export default function App() {
                               description="Alerts about conflicts and synchronization errors"
                               value={notificationsOn(prefs.notifications, notificationAllowed)}
                               disabled={busy}
-                              onChange={(v) => run(() => setNotifications(v))}
+                              onChange={(v) => run(() => setNotifications(v), { place: "notifications" })}
                             />
+                            {placed("notifications")}
+                            {placeError?.place === "notifications" && placeError.code === NOTIFICATIONS_DENIED && (
+                              <Button
+                                label="Open settings"
+                                onPress={() => {
+                                  clearPlace("notifications");
+                                  Linking.openSettings().catch(() => {});
+                                }}
+                              />
+                            )}
                           </Card>
                         </SettingsGroup>
                       </Section>
@@ -4418,13 +4470,14 @@ export default function App() {
                   />
                 )}
                 <View onLayout={({ nativeEvent: { layout } }) => setBottomBars(layout.height)}>
-                {folder && screen === "Folders" && musicFolder && (
+                {!onboarding && (
                   <MiniPlayer
                     library={playingLibrary}
                     cover={musicCover}
                     open={() => setNowPlayingOpen(true)}
                     command={musicCommand}
                     sleep={audio.sleep}
+                    stream={playingStream}
                   />
                 )}
                 {!!shownSelection && !!folder && view === "Folders" && (
@@ -4507,9 +4560,10 @@ export default function App() {
           <NowPlayingPage
             visible={nowPlayingOpen}
             library={playingLibrary}
+            stream={playingStream}
             cover={musicCover}
             command={musicCommand}
-            play={(context, track, position, at) => playMusic(context, track, false, position, at)}
+            play={(context, track, position, at, shuffle = false) => playMusic(context, track, shuffle, position, at)}
             onClose={() => setNowPlayingOpen(false)}
             sleep={audio.sleep}
             setSleep={audio.setSleep}
@@ -4520,6 +4574,7 @@ export default function App() {
           />
           <VideoPlayer
             session={videoSession}
+            hubName={catalog?.name}
             resolve={(session) =>
               playbackSource({
                 downloads: downloads.current,
@@ -4652,7 +4707,9 @@ export default function App() {
                               ? {
                                   title: catalog?.name || "Hub",
                                   icon: "server",
-                                  subtitle: connection ? new URL(connection.url).host : "",
+                                  subtitle: connection
+                                    ? [new URL(connection.url).host, sheetLeaving ? "Disconnection pending" : ""].filter(Boolean).join(" · ")
+                                    : "",
                                   menu: true,
                                 }
                               : shownSheet.kind === "hub-address"
@@ -4713,7 +4770,36 @@ export default function App() {
                   </View>
                 </>
               )}
-              {shownSheet.kind === "hub-actions" && (
+              {shownSheet.kind === "hub-actions" && sheetLeaving && (
+                <View style={s.actionGroup}>
+                  <ActionRow
+                    label="Retry disconnect"
+                    icon="unplug"
+                    disabled={actionLocked}
+                    onPress={() =>
+                      run(
+                        async () => {
+                          await client.refresh();
+                          setSheet(null);
+                        },
+                        { hubOnly: true },
+                      )
+                    }
+                  />
+                  <ActionRow
+                    label="Disconnect anyway…"
+                    icon="unplug"
+                    danger
+                    divider
+                    disabled={actionLocked}
+                    onPress={() => {
+                      setSheet(null);
+                      disconnectAnyway();
+                    }}
+                  />
+                </View>
+              )}
+              {shownSheet.kind === "hub-actions" && !sheetLeaving && (
                 <View style={s.actionGroup}>
                   <ActionRow
                     label="Change address…"

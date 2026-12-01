@@ -60,9 +60,10 @@ import {
   prepareThumbnails,
   previewProgress,
   pruneSaved,
+  pendingDownloads,
   savedThumbnail,
-  stillDownloading,
 } from "./thumbnail-cache";
+import { downloadingRow } from "./media-words.js";
 import { builtinExcluded } from "../../../packages/core/builtin-exclusions.js";
 import { thumbnailFiles } from "./gallery-thumbnails";
 import { files } from "./files";
@@ -306,6 +307,7 @@ export function FolderGallery({
   api,
   connected,
   offline = false,
+  paused = false,
   store,
   scope,
   volume,
@@ -1024,8 +1026,8 @@ export function FolderGallery({
   const downloading = useMemo(
     () =>
       source.local
-        ? 0
-        : stillDownloading(
+        ? []
+        : pendingDownloads(
             loaded,
             (path) => builtinExcluded(path) || !!ignored?.(path),
           ),
@@ -1578,12 +1580,8 @@ export function FolderGallery({
             caption={`${progress.done.toLocaleString("en")} of ${progress.total.toLocaleString("en")} ${progress.total === 1 ? "photo" : "photos"} on this phone`}
           />
         )}
-      {downloading > 0 && density !== "years" && (
-        <StatusRow
-          icon="download"
-          title={`${downloading.toLocaleString("en")} ${downloading === 1 ? "photo" : "photos"} still downloading`}
-          caption="Previews appear as each one reaches this phone."
-        />
+      {downloading.length > 0 && density !== "years" && (
+        <StatusRow {...downloadingRow(downloading, paused)} />
       )}
       {!!candidates.length &&
         density !== "years" &&
@@ -1749,6 +1747,7 @@ export function FolderGallery({
         resolveLarge={(item, fallback = false) => display(item, "large", fallback)}
         info={(item) => hubPhotoInfo({ api, linked, volume, item })}
         folderName={folderName}
+        paused={paused}
         resolveVideo={resolveVideo}
         history={leave(history)}
         share={leave(share)}

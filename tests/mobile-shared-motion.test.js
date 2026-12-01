@@ -80,7 +80,7 @@ test("the edge strip only claims a horizontal drag, the gallery viewport is meas
   assert.match(app, /<Animated\.View\s+style=\{\[s\.flex, \{ transform: \[\{ translateX: edge \}\] \}\]\}\s+onLayout=/);
   assert.match(app, /\(\{ finished \}\) => \{\s+if \(!finished\) return;\s+backRef\.current\?\.\(\);/);
   assert.match(app, /!sheet && !fileActionsOpen/);
-  assert.match(app, /pull\.setValue\(0\);\s+\}, \[screen, folder\]\);/);
+  assert.match(app, /pull\.setValue\(0\);\s+\}, \[folder\]\);/);
 });
 
 test("a syncing tile keeps its square shape and its progress runs around it as one outline", () => {

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { Text } from "./Text";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { EmptyState, Eyebrow, Icon, InlineMessage, PressScale, Scrub, Sheet, useDesign } from "./components";
+import { Busy, Button, EmptyState, Eyebrow, Icon, InlineMessage, PressScale, Scrub, Sheet, useDesign } from "./components";
 import { Cover, NowGlyph, RowMeta } from "./MusicLibrary";
 import { artistFor, episodeCaption, formatDay, formatDuration, nextRepeat, parseTrackNode, upNext } from "./music-library.js";
 import { ChangeFade, useFlight, useMotion, useRetained } from "./motion";
@@ -13,6 +13,7 @@ import { savedPosition } from "./audio-positions.js";
 import { sleepLabel, sleepOptions } from "./sleep-timer.js";
 import { useNow } from "./audio-session.js";
 import { count } from "./format";
+import { loadingControl, playbackError } from "./stream-state.js";
 import { ANDROID_TOUCH, touchSlop } from "./touch-target.js";
 
 const isPlaying = (state) => !!state && (state.playing || (state.playWhenReady && !state.ended && !state.error));
@@ -100,7 +101,7 @@ function SleepSheet({ sleep, podcast, choose, closing, onClose, onExited }) {
   );
 }
 
-export function NowPlayingPage({ visible, library, cover, command, play, openAlbum, openArtist, openShow, onClose, sleep, setSleep, positions }) {
+export function NowPlayingPage({ visible, library, stream, cover, command, play, openAlbum, openArtist, openShow, onClose, sleep, setSleep, positions }) {
   const { s, c, wide } = useDesign();
   const { width, height } = useWindowDimensions();
   const { duration: ms, easing, enterEasing } = useMotion();
@@ -151,21 +152,27 @@ export function NowPlayingPage({ visible, library, cover, command, play, openAlb
   const position = Math.min(state?.position || 0, total || Infinity);
   const artist = artistFor(library, track);
   const podcast = !!track?.podcast;
+  const loading = loadingControl(state);
+  const failure = playbackError(state, { ...stream, podcast });
+  const retry = () => {
+    if (!track) return command("toggle");
+    play(queue.context, track, parseTrackNode(state.id)?.position ?? -1, (state.position || 0) / 1000, !!state.shuffle);
+  };
   const seek = (ms) => {
     command("seek", Math.max(0, Math.min(total || Infinity, ms)));
   };
   const bothLinks = !podcast && !!(track?.artist || state?.artist) && !!(track?.album || state?.album);
   const linkSlop = (edge) => touchSlop(Platform.OS, g.touchBodyLine, ANDROID_TOUCH, bothLinks ? { [edge]: 1 } : {});
-  const control = (label, icon, onPress, active = false, primary = false) => (
+  const control = (label, icon, onPress, active = false, primary = false, busy = false) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={active ? { selected: true } : undefined}
+      accessibilityState={active ? { selected: true } : busy ? { busy: true } : undefined}
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [primary ? s.playButton : s.playerControl, pressed && s.musicPressed]}
     >
-      <Icon name={icon} size={primary ? 28 : 24} color={primary ? c.onAccent : active ? c.accent : c.ink} />
+      {busy ? <Busy color={c.onAccent} /> : <Icon name={icon} size={primary ? 28 : 24} color={primary ? c.onAccent : active ? c.accent : c.ink} />}
     </Pressable>
   );
   const rows = queue.rows.map((entry) => {
@@ -228,7 +235,12 @@ export function NowPlayingPage({ visible, library, cover, command, play, openAlb
             </Pressable>
           )}
         </View>
-        {!!state.error && <InlineMessage tone="error">{state.error}</InlineMessage>}
+        {!!failure && (
+          <View style={s.nowError}>
+            <InlineMessage tone="error">{failure}</InlineMessage>
+            <Button size="small" icon="refresh" label="Try again" onPress={retry} />
+          </View>
+        )}
       </View>
       <View style={s.playerProgressArea}>
         <Scrub
@@ -261,7 +273,7 @@ export function NowPlayingPage({ visible, library, cover, command, play, openAlb
           ? control("Back 15 seconds", "rotate-ccw", () => seek(position - 15000))
           : control("Shuffle", "shuffle", () => command("shuffle", state.shuffle ? 0 : 1), state.shuffle)}
         {control(podcast ? "Previous episode" : "Previous track", "skip-back", () => command("previous"))}
-        {control(playing ? "Pause" : "Play", playing ? "pause" : "play", () => command("toggle"), false, true)}
+        {control(loading ? "Loading" : playing ? "Pause" : "Play", playing ? "pause" : "play", () => command("toggle"), false, true, loading)}
         {control(podcast ? "Next episode" : "Next track", "skip-forward", () => command("next"))}
         {podcast
           ? control("Forward 30 seconds", "rotate-cw", () => seek(position + 30000))

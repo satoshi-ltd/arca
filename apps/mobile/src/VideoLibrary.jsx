@@ -40,6 +40,7 @@ import {
   titleFile,
   deleteChoices,
   downloadTargets,
+  keptTitles,
   titleActions,
   trailerUrl,
   videoBackLabel,
@@ -47,7 +48,7 @@ import {
   videoTabs,
   watchedLine,
 } from "./video-library.js";
-import { OFFLINE_DOWNLOADS, downloadAction, downloadFraction, downloadGlyph, downloadNote, downloadTile } from "./video-downloads.js";
+import { OFFLINE_DOWNLOADS, OFFLINE_KEPT, downloadAction, downloadFraction, downloadGlyph, downloadNote, downloadTile } from "./video-downloads.js";
 
 
 function Art({ uri, shape, icon }) {
@@ -71,6 +72,27 @@ function Watched() {
     <View style={s.videoWatched} pointerEvents="none">
       <Icon name="check" size={14} color={c.onAccent} />
     </View>
+  );
+}
+
+function WatchedMark() {
+  const { s, c } = useDesign();
+  return (
+    <View style={s.videoWatchedMark}>
+      <Icon name="check" size={14} color={c.onAccent} />
+    </View>
+  );
+}
+
+function WatchedButton({ watched, show, onPress }) {
+  const { s } = useDesign();
+  const unmark = show ? "mark all episodes as unwatched" : "mark as unwatched";
+  if (!watched) return <Button label={show ? "Mark all episodes as watched" : "Mark as watched"} icon="check" onPress={onPress} />;
+  return (
+    <PressScale accessibilityRole="button" accessibilityLabel={`Watched, ${unmark}`} onPress={onPress} style={({ pressed }) => [s.button, pressed && s.pressed]}>
+      <WatchedMark />
+      <Text style={[s.buttonLabel, s.videoWatchedLabel]}>Watched</Text>
+    </PressScale>
   );
 }
 
@@ -107,7 +129,7 @@ function DockMain({ label, icon, onPress, progress }) {
   );
 }
 
-function DockTile({ label, icon, ring, value, disabled, onPress, spoken }) {
+function DockTile({ label, icon, ring, value, disabled, onPress, spoken, on = false }) {
   const { s, c } = useDesign();
   return (
     <PressScale
@@ -118,8 +140,8 @@ function DockTile({ label, icon, ring, value, disabled, onPress, spoken }) {
       onPress={onPress}
       style={({ pressed }) => [s.videoDockTile, pressed && !disabled && s.pressed, disabled && s.disabled]}
     >
-      {ring ? <Ring large value={value} /> : <Icon name={icon} size={20} color={c.ink} />}
-      <Text numberOfLines={1} style={s.videoDockLabel}>
+      {ring ? <Ring large value={value} /> : on ? <WatchedMark /> : <Icon name={icon} size={20} color={c.ink} />}
+      <Text numberOfLines={1} style={[s.videoDockLabel, on && s.videoWatchedLabel]}>
         {label}
       </Text>
     </PressScale>
@@ -448,7 +470,7 @@ function TitlePage({ library, item, route, setRoute, art, play, more, mark, open
             onPress={tileAction[tile.action]}
           />
         )}
-        <DockTile label={watched ? "Unwatch" : "Watched"} icon={watched ? "eye-off" : "check"} spoken={watched ? "Mark as unwatched" : "Mark as watched"} onPress={() => mark(item, !watched)} />
+        <DockTile label={watched ? "Watched" : "Mark watched"} icon="check" on={watched} spoken={watched ? "Watched, mark as unwatched" : "Mark as watched"} onPress={() => mark(item, !watched)} />
         {!!trailer && <DockTile label="Trailer" icon="external" spoken="Watch the trailer on YouTube" onPress={watchTrailer} />}
       </View>
       {!!note && <Text style={s.caption}>{note}</Text>}
@@ -492,14 +514,14 @@ function TitlePage({ library, item, route, setRoute, art, play, more, mark, open
   );
   const heroActions = show ? (
     <>
-      <Button label={watched ? "Mark all episodes as unwatched" : "Mark all episodes as watched"} icon={watched ? "eye-off" : "check"} onPress={() => mark(item, !watched)} />
+      <WatchedButton watched={watched} show onPress={() => mark(item, !watched)} />
       {trailerButton}
     </>
   ) : (
     <>
       {!!target && <Button primary label={playLabel(library, item)} icon="play" onPress={() => play(target, target.position?.position || 0)} />}
       {tile && <Button label={tile.label} icon={tile.icon} disabled={tile.disabled} onPress={tileAction[tile.action]} />}
-      <Button label={watched ? "Mark as unwatched" : "Mark as watched"} icon={watched ? "eye-off" : "check"} onPress={() => mark(item, !watched)} />
+      <WatchedButton watched={watched} onPress={() => mark(item, !watched)} />
       {trailerButton}
     </>
   );
@@ -598,6 +620,7 @@ export function VideoLibrary({
   cancelDownload = () => {},
   canDownload = () => false,
   kept = false,
+  keptPlayable = () => true,
   scrollRef = null,
   scrollY = null,
 }) {
@@ -608,6 +631,7 @@ export function VideoLibrary({
     setSortState(value);
   };
   const tab = route[0]?.kind;
+  const keptCards = useMemo(() => (offline && kept ? keptTitles(library, keptPlayable) : []), [library, offline, kept, keptPlayable]);
   if (!library)
     return offline ? (
       <VideoOffline hubName={hubName} openDevices={openDevices} />
@@ -651,6 +675,13 @@ export function VideoLibrary({
       />
     );
   }
+  if (keptCards.length)
+    return (
+      <View style={s.musicPage}>
+        <Text style={s.caption}>{OFFLINE_KEPT}</Text>
+        <Grid key="kept" cards={keptCards} art={art} open={open} scrollRef={scrollRef} scrollY={scrollY} />
+      </View>
+    );
   if (offline) {
     const saved = downloadedTitles(shown, download);
     if (!saved.length) return <VideoOffline hubName={hubName} openDevices={openDevices} />;
@@ -661,7 +692,7 @@ export function VideoLibrary({
       </View>
     );
   }
-  const caption = <Text style={s.caption}>Streaming from hub</Text>;
+  const caption = !kept && <Text style={s.caption}>Streaming from hub</Text>;
   const tabs = videoTabs(shown);
   if (!tabs.length)
     return (

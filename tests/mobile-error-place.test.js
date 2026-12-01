@@ -7,7 +7,7 @@ const app = read("App.jsx");
 const { errorNotice } = await import("../apps/desktop/src/notice-contract.js");
 
 test("a run with a place keeps its error there instead of the floating stack", () => {
-  assert.match(app, /\) \{\s+setPlaceError\(\{ place: options\.place, message: placeMessage\(e, options\.hubOnly\) \}\);\s+return;\s+\}/);
+  assert.match(app, /\) \{\s+setPlaceError\(\{ place: options\.place, message: placeMessage\(e, options\.hubOnly\), code: e\.code \}\);\s+return;\s+\}/);
   assert.match(app, /const placeMessage = \(e, hubOnly = false\) => \{\s+const item = errorNotice\(e\?\.message \|\| "Could not complete this action\.", \{ hubName: client\.state\(\)\.catalog\?\.name, hubOnly: !!hubOnly \}\);\s+return item\.title === "Could not complete action" \? item\.body : `\$\{item\.title\}\. \$\{item\.body\}`;/, "a placed error uses the notice wording");
   assert.match(app, /const clearPlace = \(place\) => setPlaceError\(\(shown\) => \(shown\?\.place === place \? null : shown\)\);/);
   assert.match(app, /setPlaceError\(null\);\s+\}, \[view\]\);/, "leaving a screen forgets its placed error");
@@ -16,7 +16,7 @@ test("a run with a place keeps its error there instead of the floating stack", (
 });
 
 test("settings switches, the device name, theme and text size show their errors in their own card", () => {
-  assert.match(app, /run\(\(\) => setNotifications\(v\)\)\}/, "a denied permission keeps the notice with Open settings");
+  assert.match(app, /run\(\(\) => setNotifications\(v\), \{ place: "notifications" \}\)\}/, "a denied permission stays in its card, with Open settings");
   for (const place of ["pause", "background"]) {
     assert.match(app, new RegExp(`\\{ place: "${place}" \\}\\)\\s*\\}?\\s*/>\\s+\\{placed\\("${place}"\\)\\}`), place);
   }
@@ -31,7 +31,7 @@ test("settings switches, the device name, theme and text size show their errors 
 
 test("a name saved only on the phone is news, not a failure", () => {
   assert.doesNotMatch(app, /setError\(\s+`Name saved on this device, but not updated on the hub/);
-  assert.match(app, /title: "Name saved on this device",\s+body: `Not updated on the hub yet\. \$\{engine\.current\.nameReportError\}`/);
+  assert.match(app, /title: "Name saved on this device",\s+body: `Not updated on the hub yet\. It reaches the hub once \$\{client\.state\(\)\.catalog\?\.name \|\| "your hub"\} answers\.`/);
 });
 
 test("a pairing failure other than the code stays on the form, with the address and code kept", () => {

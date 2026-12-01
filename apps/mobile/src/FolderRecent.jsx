@@ -6,6 +6,7 @@ import { Text } from "./Text";
 import { EmptyState, HistoryGlyph, Icon, OfflineEmpty, useDesign } from "./components";
 import { historyCaption } from "./home-data";
 import { bytes } from "./format";
+import { recentWhen } from "./history-days.js";
 import { knownRecent, rememberRecent } from "./recent-cache";
 
 // Recent means accepted hub revisions on every client, not filesystem mtimes.
@@ -108,6 +109,9 @@ export function FolderRecent({
                 </Text>
                 <Text style={s.caption}>
                   {historyCaption(row, bytes(row.size))}
+                  {!wide && !!row.created && (
+                    <Text style={s.tabularTime}>{` · ${recentWhen(row.created)}`}</Text>
+                  )}
                 </Text>
               </View>
               {wide && <Text style={s.mono}>rev {row.rev}</Text>}

@@ -378,13 +378,14 @@ test("Set up as library replaces the Enable items and asks what the folder holds
   assert.deepEqual(ui.texts("#dialog .role-card strong"), ["Photos", "Audio", "Movies & TV"]);
   assert.deepEqual(ui.$$('#dialog .role-card input[type="radio"]').map((el) => el.value), ["gallery", "music", "video"]);
   assert.deepEqual(ui.texts("#dialog .role-card p"), ["Photos and videos by date.", "Music and podcasts, with playlists.", "Films and series, streamed or kept on your devices."]);
-  assert.equal(ui.text("#dialog-content > .hint"), "This can’t be changed later. Your files stay as they are; Movies & TV also removes the folder’s older versions.");
+  assert.equal(ui.text("#dialog-content > .hint"), "This can’t be changed later. Your files stay as they are.");
   assert.equal(ui.text("#submit-dialog"), "Set up");
   assert.equal(ui.$("#submit-dialog").disabled, true, "Set up waits for a choice");
   const video = ui.$('#dialog input[value="video"]');
   video.checked = true;
   video.dispatchEvent(new ui.w.Event("change", { bubbles: true }));
-  assert.equal(ui.$("#submit-dialog").disabled, false);
+  assert.equal(ui.$("#submit-dialog").disabled, true, "Movies & TV waits for the count of what it removes");
+  await until(() => !ui.$("#submit-dialog").disabled);
   await ui.click("#submit-dialog", () => ui.posts.some(([route]) => route === "/v1/video/mark"));
   assert.deepEqual(ui.posts.find(([route]) => route === "/v1/video/mark")[1], { volume: "docs" });
   assert.equal(ui.posts.some(([route]) => route === "/v1/gallery/link" || route === "/v1/music/mark"), false);
@@ -819,6 +820,27 @@ test("a desktop replica opens an unselected video folder on its library through 
   await ui.click(ui.$$(".video-page .music-card").find((el) => el.textContent.includes("Inception")), () => ui.$(".video-backdrop"));
   const menu = ui.$$(".video-backdrop .video-menu .menu-items button").map((el) => el.textContent.trim());
   assert.deepEqual(menu, ["Download", "Delete movie…"], "Fix match and kids overrides belong to the hub admin; a streaming replica downloads and deletes through the hub");
+});
+
+test("Download again on a streamed folder's failure redraws the title it queued", async (t) => {
+  const downloads = fakeDownloads();
+  const ui = await boot(t, {
+    route: "#/folders",
+    status: { id: "mac", name: "Mac", role: "replica", phase: "idle", hub: "http://casa", hubId: "hub", hubName: "Casa", volumes: [], media: { vid: "stream" } },
+    remote: { name: "Casa", volumes: [{ id: "vid", name: "video", video: true, files: 318, bytes: 2 * 1024 ** 4 }] },
+    downloads,
+  });
+  await until(() => ui.$('.folder-card[data-id="vid"]') && ui.idle());
+  await ui.click('.folder-card[data-id="vid"] .row-main', () => ui.$(".video-page .music-card") && ui.idle());
+  await ui.click('[data-action="video-tab"][data-id="movies"]', () => cardTitles(ui).includes("Inception"));
+  await ui.click(ui.$$(".video-page .music-card").find((el) => el.textContent.includes("Inception")), () => ui.$(".video-backdrop"));
+  await ui.click('.video-menu [data-action="video-download"]', () => bannerTag(ui) === "Waiting");
+  downloads.state.rows[0] = { ...downloads.state.rows[0], state: "failed", error: "The hub stopped sending the file." };
+  ui.fire(2000);
+  await until(() => ui.$('#notice [data-action="download-again"]') && ui.idle());
+  assert.notEqual(bannerTag(ui), "Waiting");
+  downloads.state.rows = [];
+  await ui.click('#notice [data-action="download-again"]', () => bannerTag(ui) === "Waiting");
 });
 
 test("Search Arca lists Videos and opens a title page", async (t) => {
@@ -1437,12 +1459,16 @@ test("on the hub an episode row holds the watched toggle and one ⋯ whose Delet
   assert.ok(body.volume === "vid" && body.rev === 7 && /^Breaking Bad\/Season \d\/S\d\dE\d\d\.mkv$/.test(body.path));
 });
 
-test("deleting a show keeps going past a failure and reports how many were removed", async (t) => {
-  const ui = await boot(t, { removal: (body) => (/S01E03/.test(body.path) ? Promise.reject(new Error("busy")) : { ok: true }) });
+test("deleting a show keeps going past a failure and reports it as an error with each reason", async (t) => {
+  const ui = await boot(t, { removal: (body) => (/S01E0[35]/.test(body.path) ? Promise.reject(new Error("Hub casa unreachable")) : { ok: true }) });
   await openShow(ui);
   await ui.click('[data-action="video-delete-show"]', () => ui.$("#dialog[open]"));
-  await ui.click("#submit-dialog", () => deletions(ui).length === 7 && /Deleted/.test(ui.text("#notice") || ""));
-  assert.match(ui.text("#notice"), /Deleted 6 of 7 episodes\. 1 could not be removed\./);
+  await ui.click("#submit-dialog", () => deletions(ui).length === 7 && /Could not delete/.test(ui.text("#notice") || ""));
+  const card = ui.$("#notice .notice-card.notice-error");
+  assert.equal(card.querySelector("strong").textContent, "Could not delete 2 of 7 episodes");
+  assert.equal(card.querySelector(".notice-content p").textContent, "5 episodes of Breaking Bad were deleted. The other 2 are still on the hub.");
+  assert.deepEqual(card.querySelector(".notice-details pre").textContent.split("\n"), ["S01E03.mkv: Hub casa unreachable", "S01E05.mkv: Hub casa unreachable"]);
+  assert.equal(ui.$("#notice .notice-info"), null, "a partial delete never reads as a success");
   await until(() => ui.idle());
   assert.equal(ui.text(".video-backdrop h2"), "Breaking Bad", "the show stays open while one of its episodes is left");
 });
@@ -1451,7 +1477,7 @@ test("a show whose deletes all fail stays open", async (t) => {
   const ui = await boot(t, { removal: () => Promise.reject(new Error("busy")) });
   await openShow(ui);
   await ui.click('[data-action="video-delete-show"]', () => ui.$("#dialog[open]"));
-  await ui.click("#submit-dialog", () => deletions(ui).length === 7 && /Deleted 0 of 7/.test(ui.text("#notice") || ""));
+  await ui.click("#submit-dialog", () => deletions(ui).length === 7 && /Could not delete 7 of 7/.test(ui.text("#notice") || ""));
   await until(() => ui.idle());
   assert.equal(ui.text(".video-backdrop h2"), "Breaking Bad");
   assert.equal(ui.$$(".video-episode").length > 0, true);

@@ -765,20 +765,20 @@ test("phone hub-only actions say why they are unavailable offline and use the hu
   assert.match(components, /label="Delete…" disabled=\{!linked\} onPress=\{onDelete\} \/>\s+<\/View>\s+\{!!note && <Text style=\{s\.caption\}>\{note\}<\/Text>\}/, "the reason sits under the button row of the pinned selection bar, never inside it");
   assert.match(app, /linked=\{connected && !status\.offline\}\s+reason=\{HUB_ONLY_REASON\}/);
   assert.match(components, /accessibilityHint=\{note\}/);
-  assert.match(viewer, /deleteReason \|\|\s+"Available after the hub confirms the photo/);
+  assert.match(viewer, /deleteReason \|\|\s+`Available after the hub confirms the \$\{words\.word\}/);
   assert.match(app, /note=\{albumNote\(\{\s+source,\s+locked: actionLocked,\s+connected,\s+offline: status\.offline,/);
   assert.match(components, /note \? \(\s+<View style=\{s\.flex\}>[\s\S]*?<Text style=\{s\.caption\}>\{note\}<\/Text>/);
   for (const marker of [
-    /\{ success: "Photos deleted", hubOnly: true \}/,
+    /\{ success: `\$\{mediaCount\(item\)\} deleted`, hubOnly: true \}/,
     /\}, \{ hubOnly: true \}\),\s+\);\s+\}\s+useEffect/,
-    /retry=\{\(\) => run\(\(\) => client\.refresh\(\), \{ hubOnly: true \}\)\}/,
+    /await client\.refresh\(\);\s+setSheet\(null\);\s+\},\s+\{ hubOnly: true \},/,
     /\{ hubOnly: true \},\s+\)\s+\}\s+loadingMore/,
     /run\(\(\) => chooseConflict\(shownSheet\.choice\), \{ hubOnly: true \}\)/,
     /setView\("Folders"\);\s+\}, \{ hubOnly: true, key: "pair", place: "pair" \}\)/,
     /startSync\(\);\s+\},\s+\{ hubOnly: true \},/,
   ])
     assert.match(app, marker);
-  assert.match(app, /errorCode\.current = \{ message, code: e\.code, hubOnly: !!options\.hubOnly \}/);
+  assert.match(app, /errorCode\.current = \{ message, code: e\.code, hubOnly: !!options\.hubOnly, title: options\.errorTitle \}/);
   assert.match(app, /hubOnly:\s+errorCode\.current\.message === error && !!errorCode\.current\.hubOnly/);
   assert.match(app, /title: "Disconnect pending"/);
   assert.match(app, /title: "Name saved on this device"/);
@@ -978,7 +978,9 @@ test("an open photo folder prepares every local preview in the background and sa
   has(gallery, "(delta) => { if (!active) return; commit(key, delta); },", "setPreparing(!idle);", "if (completeRef.current && !loadingRef.current) { const kept = pruneSaved(", "if (!dirty.current || loadingRef.current) return Promise.resolve();", "else if (flusher.current.pending) flusher.current.now();");
   has(gallery, 'AppState.addEventListener("change", (state) => { if (state === "active") { previews.clear(); accepted.clear(); } if (state === "active" && failedPaths.current.size) setAttempt((value) => value + 1); });', "queueFlush(seen ? 250 : 2000);");
   has(gallery, 'preparing && progress.waiting > 0 && ( <StatusRow busy title="Preparing previews"', '${progress.done.toLocaleString("en")} of ${progress.total.toLocaleString("en")}', "on this phone`}");
-  has(gallery, '{downloading > 0 && density !== "years" && ( <StatusRow icon="download"', "still downloading`}", 'caption="Previews appear as each one reaches this phone."');
+  has(gallery, '{downloading.length > 0 && density !== "years" && ( <StatusRow {...downloadingRow(downloading, paused)} />');
+  const words = read("media-words.js");
+  has(words, 'icon: "download", title: `${what} still downloading`, caption: "Previews appear as each one reaches this phone."');
   has(gallery, 'progress.failed > 0 && ( <StatusRow icon="image"', "could not be made", 'caption="The photos are on this phone."', '<Button label="Retry" icon="refresh" onPress={retryPreviews} />');
   has(gallery, "const retryPreviews = () => { thumbnailFiles.retry(); previews.clear(); accepted.clear(); failedPaths.current = new Set(); setFailedCount(0); setAttempt((value) => value + 1); };");
   has(thumbnails, "const limiter = createLimiter(3, 30000);", "limiter.run(render, !background)", "const hubLimiter = createLimiter(3, 60000);");

@@ -65,14 +65,14 @@ test("title pages own their header: the backdrop band carries back and the menu,
   assert.match(library, /<Band item=\{item\} art=\{art\} back=\{back\} backLabel=\{videoBackLabel\(route\)\} more=\{\(\) => more\(item, season\?\.season\)\}>\s+\{!wide && stage\}/);
   assert.match(library, /Resume|playLabel\(library, item\)/);
   assert.match(library, /<DockTile label="Start over" icon="rotate-ccw" onPress=\{\(\) => play\(target, 0\)\} \/>/);
-  assert.match(library, /spoken=\{watched \? "Mark as unwatched" : "Mark as watched"\}/);
+  assert.match(library, /spoken=\{watched \? "Watched, mark as unwatched" : "Mark as watched"\}/);
   assert.match(library, /\{wide \? \(\s+<View style=\{s\.videoSplit\}>/, "unfolded, the page splits in two columns");
 });
 
 test("tabs show only with two or more, the Kids tab stays, and the caption says where the videos come from", () => {
   assert.match(library, /\{tabs\.length > 1 && \(\s+<View style=\{s\.videoToolbar\}>\s+<View style=\{!wide && s\.flex\}>\s+<SegmentedControl\s+scroll=\{!wide\}\s+options=\{tabs\.map/, "five tabs scroll sideways on a narrow phone instead of wrapping");
   assert.match(library, /const sorting = current !== "home";/, "Movies, TV Shows, Kids and Others all show the sort that orders them");
-  assert.match(library, /const caption = <Text style=\{s\.caption\}>Streaming from hub<\/Text>;/, "online, the caption says the videos come from the hub");
+  assert.match(library, /const caption = !kept && <Text style=\{s\.caption\}>Streaming from hub<\/Text>;/, "online, a streamed library's caption says the videos come from the hub");
   assert.doesNotMatch(library, /localCaption|streaming|retry/);
   assert.match(read("video-library.js"), /if \(hasKids\(library\)\) tabs\.push\("kids"\);/);
   assert.match(library, /title="Connect to your hub to watch"/);
@@ -252,9 +252,8 @@ test("the title page poster carries the watched mark the moment the title is mar
   assert.match(library, /<Art uri=\{art\(item\.poster, "small"\)\} shape="poster" icon=\{show \? "tv" : "clapperboard"\} \/>\s+\{watched && <Watched \/>\}/);
 });
 
-test("Mark as unwatched uses the eye-off icon on the page and in the sheet, like desktop", () => {
-  assert.match(library, /icon=\{watched \? "eye-off" : "check"\}/);
-  assert.match(library, /label=\{watched \? "Unwatch" : "Watched"\}/);
+test("Mark as unwatched uses the eye-off icon in the sheet, like desktop, while the page shows the watched state", () => {
+  assert.match(library, /label=\{watched \? "Watched" : "Mark watched"\}/);
   assert.match(library, /unwatched: \["Mark as unwatched", "eye-off"\]/);
 });
 
@@ -267,7 +266,7 @@ test("a movie page offers Download in its dock and every episode row shows only 
   assert.match(library, /spoken=\{tile\.disabled \? `Download unavailable\. \$\{note\}` : tile\.action === "cancel" \? `\$\{tile\.label\}, cancel download` : tile\.label\}/);
   const dock = library.slice(library.indexOf("function DockMain("), library.indexOf("function EpisodeState("));
   assert.match(dock, /<View style=\{s\.videoDockEdge\} pointerEvents="none">/, "Resume carries its progress on its bottom edge");
-  assert.match(dock, /\{ring \? <Ring large value=\{value\} \/> : <Icon name=\{icon\} size=\{20\} color=\{c\.ink\} \/>\}/);
+  assert.match(dock, /\{ring \? <Ring large value=\{value\} \/> : on \? <WatchedMark \/> : <Icon name=\{icon\} size=\{20\} color=\{c\.ink\} \/>\}/);
   assert.match(theme, /videoDockTile: \{\s+flex: 1,\s+minWidth: 0,/, "the tiles share the column equally");
   const episode = library.slice(library.indexOf("function EpisodeState("), library.indexOf("function VideoCard("));
   assert.match(episode, /\{ep\.watched && \(\s+<View style=\{s\.videoGlyph\}>\s+<Icon name="check" size=\{20\} color=\{c\.accent\} \/>\s+<\/View>\s+\)\}\s+<DownloadGlyph glyph=\{glyph\} \/>/, "the watched check stays beside one state glyph in every state");

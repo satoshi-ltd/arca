@@ -69,6 +69,7 @@ import {
   createNoticeStore,
   errorNotice,
   conditionNotices,
+  folderProblem,
   safeDetails,
   noticePill,
   noticeLayout,
@@ -156,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.23";
+const APP_VERSION = "0.10.24";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -304,7 +305,7 @@ function rememberPalette(query) {
 function paletteActions() {
   const paused = status.phase === "paused";
   return [
-    { type: "action", name: "sync", label: "Sync now", symbol: "refresh-cw" },
+    ...(paused ? [] : [{ type: "action", name: "sync", label: "Sync now", symbol: "refresh-cw" }]),
     { type: "action", name: "pause", label: paused ? "Resume sync" : "Pause sync", symbol: paused ? "play" : "pause" },
     status.role === "hub"
       ? { type: "action", name: "share", label: "Create shared folder", symbol: "folder-plus" }
@@ -996,13 +997,105 @@ const hubOnlyActions = new Set([
   "video-download",
   "music-download",
   "music-download-all",
+  "music-delete",
+  "video-delete",
+  "video-delete-show",
+  "download-again",
 ]);
+const mediaDeletes = new Set(["music-delete", "video-delete", "video-delete-show"]);
+const hubOnlyAction = (name) => hubOnlyActions.has(name) && !(mediaDeletes.has(name) && folderVolume(detailId)?.selected);
 function hubOffline() {
   return status?.role === "replica" && !!status.hubUnavailable;
 }
-function button(label, action, id = "", cls = "secondary", symbol = "") {
-  const waiting = hubOnlyActions.has(action) && hubOffline();
-  return `<button type="button" class="${cls}" data-action="${action}" data-id="${escape(id)}"${waiting ? ` aria-disabled="true" data-tooltip="${HUB_ONLY_REASON}"` : ""}>${symbol ? icon(symbol) : ""}${label}</button>`;
+const followUpSync = () =>
+  status?.phase === "paused" ? Promise.resolve() : api("/v1/sync", { background: true }).catch(() => {});
+const videoName = (item) => (item.kind === "episode" ? episodeName(item) : item.title);
+function mediaTitle(kind, volume, path) {
+  if (kind === "music") return musicLibraries.get(musicKey(volume))?.library?.tracks.get(path)?.title || path.split("/").at(-1);
+  for (const item of videoLibraries.get(videoKey(volume))?.library?.items.values() || [])
+    if (item.path === path) return videoName(item);
+  return path.split("/").at(-1);
+}
+const downloadNotice = (kind, volume, path) => `${kind}-download:${volume}:${path}`;
+const downloadFailures = new Map();
+const downloadCards = new Map();
+function showDownloadFailures(kind, volume, added = null) {
+  const key = JSON.stringify([kind, volume]);
+  const failures = downloadFailures.get(key) || new Map();
+  const groups = new Map();
+  for (const [path, item] of failures) groups.set(item.body, [...(groups.get(item.body) || []), [path, item]]);
+  const cards = new Map();
+  for (const [body, rows] of groups) {
+    const [[path, item]] = rows;
+    const paths = rows.map(([path]) => path);
+    const id = rows.length === 1 ? downloadNotice(kind, volume, path) : `${kind}-downloads:${volume}:${body}`;
+    cards.set(id, paths);
+    const visible = new Set(noticeStore.all().map((n) => n.id));
+    const shown =
+      visible.has(id) ||
+      [...(downloadCards.get(key) || [])].some(([card, held]) => visible.has(card) && held.some((path) => paths.includes(path)));
+    if (paths.includes(added)) {
+      if (!shown) noticeStore.clear(id);
+    } else if (!shown) continue;
+    const access = item.cause === "access";
+    noticeStore.push({
+      ...item,
+      id,
+      title:
+        rows.length === 1 || access
+          ? item.title
+          : `Could not download ${rows.length.toLocaleString("en")} ${kind === "music" ? "tracks" : "videos"}`,
+      details: rows.length === 1 ? item.details : rows.map(([path]) => mediaTitle(kind, volume, path)).join("\n"),
+      cause: item.cause || id,
+      action: access ? "connect" : "download-again",
+      actionLabel: access ? "Pair again" : "Download again",
+      target: access ? "" : JSON.stringify([kind, volume, paths]),
+    });
+  }
+  for (const [id] of downloadCards.get(key) || []) if (!cards.has(id)) noticeStore.clear(id);
+  if (cards.size) downloadCards.set(key, cards);
+  else downloadCards.delete(key);
+  if (!failures.size) downloadFailures.delete(key);
+}
+function downloadFailed(kind, volume, row) {
+  const key = JSON.stringify([kind, volume]);
+  const item = errorNotice(row.error || `This ${kind === "music" ? "track" : "video"} could not be downloaded`, {
+    hubName: status?.hubName || "your hub",
+    action: null,
+    title: `Could not download “${mediaTitle(kind, volume, row.path)}”`,
+  });
+  if (!downloadFailures.has(key)) downloadFailures.set(key, new Map());
+  downloadFailures.get(key).delete(row.path);
+  downloadFailures.get(key).set(row.path, item);
+  showDownloadFailures(kind, volume, row.path);
+}
+function downloadResumed(kind, volume, paths) {
+  const failures = downloadFailures.get(JSON.stringify([kind, volume]));
+  const resumed = failures ? paths.filter((path) => failures.has(path)) : [];
+  if (!resumed.length) return;
+  for (const path of resumed) {
+    failures.delete(path);
+    noticeStore.clear(downloadNotice(kind, volume, path));
+  }
+  showDownloadFailures(kind, volume);
+}
+const failing = (title, work) => async (...args) => {
+  try {
+    return await work(...args);
+  } catch (error) {
+    if (error && typeof error === "object" && !error.failure) error.failure = title;
+    throw error;
+  }
+};
+const reasonLabel = (label, reason) => `${label}, ${reason[0].toLowerCase()}${reason.slice(1)}`;
+function button(label, action, id = "", cls = "secondary", symbol = "", reason = "") {
+  const waiting = !reason && hubOnlyAction(action) && hubOffline();
+  const off = reason
+    ? ` aria-disabled="true" data-unavailable data-tooltip="${escape(reason)}" aria-label="${escape(reasonLabel(label.replace(/…$/, ""), reason))}"`
+    : waiting
+      ? ` aria-disabled="true" data-tooltip="${HUB_ONLY_REASON}"`
+      : "";
+  return `<button type="button" class="${cls}" data-action="${action}" data-id="${escape(id)}"${off}>${symbol ? icon(symbol) : ""}${label}</button>`;
 }
 function roleTag(role) {
   return !role || role === "replica" ? "" : `<span class="tag">${escape(role[0].toUpperCase() + role.slice(1))}</span>`;
@@ -1026,7 +1119,7 @@ function selectFolderButton(id) {
   return button("Start syncing", "add", id, "secondary small-button", "refresh-cw");
 }
 function segmented(label, items, cls = "") {
-  return `<div class="segmented ${cls}" role="group" aria-label="${escape(label)}">${items.map((item) => `<button type="button" data-action="${item.action}" data-id="${escape(item.id || "")}" class="${item.active ? "active" : ""}" aria-pressed="${Boolean(item.active)}" ${item.disabled ? "disabled" : ""}>${item.symbol ? icon(item.symbol) : ""}${escape(item.label)}${item.count ? `<span class="filter-count">${Number(item.count)}</span>` : ""}</button>`).join("")}</div>`;
+  return `<div class="segmented ${cls}" role="group" aria-label="${escape(label)}">${items.map((item) => `<button type="button" data-action="${item.action}" data-id="${escape(item.id || "")}" class="${item.active ? "active" : ""}" aria-pressed="${Boolean(item.active)}" ${item.reason ? `aria-disabled="true" data-unavailable data-tooltip="${escape(item.reason)}" aria-label="${escape(reasonLabel(item.label, item.reason))}"` : item.disabled ? "disabled" : ""}>${item.symbol ? icon(item.symbol) : ""}${escape(item.label)}${item.count ? `<span class="filter-count">${Number(item.count)}</span>` : ""}</button>`).join("")}</div>`;
 }
 function toggleControl(id, label, checked = false, attributes = "") {
   return `<label class="toggle"><input type="checkbox" id="${id}" aria-label="${escape(label)}" ${checked ? "checked" : ""} ${attributes}><span></span></label>`;
@@ -1477,7 +1570,7 @@ const noticeStore = createNoticeStore();
 function noticeMarkup(item) {
   const action =
     item.action &&
-    `<button class="notice-link" data-action="${escape(item.action)}" data-id="${escape(item.volume || "")}">${escape(item.actionLabel || "Review")}</button>`;
+    `<button class="notice-link" data-action="${escape(item.action)}" data-id="${escape(item.target ?? item.volume ?? "")}">${escape(item.actionLabel || "Review")}</button>`;
   const pill = noticePill(item);
   return `<article class="notice-card notice-${item.kind}${pill ? " notice-pill" : ""}" data-notice-id="${escape(item.id)}" role="${item.kind === "info" ? "status" : "alert"}"><div class="notice-main">${icon(item.icon || (item.kind === "info" ? "circle-check" : "circle-alert"))}<div class="notice-content"><strong>${escape(item.title)}</strong>${item.body ? `<p>${escape(item.body)}</p>` : ""}${action ? `<div class="notice-actions">${action}</div>` : ""}</div>${pill ? "" : `<button class="notice-close" data-action="dismiss" aria-label="Dismiss notification">${icon("x")}</button>`}</div>${item.details ? `<details class="notice-details"><summary>${icon("chevron-right")}<span>Details</span><button class="notice-copy notice-link" data-action="copy-notice">Copy</button></summary><pre>${escape(safeDetails(item.details))}</pre></details>` : ""}</article>`;
 }
@@ -1558,10 +1651,11 @@ noticeStore.subscribe(renderNotices);
       noticeStore[call](id);
     });
 }
-function notice(message, error = false, { hubOnly = false, ...options } = {}) {
+function notice(message, error = false, { hubOnly = false, failure, ...options } = {}) {
   const item = error
-    ? errorNotice(message, { hubName: status?.hubName || "your hub", hubOnly })
+    ? errorNotice(message, { hubName: status?.hubName || "your hub", hubOnly, action: null, title: failure })
     : { kind: "info", title: message };
+  if (item.action === "pair") item.action = "connect";
   return noticeStore.push({ ...item, ...options });
 }
 function hubOnlyFailure(error) {
@@ -1590,8 +1684,8 @@ function syncHubOnlyControls() {
     .concat(".photo-selection-delete", ".photo-delete")
     .join(",");
   for (const control of document.querySelectorAll(selector)) {
-    if (pendingControls.has(control)) continue;
-    if (waiting) {
+    if (pendingControls.has(control) || control.hasAttribute("data-unavailable")) continue;
+    if (waiting && (!control.dataset.action || hubOnlyAction(control.dataset.action))) {
       control.setAttribute("aria-disabled", "true");
       control.dataset.tooltip = HUB_ONLY_REASON;
     } else if (control.dataset.tooltip === HUB_ONLY_REASON) {
@@ -1655,6 +1749,7 @@ async function performAction(work, exclusive, track = true) {
         ...errorNotice(message, {
           hubName: status?.hubName || "your hub",
           hubOnly: hubOnlyFailure(e),
+          title: e?.failure,
         }),
         id: "dialog-error",
         action: null,
@@ -1665,6 +1760,7 @@ async function performAction(work, exclusive, track = true) {
         id: e.transportError && e.readOnly ? "connection" : "action",
         action: e.transportError && e.readOnly ? "refresh" : null,
         hubOnly: hubOnlyFailure(e),
+        failure: e?.failure,
       });
     }
   } finally {
@@ -1688,26 +1784,13 @@ function working(button, label) {
     button.innerHTML = html;
   };
 }
-function folderProblem(error) {
-  if (/^Could not (?:sync|write|read) \d+ files?\b/.test(error))
-    return `Could not sync ${countLabel(
-      [...error.matchAll(/(?:^|; )Could not (?:sync|write|read) (\d+) files?\b/g)].reduce((sum, match) => sum + Number(match[1]), 0),
-      "file",
-    )}`;
-  if (/^(?:ENOENT|ENOTDIR)\b|^Volume unavailable or marker missing|^Local folder is unavailable/.test(error))
-    return "Path missing";
-  if (/^ENOSPC\b|^Insufficient free disk space|no space left on device/i.test(error))
-    return "Disk full";
-  if (/letter case|Case collision/i.test(error)) return "Name collision";
-  return "Needs attention";
-}
 function stateFor(v) {
   if (status.role !== "hub" && !status.hub)
     return ["Disconnected", "id", "unplug"];
   if (!v.selected) return ["Catalog only", "id", "circle-dashed"];
   if (status.phase === "paused") return ["Paused", "id", "pause"];
   if (v.sync?.state === "error")
-    return [folderProblem(v.sync.error || ""), "er", "circle-alert"];
+    return [folderProblem(v.sync.error).word, "er", "circle-alert"];
   if (v.sync?.held && !["scanning", "syncing"].includes(v.sync.state))
     return ["Needs attention", "er", "circle-alert"];
   if (v.conflicts) return ["Conflict", "wa", "triangle-alert"];
@@ -1764,7 +1847,7 @@ async function saveFavorites(list) {
     favorites = (await api("/v1/favorites", { favorites: list })).favorites;
   } catch (error) {
     favorites = previous;
-    if (window.document) notice(error.message, true);
+    if (window.document) notice(error.message, true, { failure: "Could not save favorites" });
   }
   if (!window.document) return;
   renderFavorites();
@@ -2281,7 +2364,7 @@ async function refresh(renderView = true) {
             : item.action === "backup"
               ? "backup-settings"
               : item.action === "pair"
-                ? "replacement-hub"
+                ? "connect"
                 : "sync",
     })),
   );
@@ -2372,6 +2455,18 @@ async function changeFolderRetention(mode, control) {
         "Apply retention",
       );
       $("#submit-dialog").classList.add("danger");
+    } else if (mode === "off") {
+      const name = escape(status.volumes.find((v) => v.id === id)?.name || "this folder");
+      modal(
+        modalHeader(
+          `Stop keeping older versions of ${name}?`,
+          `From now on a change or deletion in ${name} cannot be undone from History, on any device. No older versions are removed now.`,
+          "history",
+        ),
+        apply,
+        "Turn off version history",
+      );
+      $("#submit-dialog").classList.add("danger");
     } else {
       await apply();
       await refresh();
@@ -2398,7 +2493,9 @@ function updateSyncControls() {
   root.innerHTML = !linked
     ? ""
     : iconAction(pauseLabel, "pause", paused ? "play" : "pause") +
-      iconAction("Sync now", "sync", "refresh-cw", paused, syncing);
+      (paused
+        ? `<button type="button" class="ghost icon-button" data-action="sync" data-tooltip="Resume sync first" aria-label="${reasonLabel("Sync now", "Resume sync first")}" aria-disabled="true" data-unavailable>${icon("refresh-cw")}</button>`
+        : iconAction("Sync now", "sync", "refresh-cw", false, syncing));
 }
 function progressLabel(p) {
   const sending = p.stage === "upload" || p.direction === "upload";
@@ -2430,7 +2527,7 @@ const heldLine = (held) =>
 function folderMetaParts(v, state, p) {
   if (p) return { rest: progressLabel(p) };
   const error =
-    [v.sync?.error || v.policyError, v.sync?.held && heldLine(v.sync.held)]
+    [(v.sync?.error && folderProblem(v.sync.error).line) || v.policyError, v.sync?.held && heldLine(v.sync.held)]
       .filter(Boolean)
       .join(" · ") || null;
   const word = stateWord(v, state);
@@ -4853,8 +4950,22 @@ function deleteGalleryPhotos(items) {
       "trash-2",
     ),
     async () => {
+      const control = $("#submit-dialog");
+      const counter = () => {
+        if (items.length < 2) return;
+        let label = control.querySelector('[role="status"]');
+        if (!label) {
+          for (const node of [...control.childNodes]) if (node.nodeType === 3) node.remove();
+          label = document.createElement("span");
+          label.setAttribute("role", "status");
+          control.append(label);
+        }
+        label.textContent = `Deleting ${completed} of ${items.length}…`;
+      };
+      counter();
       try {
         while (remaining.length) {
+          counter();
           const item = remaining[0];
           const deleted = await api("/v1/gallery/delete", {
             id: item.deletionId,
@@ -4878,6 +4989,7 @@ function deleteGalleryPhotos(items) {
         }
       } catch (error) {
         state.updateSelection();
+        control.querySelector('[role="status"]')?.replaceWith("Delete");
         throw new Error(
           `${completed} of ${items.length} deleted. ${error.message}`,
         );
@@ -5723,7 +5835,9 @@ async function loadMusicDownloads(volume, given = null) {
   const previous = musicDownloadRows.get(key);
   musicDownloadRows.set(key, new Map(rows.map((row) => [row.path, row])));
   for (const row of rows)
-    if (row.state === "failed" && videoDownloadActive(previous?.get(row.path))) notice(row.error || "This track could not be downloaded", true, { id: "music-download" });
+    if (row.state === "failed" && videoDownloadActive(previous?.get(row.path))) downloadFailed("music", volume, row);
+  const listed = new Set(rows.map((row) => row.path));
+  downloadResumed("music", volume, [...rows.filter((row) => row.state === "done" || videoDownloadActive(row)).map((row) => row.path), ...[...(previous?.keys() || [])].filter((path) => !listed.has(path))]);
   if (rows.some(videoDownloadActive)) armMusicDownloads(volume);
   return musicDownloadStamp(volume) !== before;
 }
@@ -6337,7 +6451,7 @@ function musicLoad(at = 0) {
       state.loading = false;
       state.failed = true;
       musicControls();
-      notice(error.message, true, { id: "music" });
+      notice(error.message, true, { id: "music", failure: `Could not play “${track.title}”` });
     },
   );
 }
@@ -6367,10 +6481,10 @@ function musicFailed() {
           ? "This track cannot play here. Its format may not be supported."
           : "Playback was interrupted. Press Play to continue.",
         true,
-        { id: "music" },
+        { id: "music", failure: `Could not play “${track.title}”` },
       );
     },
-    (error) => serial === musicSerial && notice(error.message, true, { id: "music" }),
+    (error) => serial === musicSerial && notice(error.message, true, { id: "music", failure: `Could not play “${track.title}”` }),
   );
 }
 const musicScope = () => `${status?.id}:${status?.hubId || ""}`;
@@ -7157,7 +7271,13 @@ async function handleMusic(name, id) {
       modalHeader("New playlist", "Saved as a file in Playlists/ and synced to every device.", "list-plus") +
         textField("Name", "name", "", "list-music"),
       async (form) => {
-        const created = await edit({ action: "create", name: form.get("name"), track });
+        let created;
+        try {
+          created = await edit({ action: "create", name: form.get("name"), track });
+        } catch (error) {
+          if (refusedName(error)) return false;
+          throw error;
+        }
         notice(`Added to ${created.path.slice(created.path.indexOf("/") + 1).replace(/\.m3u8$/i, "")}`);
         await refreshMusic(v.id, true);
         armMusicIndex(v.id);
@@ -7181,7 +7301,13 @@ async function handleMusic(name, id) {
       modalHeader("Rename playlist", "Changes its name and its file in Playlists/ on every device.", "pencil") +
         textField("Name", "name", list.name, "list-music"),
       async (form) => {
-        const renamed = await edit({ action: "rename", path: list.id, hash: list.hash, name: form.get("name") });
+        let renamed;
+        try {
+          renamed = await edit({ action: "rename", path: list.id, hash: list.hash, name: form.get("name") });
+        } catch (error) {
+          if (refusedName(error)) return false;
+          throw error;
+        }
         renameMusicHistory(v.id, list.id, renamed.path);
         musicView = { ...musicView, playlist: renamed.path };
         await refreshMusic(v.id, true);
@@ -7390,7 +7516,9 @@ async function loadVideoDownloads(volume, given = null) {
   const previous = videoDownloadRows.get(key);
   videoDownloadRows.set(key, new Map(rows.map((row) => [row.path, row])));
   for (const row of rows)
-    if (row.state === "failed" && videoDownloadActive(previous?.get(row.path))) notice(row.error || "This video could not be downloaded", true, { id: "video-download" });
+    if (row.state === "failed" && videoDownloadActive(previous?.get(row.path))) downloadFailed("video", volume, row);
+  const listed = new Set(rows.map((row) => row.path));
+  downloadResumed("video", volume, [...rows.filter((row) => row.state === "done" || videoDownloadActive(row)).map((row) => row.path), ...[...(previous?.keys() || [])].filter((path) => !listed.has(path))]);
   if (rows.some(videoDownloadActive)) armVideoDownloads(volume);
   return videoDownloadStamp(volume) !== before;
 }
@@ -8138,11 +8266,11 @@ function videoFailed() {
         video.src = url;
         video.play?.()?.catch?.(() => videoControls());
       },
-      (error) => videoPlayer === state && (videoOfflineError(error) ? videoOffline() : notice(error.message, true, { id: "video" })),
+      (error) => videoPlayer === state && (videoOfflineError(error) ? videoOffline() : notice(error.message, true, { id: "video", failure: `Could not play “${videoName(state.item)}”` })),
     );
     return;
   }
-  if (code === 2) return void notice("Playback stopped. Check the connection to your hub and try again.", true, { id: "video" });
+  if (code === 2) return void notice("Playback stopped. Check the connection to your hub and try again.", true, { id: "video", failure: `Could not play “${videoName(state.item)}”` });
   if (state.mode === "direct" && state.hls) return void videoFallback();
   videoCannotPlay();
 }
@@ -8192,7 +8320,7 @@ async function videoLoadSubtitle(index) {
   try {
     src = await videoEmbeddedSource(state.volume, state.item, row.stream, () => videoPlayer === state);
   } catch (error) {
-    if (videoPlayer === state) notice(error?.message || "These subtitles could not be read", true, { id: "video" });
+    if (videoPlayer === state) notice(error?.message || "These subtitles could not be read", true, { id: "video", failure: "Could not load subtitles" });
   }
   row.loading = false;
   if (videoPlayer !== state) return src?.startsWith("blob:") && URL.revokeObjectURL(src);
@@ -8572,7 +8700,7 @@ document.addEventListener("click", (event) => {
   const link = event.target.closest?.("a[data-trailer]");
   if (!link || !native) return;
   event.preventDefault();
-  invoke("open_trailer", { key: link.dataset.trailer }).catch((error) => notice(error?.message || String(error), true, { id: "video" }));
+  invoke("open_trailer", { key: link.dataset.trailer }).catch((error) => notice(error?.message || String(error), true, { id: "video", failure: "Could not open trailer" }));
 });
 document.addEventListener("click", (event) => {
   const control = event.target.closest?.("#video-player [data-video]");
@@ -8602,7 +8730,7 @@ document.addEventListener("click", (event) => {
   if (name === "upnext-cancel") return videoCancelUpNext();
   if (name === "open") {
     const { volume, item } = videoPlayer;
-    return void invoke("open_file", { volume, path: item.path }).catch((error) => notice(error?.message || String(error), true, { id: "video" }));
+    return void invoke("open_file", { volume, path: item.path }).catch((error) => notice(error?.message || String(error), true, { id: "video", failure: `Could not open “${videoName(item)}”` }));
   }
 });
 document.addEventListener("input", (event) => {
@@ -8983,17 +9111,31 @@ async function handleVideo(name, id) {
       ),
       async () => {
         let removed = 0;
+        const failed = [];
         for (const episode of files) {
           try {
             await deleteVideoFile(v, episode);
             removed++;
-          } catch {}
+          } catch (error) {
+            failed.push(`${episode.path.split("/").at(-1)}: ${error?.message || error}`);
+          }
         }
         const leave = () => {
           if (videoView.title === show.id) videoView = { ...videoView, title: null, season: null };
         };
         if (removed === files.length) leave();
-        notice(removed === files.length ? `${total} deleted.` : `Deleted ${removed} of ${files.length} episodes. ${files.length - removed} could not be removed.`);
+        if (failed.length)
+          noticeStore.push({
+            id: "action",
+            kind: "error",
+            icon: "circle-alert",
+            title: `Could not delete ${failed.length} of ${countLabel(files.length, "episode")}`,
+            body: removed
+              ? `${countLabel(removed, "episode")} of ${show.title} ${removed === 1 ? "was" : "were"} deleted. The other ${failed.length} ${failed.length === 1 ? "is" : "are"} still on the hub.`
+              : `No episodes of ${show.title} were deleted.`,
+            details: failed.join("\n"),
+          });
+        else notice(`${total} deleted.`);
         await refreshVideo(v.id, true);
         if (removed < files.length && videoView.title === show.id && !videoLibraries.get(videoKey(v.id))?.library.items.has(show.id)) {
           leave();
@@ -9235,7 +9377,7 @@ async function renderHistory(
       section(
         "File versions",
         historyVersions.length
-          ? `<div class="history-group">${historyVersions.map((v, index) => `<div class="history-row file-version-row">${rowPreview({ ...v, volume: historyVolume, path: historyPath }, v.deleted ? "trash-2" : "git-commit-horizontal", true)}<div><strong>${date(v.created)}</strong><p>${v.deleted ? "Deleted file" : bytes(v.size)} · ${escape(authorName(v.author))}</p></div><span class="mono revision">rev ${v.rev}</span><div class="row-actions">${index === 0 ? (v.deleted ? pill("Deleted", "id", "trash-2") : pill("Current", "id", "check")) : v.deleted || v.kept === false ? "" : button("Restore", "restore", String(v.rev), "ghost small-button", "undo-2")}</div></div>`).join("")}</div>`
+          ? `<div class="history-group">${historyVersions.map((v, index) => `<div class="history-row file-version-row">${rowPreview({ ...v, volume: historyVolume, path: historyPath }, v.deleted ? "trash-2" : "git-commit-horizontal", true)}<div><strong>${date(v.created)}</strong><p>${v.deleted ? "Deleted file" : bytes(v.size)} · ${escape(authorName(v.author))}</p></div><span class="mono revision">rev ${v.rev}</span><div class="row-actions">${index === 0 ? (v.deleted ? pill("Deleted", "id", "trash-2") : pill("Current", "id", "check")) : v.deleted ? "" : button("Restore", "restore", String(v.rev), "ghost small-button", "undo-2", v.kept === false ? "Cleanup removed this version’s content" : "")}</div></div>`).join("")}</div>`
           : data.offline
             ? empty(
                 "No saved versions for this file",
@@ -9719,10 +9861,10 @@ function backupSummary() {
     ? a
         .map(
           (d) =>
-            `<div class="backup-card">${icon("shield-check")}<div class="row-main"><strong>${escape(d.name)} backs up this hub</strong><p>${d.backup_updated ? `Last report ${date(d.backup_updated)} · history rev ${Number(d.backup_revision) || 0}` : "Waiting for the first backup report."}</p></div>${pill(d.backup_updated ? "Reported" : "Pending", "id", "clock")}</div>`,
+            `<div class="backup-card">${icon("shield-check")}<div class="row-main"><strong>${escape(d.name)} backs up this hub</strong><p>${d.backup_updated ? `Last report ${date(d.backup_updated)}` : "Waiting for the first backup report."}</p></div>${pill(d.backup_updated ? "Reported" : "Pending", "id", "clock")}</div>`,
         )
         .join("")
-    : `<div class="backup-card">${icon("shield-alert")}<div class="row-main"><strong>No hub backup recorded</strong><p>Enable backup in a linked device’s Settings.</p></div></div>`;
+    : `<div class="backup-card">${icon("shield-alert")}<div class="row-main"><strong>No hub backup recorded</strong><p>Turn on full backup in a linked device’s Settings.</p></div></div>`;
 }
 function hubConnection() {
   const connected = Boolean(status.hub);
@@ -9816,7 +9958,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
       network
         ? network.mode === "tailscale"
           ? "Encrypted access through your Tailscale network. Pairing is still required."
-          : "Uses the configured server address without adding a Tailscale listener."
+          : `Uses the configured server address without adding a Tailscale listener.${network.tailscale?.state !== "connected" ? ` Tailscale is not connected on ${machineLabel()}.` : ""}`
         : "Network information unavailable.",
       segmented(
         "Network mode",
@@ -9826,6 +9968,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
           symbol: m === "tailscale" ? "shield-check" : "cable",
           active: network?.mode === m,
           disabled: m === "tailscale" && network?.tailscale.state !== "connected",
+          reason: m === "tailscale" && network && network.tailscale?.state !== "connected" ? `Connect Tailscale on ${machineLabel()} first` : "",
         })),
       ),
     ) +
@@ -9840,7 +9983,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
     setting("State and index", `<span class="path">${escape(status.statePath || "Not reported")}</span>`, status.statePath ? button("Copy path", "copy", status.statePath, "secondary small-button", "copy") : "") +
     (status.role === "replica" && status.hub
       ? setting("Become the replacement hub", "Requires complete copies of every known shared folder and the old hub stopped.", button("Review…", "promote", "", "secondary small-button")) +
-        setting("Reconnect to a hub", "Local files remain. Hub backup must be disabled first.", button("Reconnect…", "replacement-hub", "", "secondary small-button", "link"))
+        setting("Reconnect to a hub", status.backup?.enabled ? `Local files remain. ${BACKUP_FIRST}.` : "Local files remain.", button("Reconnect…", "replacement-hub", "", "secondary small-button", "link", status.backup?.enabled ? BACKUP_FIRST : ""))
       : "");
   let html = title("Settings", "") + '<div class="page">';
   if (!hub) html += hubConnectionSection();
@@ -9858,7 +10001,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
       : !status.hub
         ? '<div class="panel"><p>Connect to a hub first.</p></div>'
         : card(
-            setting(`Keep a full backup of the hub here`, "Every shared folder and its retained history, in a dedicated folder outside your synced folders. Your own folders keep syncing. This copy never publishes edits.", toggleControl("backup-enabled", "Enable hub backup", status.backup?.enabled, "data-backup-toggle")) +
+            setting(`Keep a full backup of the hub here`, "Every shared folder and its retained history, in a dedicated folder outside your synced folders. Your own folders keep syncing. This copy never publishes edits.", toggleControl("backup-enabled", "Full backup on this device", status.backup?.enabled, "data-backup-toggle")) +
               setting("Backup location", `<span class="path">${escape(status.backup?.path || "Not configured")}</span>`, status.backup?.path ? button("Copy path", "copy", status.backup.path, "secondary small-button", "copy") : button("Choose…", "enable-backup", "", "secondary small-button", "folder-input")) +
               backupCompletionSetting(),
           ),
@@ -10272,6 +10415,45 @@ function setMessage(row, text, tone = "") {
   row.innerHTML = `${icon(tone === "error" ? "circle-alert" : tone === "warning" ? "triangle-alert" : "info")}<span>${text}</span>`;
   icons();
 }
+let fieldErrors = 0;
+const fieldErrorBoxes = new WeakMap();
+function clearFieldError(target) {
+  const box = fieldErrorBoxes.get(target);
+  if (!box) return;
+  fieldErrorBoxes.delete(target);
+  if (box.nextElementSibling?.dataset.replacedHint) {
+    box.nextElementSibling.hidden = false;
+    delete box.nextElementSibling.dataset.replacedHint;
+  }
+  box.remove();
+  for (const field of target.matches("input, select, textarea") ? [target] : target.querySelectorAll("input"))
+    field.removeAttribute("aria-invalid");
+  const rest = (target.getAttribute("aria-describedby") || "").split(" ").filter((id) => id && id !== box.id);
+  if (rest.length) target.setAttribute("aria-describedby", rest.join(" "));
+  else target.removeAttribute("aria-describedby");
+}
+function fieldError(target, message) {
+  if (!target) return false;
+  clearFieldError(target);
+  const box = document.createElement("div");
+  box.id = `field-message-${++fieldErrors}`;
+  setMessage(box, escape(message), "error");
+  (target.closest(".field-with-icon") || target).after(box);
+  const hint = box.nextElementSibling;
+  if (hint?.matches("p.hint")) {
+    hint.hidden = true;
+    hint.dataset.replacedHint = "true";
+  }
+  for (const field of target.matches("input, select, textarea") ? [target] : target.querySelectorAll("input"))
+    field.setAttribute("aria-invalid", "true");
+  target.setAttribute("aria-describedby", [target.getAttribute("aria-describedby"), box.id].filter(Boolean).join(" "));
+  fieldErrorBoxes.set(target, box);
+  target.addEventListener("input", () => clearFieldError(target), { once: true });
+  return true;
+}
+const NAME_REFUSAL = /^Enter a |already exists|through the folder’s exclusion settings/;
+const refusedName = (error) =>
+  NAME_REFUSAL.test(error?.message || "") && fieldError($('#dialog [name="name"]'), error.message);
 function checkFolderPath(name, id = "") {
   const input = $(`#dialog [name="${name}"]`);
   const row = document.createElement("div");
@@ -10443,13 +10625,15 @@ function disconnectAnyway() {
   );
   $("#submit-dialog").classList.add("danger");
 }
+const BACKUP_FIRST = "Turn off full backup first";
+const ADDRESS_ERROR = "Enter the full hub address, including http:// or https:// and its port.";
 function connectModal(endpoint = "", recovery = false) {
   endpoint ||= status.hub || status.disconnectedHub?.url || "";
   modal(
     modalHeader(
       recovery
         ? "Reconnect to a replacement hub"
-        : status.disconnectedHub
+        : status.disconnectedHub || status.hub
           ? "Reconnect to your hub"
           : "Connect to your hub",
       "Detection does not link a device. Enter the code issued by the hub administrator.",
@@ -10457,15 +10641,17 @@ function connectModal(endpoint = "", recovery = false) {
     ) +
       `<label for="hub-address">Hub address</label><input id="hub-address" name="url" class="mono" value="${escape(endpoint)}" placeholder="https://arca.your-network" required><label>Pairing code</label>${codeFields("pair")}<p class="hint">Six digits, leading zeroes included. Works once; expires ten minutes after the hub generated it. Generating a new code invalidates the previous one.</p><p class="hint">Use HTTPS, verified Tailscale, or a private IPv4 address when the hub allows local network HTTP.</p>${recovery ? '<p class="hint">Replacing the hub reconnects existing folders, keeps local files and preserves differences as conflicts.</p>' : ""}`,
     async (f) => {
-      const code = readCode("pair");
-      if (code.length !== 6) throw new Error("Enter all six digits.");
       let endpoint;
       try {
         endpoint = new URL(f.get("url").trim());
       } catch {
-        throw new Error(
-          "Enter the full hub address, including http:// or https:// and its port.",
-        );
+        fieldError($('#dialog [name="url"]'), ADDRESS_ERROR);
+        return false;
+      }
+      const code = readCode("pair");
+      if (code.length !== 6) {
+        fieldError($("#dialog .code-inputs"), "Enter all six digits.");
+        return false;
       }
       const result = await api("/v1/connect", {
         url: endpoint.origin,
@@ -10725,7 +10911,7 @@ async function reviewConflict(item) {
         originalRev: original.rev,
         conflictRev: conflict.rev,
       });
-      await api("/v1/sync", { background: true });
+      await followUpSync();
       notice(
         "Selected content restored. Both source versions remain in history.",
         false,
@@ -10756,6 +10942,18 @@ async function handle(name, id, control) {
   if (name.startsWith("music-")) return handleMusic(name, id);
   if (name.startsWith("video-")) return handleVideo(name, id);
   if (name.startsWith("favorite") || name === "context-open") return handleFavorite(name, id, control);
+  if (name === "download-again") {
+    const [kind, volume, paths] = JSON.parse(id);
+    const video = kind === "video";
+    const answer = await api(video ? "/v1/video/download" : "/v1/music/download", { volume, paths });
+    downloadResumed(kind, volume, paths);
+    if (video) await loadVideoDownloads(volume, answer?.downloads);
+    else await loadMusicDownloads(volume, answer?.downloads);
+    const v = folderVolume(volume);
+    if (v && view === "folders" && detailId === volume && folderTab === (video ? "video" : "library"))
+      video ? renderVideo(v, $("#content .video-page")?.scrollTop || 0) : renderMusic(v, $("#content .music-page")?.scrollTop || 0);
+    return;
+  }
   if (name === "install-update") {
     if (updating) return;
     setUpdating(true);
@@ -10883,7 +11081,7 @@ async function handle(name, id, control) {
         kinds
           .map(([value, symbol, name, text]) => `<label class="role-card"><input name="kind" type="radio" value="${value}">${icon(symbol)}<div><strong>${name}</strong><p>${text}</p></div></label>`)
           .join("") +
-        '<p class="hint">This can’t be changed later. Your files stay as they are; Movies &amp; TV also removes the folder’s older versions.</p>',
+        '<div id="library-loss"></div><p class="hint" id="library-hint">This can’t be changed later. Your files stay as they are.</p>',
       async (form) => {
         const kind = form.get("kind");
         if (kind === "gallery") {
@@ -10900,9 +11098,44 @@ async function handle(name, id, control) {
       },
       "Set up",
     );
-    $("#submit-dialog").disabled = true;
+    const submit = $("#submit-dialog");
+    submit.disabled = true;
+    let removable;
+    const pick = async () => {
+      const video = $('#dialog [name="kind"]:checked')?.value === "video";
+      const loss = $("#library-loss");
+      submit.disabled = video && removable == null;
+      if (video && removable == null) {
+        loss.innerHTML = inlineMessage("Counting older versions…");
+        icons();
+        if (removable === null) return;
+        removable = null;
+        removable = await Promise.race([
+          api("/v1/folder-retention", { id, mode: "off" }).then(
+            (preview) => Number(preview.remove) || 0,
+            () => -1,
+          ),
+          new Promise((resolve) => setTimeout(() => resolve(-1), LIBRARY_PREVIEW_WAIT)),
+        ]);
+        if (!loss.isConnected) return;
+        return pick();
+      }
+      const count = video ? removable : 0;
+      loss.innerHTML = !video
+        ? ""
+        : count > 0
+          ? inlineMessage(`Removes ${escape(countLabel(count, "older version"))} of files in ${escape(folder.name)} for good. Current files stay as they are.`, "warning")
+          : count < 0
+            ? inlineMessage(`Removes the older versions of files in ${escape(folder.name)} for good. Current files stay as they are.`, "warning")
+            : "";
+      $("#library-hint").textContent = video && count ? "This can’t be changed later." : "This can’t be changed later. Your files stay as they are.";
+      submit.classList.toggle("danger", video && count !== 0);
+      submit.textContent = !video || !count ? "Set up" : count > 0 ? `Set up and remove ${countLabel(count, "version")}` : "Set up and remove older versions";
+      submit.disabled = false;
+      icons();
+    };
     for (const choice of document.querySelectorAll('#dialog [name="kind"]'))
-      choice.addEventListener("change", () => ($("#submit-dialog").disabled = false));
+      choice.addEventListener("change", () => void pick());
     return;
   }
   if (name === "gallery-mode") {
@@ -10959,24 +11192,30 @@ async function handle(name, id, control) {
     const folder = status.volumes.find((item) => item.id === id);
     if (!folder) return;
     if (folder.sync?.held) return heldDeletions(folder);
+    const problem = folder.sync?.error ? folderProblem(folder.sync.error, folder.name) : null;
+    const fix =
+      problem?.fix === "locate"
+        ? ["Locate…", "locate-folder"]
+        : problem?.fix === "move" && native && status.role !== "hub"
+          ? ["Change location…", "move-folder"]
+          : null;
     modal(
       modalHeader(
         `Synchronization of ${escape(folder.name)} stopped`,
-        escape(
-          folder.sync?.error ||
-            folder.policyError ||
-            "No current error reported.",
-        ),
+        escape(problem?.body || folder.policyError || "No current error reported."),
         "circle-alert",
-      ),
-      async () => {
-        await api("/v1/sync", { background: true });
-        await refresh();
-      },
-      "Retry now",
+      ) +
+        (problem && problem.raw !== problem.body
+          ? `<details class="approval-raw"><summary>${icon("chevron-right")}Details</summary><p class="mono">${escape(problem.raw)}</p></details>`
+          : ""),
+      async () => () => handle(fix[1], folder.id),
+      fix?.[0] || "Close",
     );
+    if (fix) $("#submit-dialog").innerHTML = icon("folder-input") + escape(fix[0]);
+    else $("#submit-dialog").hidden = true;
     $("#cancel-dialog").textContent = "Close";
     $("#close-dialog").hidden = true;
+    icons();
     return;
   }
   if (name === "back-folders") {
@@ -11093,14 +11332,19 @@ async function handle(name, id, control) {
         "The new name syncs to other copies. Earlier history stays under the previous name.",
         "pencil",
       ) + textField("Filename", "name", target.path.split("/").at(-1)),
-      async (form) => {
-        await api("/v1/rename-file", { ...target, name: form.get("name") });
+      failing("Could not rename file", async (form) => {
+        try {
+          await api("/v1/rename-file", { ...target, name: form.get("name") });
+        } catch (error) {
+          if (refusedName(error)) return false;
+          throw error;
+        }
         view = "folders";
         detailId = target.volume;
         historyPath = null;
         fileOriginFolder = null;
         notice("File renamed.");
-      },
+      }),
       "Rename",
     );
     return;
@@ -11190,7 +11434,7 @@ async function handle(name, id, control) {
           path: historyPath,
           rev: Number(id),
         });
-        await api("/v1/sync", { background: true });
+        await followUpSync();
         notice(
           `Version restored: ${historyPath}${restored.rev ? ` as rev ${restored.rev}` : ""}`,
           false,
@@ -11302,7 +11546,7 @@ async function handle(name, id, control) {
           : "Permanently deletes local folders, including unsynced changes, and resets this device. Hub files, hub history and other devices are kept.",
         "trash-2",
       ) +
-        `<ul>${paths.map((p) => `<li class="path">${escape(p)}</li>`).join("")}</ul><p class="hint">This cannot be undone. ${destroyingHub ? "No deletions are sent to other devices." : "Works offline. If the hub cannot be reached, remove this device from its Devices list separately. A folder the system does not let Arca delete, such as Documents, is left in place."} An interrupted cleanup can be retried.</p><label for="confirm-device-name">Type the ${destroyingHub ? "hub" : "device"} name to confirm</label><input id="confirm-device-name" name="confirmedName" autocomplete="off" required>`,
+        `<ul>${paths.map((p) => `<li class="path">${escape(p)}</li>`).join("")}</ul><p class="hint">This cannot be undone. ${destroyingHub ? "No deletions are sent to other devices." : "Works offline. If the hub cannot be reached, remove this device from its Devices list separately. A folder the system does not let Arca delete, such as Documents, is left in place."} An interrupted cleanup can be retried.</p><label for="confirm-device-name">Type “${escape(erasedName)}” to confirm</label><input id="confirm-device-name" name="confirmedName" autocomplete="off" required aria-describedby="confirm-name-hint"><p class="hint" id="confirm-name-hint">Doesn’t match yet: type the name exactly as shown.</p>`,
       async (f) => {
         try {
           localStorage.setItem("arca-erase-pending", "true");
@@ -11346,6 +11590,7 @@ async function handle(name, id, control) {
     submit.disabled = true;
     $('#dialog [name="confirmedName"]').addEventListener("input", (e) => {
       submit.disabled = e.target.value !== erasedName;
+      $("#confirm-name-hint").hidden = !submit.disabled;
     });
     $("#cancel-dialog").focus();
     return;
@@ -11364,7 +11609,8 @@ async function handle(name, id, control) {
         try {
           endpoint = new URL(f.get("url").trim());
         } catch {
-          throw new Error("Enter the full hub address, including http:// or https:// and its port.");
+          fieldError($('#dialog [name="url"]'), ADDRESS_ERROR);
+          return false;
         }
         const result = await api("/v1/hub-url", { url: endpoint.origin, confirmed: true });
         roster = null;
@@ -11433,6 +11679,7 @@ async function handle(name, id, control) {
   }
   if (name === "palette") return openPalette();
   if (name === "sync") {
+    if (status.phase === "paused") return;
     await api("/v1/sync", { background: true });
     void background(() => refresh());
     return;
@@ -11608,7 +11855,7 @@ async function handle(name, id, control) {
           name: f.get("name"),
           path: f.get("path"),
         });
-        await api("/v1/sync", { background: true });
+        await followUpSync();
       },
       "Create shared folder",
     );
@@ -11719,7 +11966,7 @@ async function handle(name, id, control) {
               : { id: remote.id, mode }
             : { id: remote.id, path: f.get("path") },
         );
-        if (!media || mode === "keep") await api("/v1/sync", { background: true });
+        if (!media || mode === "keep") await followUpSync();
       },
       "Start syncing",
     );
@@ -11746,16 +11993,16 @@ async function handle(name, id, control) {
   if (name === "enable-backup") {
     modal(
       modalHeader(
-        "Enable hub backup",
-        "Keep every shared folder and retained version in a separate location while working-folder sync continues.",
+        "Turn on full backup",
+        "Keep every shared folder and retained version in a separate location on this device while your folders keep syncing.",
         "shield-check",
       ) +
         pathInput("Backup location", "path", status.backup?.path || "") +
-        '<p class="hint">Use an empty dedicated folder outside synchronized folders and the state directory; in Docker, a mounted folder. Disabling backup keeps its data.</p>',
+        '<p class="hint">Use an empty dedicated folder outside synchronized folders and the state directory; in Docker, a mounted folder. Turning full backup off keeps its data.</p>',
       async (f) => {
         await api("/v1/backup", { enabled: true, path: f.get("path") });
       },
-      "Enable backup",
+      "Turn on full backup",
     );
     $('#dialog [name="path"]').readOnly = Boolean(status.backup?.path);
     return;
@@ -11763,14 +12010,14 @@ async function handle(name, id, control) {
   if (name === "disable-backup") {
     modal(
       modalHeader(
-        "Disable hub backup?",
-        "The existing backup remains on disk. New history will no longer be copied here. Working-folder synchronization continues.",
+        "Turn off full backup?",
+        "The existing backup remains on disk. New history will no longer be copied here. Your folders keep syncing.",
         "shield-off",
       ),
       async () => {
         await api("/v1/backup", { enabled: false });
       },
-      "Disable backup",
+      "Turn off full backup",
     );
     return;
   }
@@ -11871,12 +12118,13 @@ async function handle(name, id, control) {
           })
           .join(
             "",
-          )}${setting("Full hub backup", plan.backupEnabled ? "Turn off full backup in Settings before replacing the hub." : "Off on this device.", pill(plan.backupEnabled ? "Enabled" : "Off", plan.backupEnabled ? "wa" : "id", "shield"))}</div><p>${escape(plan.warning || "Unseen changes and old history cannot be reconstructed from working copies.")}</p><label class="inline-check"><input name="confirmed" type="checkbox" required>I confirm the old hub is stopped and will not return as the active hub.</label>`,
+          )}${setting("Full backup", plan.backupEnabled ? "Turn off full backup in Settings before replacing the hub." : "Off on this device.", pill(plan.backupEnabled ? "Enabled" : "Off", plan.backupEnabled ? "wa" : "id", "shield"))}</div><p>${escape(plan.warning || "Unseen changes and old history cannot be reconstructed from working copies.")}</p><label class="inline-check"><input name="confirmed" type="checkbox" required>I confirm the old hub is stopped and will not return as the active hub.</label>`,
       async (f) => {
         await api("/v1/promote", { confirmed: f.has("confirmed") });
       },
       "Make this device the hub",
     );
+    $("#submit-dialog").classList.add("danger");
     const confirmation = $('#dialog [name="confirmed"]');
     const updatePromotion = () => {
       $("#submit-dialog").disabled =
@@ -11970,9 +12218,12 @@ const navigationActions = new Set([
 ]);
 function dispatchControl(control) {
   const { action: name, id } = control.dataset;
-  if (name === "sync" && control.getAttribute("aria-disabled") === "true")
+  if (
+    control.getAttribute("aria-disabled") === "true" &&
+    (name === "sync" || control.hasAttribute("data-unavailable"))
+  )
     return Promise.resolve();
-  if (hubOnlyActions.has(name) && hubOffline())
+  if (hubOnlyAction(name) && hubOffline())
     return Promise.resolve(hubOnlyBlocked());
   const work = () => handle(name, id, control);
   return navigationActions.has(name) ? navigate(work) : action(work, control);
@@ -12134,8 +12385,11 @@ function requestRemaining(expires) {
   const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+const LIBRARY_PREVIEW_WAIT = 10000;
 const REFERENCE_MISMATCH = "That number belongs to a different request.";
+const APPROVAL_ENDED = "That number does not match. Ask the browser to start again.";
 let approvalModal = null;
+let approvalSubmitting = null;
 let checkingApprovals = false;
 async function checkWebApprovals(asked = false) {
   if (!ready || checkingApprovals || (!asked && document.visibilityState === "hidden"))
@@ -12145,9 +12399,10 @@ async function checkWebApprovals(asked = false) {
     const data = await api("/v1/web-approvals");
     if (!ready || data.offline) return;
     const requests = data.requests.filter((r) => !(r.expires <= Date.now()));
-    if (approvalModal && !requests.some((r) => r.id === approvalModal)) {
-      if ($("#dialog").dataset.approval === approvalModal) void closeDialog();
+    if (approvalModal && approvalSubmitting !== approvalModal && !requests.some((r) => r.id === approvalModal)) {
+      const shown = $("#dialog").dataset.approval === approvalModal;
       approvalModal = null;
+      if (shown) void closeDialog();
     }
     if (busy || $("#dialog").open || !requests.length) return;
     const r = requests[0];
@@ -12172,14 +12427,29 @@ async function checkWebApprovals(asked = false) {
           .join("")}</div>
         <details class="approval-raw"><summary>${icon("chevron-right")}Raw details, as reported by the browser</summary><p>${escape(r.agent)}</p></details>`,
       async () => {
+        approvalSubmitting = r.id;
         try {
           await api("/v1/web-approvals", { id: r.id, decision: "allow", reference: readCode("approval") });
         } catch (error) {
           if (error.message !== REFERENCE_MISMATCH) throw error;
+          if (!$("#dialog").open || $("#dialog").dataset.approval !== r.id) return false;
           approvalModal = null;
-          return () => notice(REFERENCE_MISMATCH, true, { id: "action" });
+          $("#dialog-content .request-reference").outerHTML = inlineMessage(escape(APPROVAL_ENDED), "error");
+          $("#dialog .approval-session")?.remove();
+          const allow = $("#submit-dialog");
+          const close = $("#cancel-dialog");
+          close.textContent = "Close";
+          close.onclick = () => void closeDialog();
+          icons();
+          setTimeout(() => {
+            allow.hidden = true;
+            close.focus();
+          });
+          return false;
+        } finally {
+          if (approvalSubmitting === r.id) approvalSubmitting = null;
         }
-        approvalModal = null;
+        if (approvalModal === r.id) approvalModal = null;
       },
       "Allow",
     );
@@ -12474,7 +12744,7 @@ async function startSetupFolders(root, chosen) {
       failed.push(`“${v.name}”: ${error.message}`);
     }
   }
-  if (chosen.some((v) => v.mode !== "stream")) await api("/v1/sync", { background: true }).catch(() => {});
+  if (chosen.some((v) => v.mode !== "stream")) await followUpSync();
   if (failed.length) notice(`Could not start syncing ${failed.join("; ")}`, true);
 }
 function renderOnboarding() {
@@ -12934,10 +13204,7 @@ async function pollStatus(force = false) {
         offline: true,
       });
     }
-    else if (!busy && !$("#dialog").open)
-      await action(() => {
-        throw error;
-      });
+    else if (!native && error.status === 401) await showLogin(SESSION_ENDED);
   } finally {
     polling = false;
     if (pollAgain) {
@@ -13062,10 +13329,11 @@ if (native && window.__TAURI__.event) {
           ? data.volume
           : null;
         if (data.execute && data.action === "retry")
-          await api("/v1/sync", { background: true });
+          await followUpSync();
       }
       await render();
       updateShell();
+      if (data.action === "pair" && status?.role === "replica" && !$("#dialog").open) connectModal();
     }),
   );
 
@@ -13106,7 +13374,7 @@ document.addEventListener("keydown", (event) => {
     !event.target.matches("input,textarea")
   ) {
     event.preventDefault();
-    action(() => handle("sync", ""));
+    if (status?.phase !== "paused") action(() => handle("sync", ""));
   }
 });
 

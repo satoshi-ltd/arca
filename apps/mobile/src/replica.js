@@ -1560,12 +1560,13 @@ export class Replica {
     await this.store.set("name", name);
     this.changed();
     try {
-      if (!this.client.state().connection || this.hubUnavailable) return false;
+      const connection = this.client.state().connection;
+      if (!connection || connection.leaving || this.hubUnavailable) return false;
       await this.report(this.interactiveClient, { timeout: 5000 });
       this.nameReportError = null;
       return true;
     } catch (error) {
-      this.nameReportError = error.message;
+      this.nameReportError = error;
       // The saved name is sent again with the next machine report.
       return false;
     }

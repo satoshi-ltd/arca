@@ -72,10 +72,12 @@ export function galleryYears(dates) {
       year,
       month: date.month,
       count: 0,
+      videos: 0,
       annual: true,
     };
     current.month = current.month > date.month ? current.month : date.month;
     current.count += date.count;
+    current.videos += date.videos || 0;
     years.set(year, current);
   }
   return [...years.values()].sort((a, b) => b.year.localeCompare(a.year));

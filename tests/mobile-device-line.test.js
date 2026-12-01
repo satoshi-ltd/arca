@@ -161,7 +161,7 @@ test("phone rows carry presence as a tile badge and the Fold lays the row out in
   assert.match(theme, /machineCellFolders: \{ width: Math\.ceil\(66 \* fontScale \* textScale\) \}/, "fixed: 100 and 999 folders measure 62 dp and 1023.9 GB 59 dp at the pill font, with room for Android metrics");
   assert.match(theme, /machineCellText: \{\s+fontFamily: "Manrope_400Regular",\s+fontSize: g\.pillFont,\s+lineHeight: g\.pillLine,\s+color: c\.soft,\s+\}/);
   const hub = read("HubConnection.jsx");
-  assert.match(hub, /iconOnly=\{!wide\}\s+size="small"/, "a 32 square on the phone, a small labelled button on the Fold");
+  assert.match(hub, /<Button iconOnly size="small" icon="more"/, "a 32 square ⋯ on the phone and the Fold, also while a disconnect is pending");
   assert.match(hub, /presence=\{presence\}/);
   const app = read("App.jsx");
   assert.match(app, /const devicePresence = rosterPresence\(machines, \{\s+offline: machinesSaved \|\| status\.offline,\s+connectionId: connection\?\.id,\s+\}\);/);
@@ -186,7 +186,6 @@ test("the Fold keeps its cell row only while it fits 690 dp, and falls back to t
   const components = read("components.jsx");
   const row = components.slice(components.indexOf("export function MachineRow("), components.indexOf("export function SettingsGroup("));
   assert.match(row, /const \{ s, c, wide: wideLayout, fontScale = 1 \} = useDesign\(\);\s+const wide = wideLayout && foldRowFits\(fontScale\);/);
-  assert.match(read("HubConnection.jsx"), /const wide = wideLayout && foldRowFits\(fontScale\);/, "the hub's Disconnect follows the same layout");
   assert.match(read("App.jsx"), /fontScale: fontScale \* textScale\(prefs\.textSize\),/, "the scale is the system font scale times the app text size");
 });
 

@@ -17,8 +17,8 @@ test("episodes are named as episodes and Now playing draws the podcast glyph", (
   assert.match(music, /const rowActions = \(track\) => \(track\?\.podcast \? "Episode actions" : "Track actions"\);/);
   assert.doesNotMatch(music, /"Track actions"\s*\}|accessibilityLabel="Track actions"/);
   assert.match(music, /rows\.some\(\(row\) => row\.track\?\.podcast\) \? "Show more episodes" : "Show more tracks"/);
-  assert.match(music, /accessibilityLabel=\{track\?\.podcast \? "Next episode" : "Next track"\}/);
-  assert.match(music, /track\?\.podcast \? "Unknown episode" : "Unknown track"/);
+  assert.match(music, /accessibilityLabel=\{noun \? `Next \$\{noun\}` : "Next"\}/);
+  assert.match(music, /noun \? `Unknown \$\{noun\}` : "Unknown"/);
   assert.match(now, /icon=\{podcast \? "podcast" : "album"\} \/>/);
   assert.match(now, /podcast \? "Previous episode" : "Previous track"/);
   assert.match(now, /podcast \? "Next episode" : "Next track"/);

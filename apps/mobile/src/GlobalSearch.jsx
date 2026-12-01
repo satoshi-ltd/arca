@@ -2,14 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { Text } from "./Text";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ActionRow, Button, Eyebrow, Icon, Sheet, useDesign } from "./components";
+import { ActionRow, Button, Eyebrow, Icon, Scaffold, Sheet, useDesign } from "./components";
 import { FilePreview } from "./FilePreview";
 import { ErrorNotice } from "./Notice";
 import { fileIcon } from "../../desktop/src/file-icons.js";
 import { formatDay } from "./music-library";
 import { useMotion, useRetained } from "./motion";
 import { motion } from "./design-tokens.js";
-import { SEARCH_LABELS, searchCanReveal, searchItems, searchSubtitle, searchTitle, searchVerb, searchViewAction } from "./search-local";
+import { SEARCH_COVERS, SEARCH_LABELS, searchCanReveal, searchKey, searchPending, searchItems, searchSubtitle, searchTitle, searchVerb, searchViewAction } from "./search-local";
 
 const AnimatedKeyboardView = Animated.createAnimatedComponent(KeyboardAvoidingView);
 const LEAD = { recent: "clock", folder: "folders", song: "music", album: "album", artist: "artist", show: "podcast", episode: "podcast", playlist: "playlist", video: "clapperboard", period: "gallery", more: "more", page: "more" };
@@ -91,6 +91,7 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
   const [failure, setFailure] = useState("");
   const [moreFailure, setMoreFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [settled, setSettled] = useState("");
   const { duration, easing, enterEasing } = useMotion();
   const fade = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(visible);
@@ -112,6 +113,8 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
       setHeld(null);
       setFailure("");
       setMoreFailure("");
+      setSettled("");
+      setAttempt(0);
     }
   }, [mounted]);
   useEffect(() => {
@@ -123,6 +126,7 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
       return;
     }
     let live = true;
+    const key = searchKey(query, type, attempt);
     const timer = setTimeout(async () => {
       try {
         const found = await search(query, type, 0);
@@ -135,6 +139,8 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
           setResults(null);
           setFailure(error?.message || "Search could not finish.");
         }
+      } finally {
+        if (live) setSettled(key);
       }
     }, 120);
     return () => {
@@ -143,6 +149,7 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
     };
   }, [query, type, visible, attempt]);
   const items = useMemo(() => searchItems(results, type), [results, type]);
+  const pending = searchPending(query, settled, searchKey(query, type, attempt));
   const subtitle = (item) => searchSubtitle(item, { files: folderFiles(item.id), left: item.type === "episode" ? timeLeft(item) : null });
   const chosen = items[selected];
   const quickActions = query.trim().length >= 2 && !type ? actions.filter((a) => a.label.toLowerCase().includes(query.trim().toLowerCase())) : [];
@@ -249,11 +256,18 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
       )}
       {!!failure && <ErrorNotice error={failure} retry={() => setAttempt((value) => value + 1)} />}
       {!!moreFailure && <ErrorNotice error={moreFailure} retry={more} />}
-      {!!query.trim() && results && !failure && !items.length && !quickActions.length && (
+      {pending && !failure && !items.length && (
+        <View accessible accessibilityRole="progressbar" accessibilityLabel="Searching" style={grouped ? [section, s.group] : section}>
+          {[0, 1, 2].map((row) => (
+            <Scaffold key={row} grouped={grouped} label="Searching" />
+          ))}
+        </View>
+      )}
+      {!pending && !!query.trim() && results && !failure && !items.length && !quickActions.length && (
         <View style={s.searchEmpty}>
           <Icon name="search" size={24} color={c.mute} />
           <Text style={s.heading}>{`No matches for “${query.trim()}”`}</Text>
-          <Text style={s.caption}>Search covers folders, files, photos, music and podcasts held on this phone.</Text>
+          <Text style={s.caption}>{SEARCH_COVERS}</Text>
         </View>
       )}
       {groups.map((group) => {

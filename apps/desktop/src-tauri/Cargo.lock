@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "arca-desktop"
-version = "0.10.23"
+version = "0.10.24"
 dependencies = [
  "arboard",
  "block2",

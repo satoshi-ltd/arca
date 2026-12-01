@@ -115,6 +115,86 @@ Found reviewing the phone after the stray "Working…" row in sheets. Items mark
   `chore · agent · low` · small
   `continuePlay`, `newPill`, `videoWatched`, `videoSaved` and `progressLine` use raw 6/8/2 offsets; move them to `sp` or named geometry.
 
+### UI/UX review — 2026-12-01
+
+An adversarial read of every desktop, web and phone screen after v0.10.23. Each entry was traced in the code with file and line; the top ones were rechecked by hand. Nothing here was run on a device. Items marked SPEC break a contract SPEC already states.
+
+#### High
+
+- **MOB-TRACK-UNSYNCED** — Deleting a track never promises a restore that cannot happen
+  `bug · agent · high` · small
+  `deleteTrack` always says History can restore it; Delete file and Delete playlist first check `hasUnsyncedContent` and say it cannot be undone. A track added or edited while offline or paused and then deleted is lost after a dialog that promised otherwise. Accept: the unsynced flag reaches `deleteTrack` and its copy says it cannot be undone, with tests.
+
+#### Normal
+
+- **DESK-FILE-STAYS** — Renaming a file keeps you on that file
+  `bug · agent · normal` · small
+  After Rename or Delete from History the app jumps to the folder at whatever subfolder was browsed last. Accept: after renaming `a/b.txt` to `c.txt` the detail shows `a/c.txt`; after Delete the browser shows `a`, or History when that is where it came from.
+
+- **MOB-MEDIA-BACK-SELECTION** — Android Back clears a photo selection before it leaves the gallery
+  `bug · agent · normal` · small
+  The Back handler never checks `photoSelection`, so Back with 60 photos picked leaves the folder and loses them. Accept: with an active selection Back clears it and keeps the folder open.
+
+- **MOB-MEDIA-SELECT-UNSYNCED** — Selection mode only accepts photos that can be deleted
+  `bug · agent · normal` · small
+  Long-press requires a hub revision, but taps in selection mode toggle any tile; a batch containing an unconfirmed photo fails after confirmation with "Refresh the selected photos before deleting", which refresh cannot fix. Accept: a tap on a tile without `rev` during selection leaves the selection unchanged.
+
+- **MOB-MEDIA-VIEWER-SEQUENCE** — The phone viewer swipes through the whole timeline and counts every item
+  `bug · agent · normal` · medium
+  The viewer holds only rows already paged in: it reads "1 of 120" in a 5,000-photo gallery and jumps from a month's 60th row to the next month. Accept: swiping past the last loaded row of a month with more rows requests its next page; the counter uses the month totals.
+
+- **MOB-MEDIA-RAIL-A11Y** — A screen reader can reach the date rail, and density changes are announced
+  `bug · agent · normal` · small
+  The rail unmounts 1.5 s after a scroll and the density pill is silent, also through the accessibility actions. Accept: with a screen reader on the rail renders without a scroll; a level change announces "Years".
+
+- **MOB-ALBUM-BACK** — Back in "Choose albums" returns to Photo uploads with the picks kept
+  `bug · agent · normal` · small
+  The album checklist draws its own Back and the sheet has no `onBack`, so Android Back, the scrim or the grabber close the whole sheet and lose the selection (IncomingShare already does this right). Accept: Back from the checklist returns to the form with the ticked albums.
+
+- **MOB-HISTORY-A11Y** — History and Recent rows speak their state
+  `bug · agent · normal` · small
+  Rows are labelled "View history for <path>", hiding Deleted, Conflict copy, size, folder and time. Accept: a deleted row's label includes "Deleted" and a conflict row's "Conflict".
+
+- **MOB-SEARCH-STREAMED** — Search is offered when the phone only streams libraries
+  `bug · agent · normal` · small · SPEC
+  `searchable` needs a selected folder, although search covers streamed video libraries and SPEC puts search in every folder header. Accept: with no selected folder and one streamed library, Search renders.
+
+- **MOB-HISTORY-STALE** — History refreshes while you watch it
+  `bug · agent · normal` · small
+  The History effect ignores `status.last` (Recent and Devices do not), and a resolved conflict says "Refresh History." for a control that does not exist. Accept: a `status.last` change refetches page one keeping what is shown; the message reads "This conflict is already resolved."
+
+#### Low
+
+- **MOB-MEDIA-VIEWER-A11Y** — The phone viewer and video player announce what is on screen
+  `bug · agent · low` · small
+  Every viewer page is labelled "Photo"; the hidden bar and filmstrip stay in the accessibility tree; Up next auto-advances without a live region (desktop has `role="status"`) and words it differently. Accept: a page label equals `tileLabel(item)`; the hidden bar is hidden from accessibility; Up next is a polite live region.
+
+#### Decisions
+
+- **DESK-KEEP-BOTH** — Does "Keep both" resolve a conflict?
+  `decision · maintainer · normal`
+  Keep both records nothing (SPEC), so the conflict stays in the sidebar count, the tray and the folder notice; the only way out is deleting or editing the copy. Decide: Keep both records a resolution without writing content, or the button goes since it equals Cancel.
+
+- **MOB-SHARE-DISMISS** — Does a stray tap discard files shared into Arca?
+  `decision · maintainer · normal`
+  The Save sheet discards the temporary copies and typed names on a scrim tap or grabber drag, as SPEC says every sheet dismisses. Decide: this sheet closes only through Close or Back, or asks first when it holds items.
+
+- **MOB-SHEET-BUSY-TRAP** — Can a working sheet be closed?
+  `decision · maintainer · low`
+  SPEC §9 says both "closing detaches the submission" and "busy operations disable all of them"; the phone does the second, so Change hub address to an unreachable host holds the sheet for probes of up to 10 s each. Decide one rule.
+
+- **UX-DELETED-RECOVERABLE** — What does a deleted row promise?
+  `decision · maintainer · low`
+  "Deleted · recoverable" appears on phone and desktop even when retention is Off or past its window. Decide: retention-aware wording or plain "Deleted".
+
+- **MOB-TAB-RETAP** — Does tapping the active tab go back to its root?
+  `decision · maintainer · low`
+  Tapping Folders inside a folder does nothing. Decide whether a re-tap returns to the list.
+
+- **DESK-SIGNOUT-NATIVE** — Can a desktop hub sign out its web sessions?
+  `decision · maintainer · low`
+  The Browser session section renders only on the web, though `logout-all` has an unreachable native branch. Decide: show "Sign out all browsers…" on a native hub, or remove the branch.
+
 ### Typing flow
 
 - **UX-APPROVAL-OVER-PALETTE** — The sign-in approval waits for the palette and Quick Look to close

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.24 — 2026-12-01
+
+- Finishing an action while sync is paused reports it once instead of failing on the follow-up sync, so a restore is never repeated; the tray and ⌘R offer no Sync now while paused, and every dimmed desktop control says why.
+- Failures say what failed ("Could not rename file") and offer only actions that work; field errors show at their field, a mistyped sign-in number is explained in the approval, a stopped folder explains itself in plain words with its fix, the tray says what the window says, bulk deletes show progress and partial failures, permanent choices use the red confirm, and replicas call it Full backup everywhere.
+- Erase shows the exact name to type on desktop, web and phone; a phone stuck in Disconnection pending can Disconnect anyway, keeping its files; Pair again after revoked access reconnects to the same hub and keeps its folders.
+- On the phone, the mini player follows you to every tab and shows buffering; streams, gallery videos, subtitles and the video player say what failed with Try again or Close; a video in the viewer has its bar, Info and Delete; a kept Movies & TV library plays offline; galleries say video for videos and Paused when paused.
+- Also on the phone: Recent rows show when, a file not on the phone says why it cannot open, search shows it is working, status words agree, Settings errors stay in their card and the crash screen follows your theme with its trace under Details.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.23 — 2026-11-30
 
 - On the phone, a show page says Continue and picks up the episode you were listening to, instead of always playing the newest one from the start.

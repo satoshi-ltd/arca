@@ -104,6 +104,13 @@ async function body(req, limit = 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 const LAST_SEEN_REFRESH_MS = 30000;
+const sameOrigin = (a, b) => {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+};
 
 const previewSize = (value) =>
   value === "medium" || value === "large" ? value : "thumb";
@@ -2757,6 +2764,7 @@ export async function start(home, options = {}) {
             fail("A hub cannot connect to another hub", 409);
           if (
             config.hub &&
+            !sameOrigin(b.url, config.hub.url) &&
             (s.volumes().length || config.backup?.path) &&
             !b.reconcile
           )
@@ -2828,7 +2836,7 @@ export async function start(home, options = {}) {
               prior &&
               prior.id !== catalog.id &&
               !b.reconcile &&
-              s.volumes().length
+              (s.volumes().length || config.backup?.path)
             )
               fail(
                 "Reconnect to the original hub. Use replacement-hub recovery to switch existing folders safely.",
@@ -2897,6 +2905,7 @@ export async function start(home, options = {}) {
               fs.unlinkSync(journal);
               return;
             }
+            if (config.hub?.token !== b.token) engine.closeBackup();
             config.hub = {
               url: remote.origin,
               token: b.token,

@@ -367,6 +367,13 @@ export function downloadedTitles(library, saved) {
   return cards.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
 }
 
+export function keptTitles(library, playable = () => true) {
+  if (!library) return [];
+  return sortTitles([...library.movies, ...library.shows, ...library.other])
+    .filter((item) => (item.kind === "show" ? episodes(item).some(playable) : playable(item)))
+    .map((item) => card(library, item, "kept"));
+}
+
 export function videoShelves(library, saved = null) {
   if (!library) return [];
   const shelves = [

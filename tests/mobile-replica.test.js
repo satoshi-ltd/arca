@@ -4456,6 +4456,20 @@ test("a device rename while the hub is known offline is saved without a request"
   assert.equal(report.name, "Travel phone");
 });
 
+test("a device rename during a pending disconnect is saved without a request or a report error", async (t) => {
+  const f = await fixture(t);
+  const state = f.client.state;
+  f.client.state = () => ({ ...state(), connection: { ...state().connection, leaving: true } });
+  t.after(() => {
+    f.client.state = state;
+  });
+  const requests = f.requests.length;
+  assert.equal(await f.replica.rename("Travel phone"), false);
+  assert.equal(f.requests.length, requests);
+  assert.equal(f.replica.nameReportError, null);
+  assert.equal(await f.store.get("name"), "Travel phone");
+});
+
 test("stopping an initial snapshot keeps its hub lease for the next sync and releases it once complete", async (t) => {
   const f = await fixture(t);
   for (let i = 0; i < 3; i++)

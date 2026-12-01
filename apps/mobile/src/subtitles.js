@@ -98,6 +98,11 @@ export function applyChoice(option) {
   return { track: option.track, sidecar: null };
 }
 
+export const cueFailure = (label) => `${label || "These"} subtitles could not be loaded`;
+
+export const subtitleFallback = (tried) =>
+  tried && !tried.reverting ? { option: tried.previous || null, remember: !!tried.remember } : { option: null, remember: false };
+
 export function restoreChoice(options, remembered) {
   if (!remembered) return null;
   const byLabel = options.find((option) => option.kind === remembered.kind && option.label === remembered.label);

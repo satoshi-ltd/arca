@@ -25,3 +25,7 @@ export const sameDetail = (sheet, target) =>
   sheet.volume === target.volume &&
   sheet.path === target.path;
 export const restorable = (row) => !row.deleted && row.kept !== false;
+export const NOT_HERE_YET = "Not on this phone yet. Open, Share, Rename and Delete work once it downloads.";
+export const DELETED_HERE = "Deleted · restore a version to get it back.";
+export const missingNote = ({ localEntry, connected, offline, current }) =>
+  localEntry || !connected || offline ? null : current?.deleted ? DELETED_HERE : NOT_HERE_YET;

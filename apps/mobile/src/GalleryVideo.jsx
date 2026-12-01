@@ -1,19 +1,22 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AppState, Image, Pressable, View } from "react-native";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AppState, Image, PanResponder, Pressable, View, useWindowDimensions } from "react-native";
 import { Text } from "./Text";
 import { requireOptionalNativeModule, useEvent } from "expo";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Busy, Icon, useDesign } from "./components";
-import { videoSurfaceMargins } from "./layout";
+import { VIEWER_STRIP_HEIGHT, videoSurfaceMargins } from "./layout";
 import { holdVideoPlayback, startVideoPlayback } from "./video-playback";
+import { videoDragIntent } from "./viewer-gestures";
+import { viewerWords } from "./media-words.js";
 
 // An installed dev client can receive JS before its new native module is built.
 const video = requireOptionalNativeModule("ExpoVideo")
   ? require("expo-video")
   : null;
 const { useVideoPlayer, VideoView } = video || {};
+const UNPLAYABLE = "This video format could not be played on this device.";
 
-function Playback({ uri, held }) {
+function Playback({ uri, held, onFailed }) {
   const { s, c } = useDesign();
   const insets = useSafeAreaInsets();
   const player = useVideoPlayer(null);
@@ -39,14 +42,11 @@ function Playback({ uri, held }) {
   useEffect(() => {
     holdVideoPlayback(player, held, hold.current);
   }, [player, held]);
-  if (loadError || status === "error")
-    return (
-      <Text style={s.viewerCaption}>
-        {loadError?.message ||
-          error?.message ||
-          "This video format could not be played on this device."}
-      </Text>
-    );
+  const failed = !!loadError || status === "error";
+  useEffect(() => {
+    if (failed) onFailed(loadError?.message || error?.message || UNPLAYABLE);
+  }, [failed]);
+  if (failed) return null;
   return (
     <View style={[s.viewerVideoSurface, videoSurfaceMargins(insets)]}>
       <VideoView
@@ -65,11 +65,50 @@ function Playback({ uri, held }) {
   );
 }
 
-export function GalleryVideo({ item, active, held, resolveVideo, frame }) {
+export function GalleryVideo({ item, active, held, resolveVideo, frame, onDrag, onDragEnd, onAction }) {
   const { s, c } = useDesign();
   const [attempt, setAttempt] = useState(0);
   const [uri, setURI] = useState(null);
   const [error, setError] = useState("");
+  const words = viewerWords(item);
+  const start = useRef(0);
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const intent = useRef({ ignored: false, height, controls: 0 });
+  intent.current.height = height;
+  intent.current.controls = insets.bottom + 2 * VIEWER_STRIP_HEIGHT;
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponderCapture: () => {
+          intent.current.ignored = false;
+          return false;
+        },
+        onMoveShouldSetPanResponderCapture: (_, g) => {
+          if (!onDrag) return false;
+          const next = videoDragIntent({ dx: g.dx, dy: g.dy, moveY: g.moveY, height: intent.current.height, controls: intent.current.controls, ignored: intent.current.ignored });
+          intent.current.ignored = next.ignored;
+          return next.capture;
+        },
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (_, g) => {
+          start.current = g.dy;
+        },
+        onPanResponderMove: (_, g) => onDrag?.(g.dy - start.current),
+        onPanResponderRelease: (_, g) => onDragEnd?.(g.dy - start.current, g.vy),
+        onPanResponderTerminate: () => onDragEnd?.(0, 0),
+      }),
+    [onDrag, onDragEnd],
+  );
+  const actions = onAction
+    ? {
+        accessibilityActions: [
+          { name: "details", label: words.details },
+          { name: "dismiss", label: words.dismiss },
+        ],
+        onAccessibilityAction: (event) => onAction(event.nativeEvent.actionName),
+      }
+    : {};
   useEffect(() => {
     let current = true;
     setURI(null);
@@ -87,9 +126,17 @@ export function GalleryVideo({ item, active, held, resolveVideo, frame }) {
     };
   }, [active, attempt, item.path, item.hash]);
   return (
-    <View style={frame} accessibilityLabel="Video">
+    <View style={frame} accessibilityLabel={words.label} {...actions} {...responder.panHandlers}>
       {active && uri ? (
-        <Playback key={uri} uri={uri} held={held} />
+        <Playback
+          key={uri}
+          uri={uri}
+          held={held}
+          onFailed={(message) => {
+            setURI(null);
+            setError(message);
+          }}
+        />
       ) : (
         <>
           {!!item.poster && (
@@ -106,6 +153,7 @@ export function GalleryVideo({ item, active, held, resolveVideo, frame }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Play video"
+                {...actions}
                 style={s.viewerPlay}
                 onPress={() => {
                   if (!video) {

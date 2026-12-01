@@ -8,6 +8,7 @@ import {
   Eyebrow,
   ActionRow,
   BrandArch,
+  Busy,
   Button,
   DownloadGlyph,
   EmptyState,
@@ -53,6 +54,7 @@ import { fraction, resumeCandidate, savedPosition, timeLeft } from "./audio-posi
 import { sleepLabel } from "./sleep-timer.js";
 import { useNow } from "./audio-session.js";
 import { downloadGlyph } from "./video-downloads.js";
+import { loadingControl, playbackError, playingNoun } from "./stream-state.js";
 
 const PAGE = 120;
 
@@ -1465,7 +1467,7 @@ const playingTrack = (library, state) =>
 
 const miniSeen = { current: false };
 
-export function MiniPlayer({ library, cover, open, command, sleep }) {
+export function MiniPlayer({ library, cover, open, command, sleep, stream }) {
   const { s, c } = useDesign();
   const art = useRef(null);
   const [live] = useMusicPlayer(true);
@@ -1481,6 +1483,9 @@ export function MiniPlayer({ library, cover, open, command, sleep }) {
   const total = state.duration || (track?.duration || 0) * 1000;
   const at = Math.min(state.position || 0, total || 0);
   const sleeping = !!sleep && sleep.mode !== "off";
+  const loading = loadingControl(state);
+  const noun = playingNoun(track, state.id);
+  const failure = playbackError(state, { ...stream, noun });
   const caption = track?.podcast
     ? [track.artist, total ? timeLeft((total - at) / 1000) : ""].filter(Boolean).join(" · ")
     : [track?.artist || state.artist, track?.album || state.album].filter(Boolean).join(" · ");
@@ -1510,11 +1515,11 @@ export function MiniPlayer({ library, cover, open, command, sleep }) {
         </View>
         <View style={[s.flex, s.stack]}>
           <Text numberOfLines={1} style={s.rowTitle}>
-            {track?.title || state.title || (track?.podcast ? "Unknown episode" : "Unknown track")}
+            {track?.title || state.title || (noun ? `Unknown ${noun}` : "Unknown")}
           </Text>
-          {state.error ? (
+          {failure ? (
             <Text numberOfLines={1} style={[s.caption, s.errorText]}>
-              {state.error}
+              {failure}
             </Text>
           ) : sleeping ? (
             <View style={s.miniSleep} accessibilityLabel={`Sleep timer, ${sleepLabel(sleep, now, !!track?.podcast)}`}>
@@ -1531,18 +1536,19 @@ export function MiniPlayer({ library, cover, open, command, sleep }) {
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={playing ? "Pause" : "Play"}
+          accessibilityLabel={loading ? "Loading" : playing ? "Pause" : "Play"}
+          accessibilityState={{ busy: loading }}
           hitSlop={8}
           onPress={() => command("toggle")}
           style={s.miniControl}
         >
-          <ChangeFade token={playing ? "pause" : "play"} ms={motion.fast}>
-            <Icon name={playing ? "pause" : "play"} size={22} color={c.ink} />
+          <ChangeFade token={loading ? "loading" : playing ? "pause" : "play"} ms={motion.fast}>
+            {loading ? <Busy color={c.ink} /> : <Icon name={playing ? "pause" : "play"} size={22} color={c.ink} />}
           </ChangeFade>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={track?.podcast ? "Next episode" : "Next track"}
+          accessibilityLabel={noun ? `Next ${noun}` : "Next"}
           hitSlop={8}
           disabled={!state.hasNext}
           onPress={() => command("next")}

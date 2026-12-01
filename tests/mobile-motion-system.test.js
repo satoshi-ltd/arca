@@ -83,7 +83,7 @@ test("Now Playing, Search Arca and the photo viewer run on the tokens and honour
   const viewer = read("PhotoViewer.jsx");
   assert.match(viewer, /animationType="none"/);
   assert.match(viewer, /<Animated\.View\s+style=\{\[s\.viewerRoot, s\.viewerTransparent, \{ opacity: appear \}\]\}/);
-  assert.match(viewer, /toValue: chromeOn \? 1 : 0,\s+duration: duration\(motion\.fast\),/);
+  assert.match(viewer, /toValue: barShown \? 1 : 0,\s+duration: duration\(motion\.fast\),/);
   assert.match(read("App.jsx"), /duration: ms\(motion\.exit\), easing, useNativeDriver: true/, "the edge swipe finishes on the exit token");
 });
 

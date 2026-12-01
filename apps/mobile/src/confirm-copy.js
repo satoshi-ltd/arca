@@ -1,4 +1,5 @@
 import { bytes, count, fileCount } from "./format.js";
+import { mediaCount, mediaWord } from "./media-words.js";
 
 const baseName = (path) => String(path).split("/").pop();
 
@@ -44,13 +45,14 @@ export const deletePlaylist = (name, unsynced, offline) => ({
 });
 
 export const deletePhotos = (items) => {
-  const many = Array.isArray(items) && items.length !== 1;
-  const total = Array.isArray(items) ? items.length : 1;
+  const list = Array.isArray(items) ? items : [items];
+  const one = list.length === 1;
+  const videos = list.filter((item) => mediaWord(item) === "video").length;
+  const nouns = !videos ? "photos" : videos === list.length ? "videos" : "photos and videos";
   return {
-    title: many ? `Delete ${count(total, "photo", "photos")}?` : "Delete this photo?",
-    message:
-      "Deletes the selected photos and their Live Photo resources from the shared gallery for everyone. Originals stay in Photos. Recovery depends on this folder’s version retention.",
-    label: many ? `Delete ${count(total, "photo", "photos")}` : "Delete photo",
+    title: `Delete ${mediaCount(list, "this")}?`,
+    message: `Deletes the selected ${nouns} and their Live Photo resources from the shared gallery for everyone. Originals stay in Photos. Recovery depends on this folder’s version retention.`,
+    label: one ? `Delete ${mediaWord(list[0])}` : `Delete ${mediaCount(list)}`,
     icon: "trash",
     destructive: true,
   };
@@ -68,6 +70,14 @@ export const disconnectHub = () => ({
   title: "Disconnect from hub?",
   message: "Local files are kept. A new pairing code will be required to reconnect.",
   label: "Disconnect",
+  icon: "unplug",
+  destructive: true,
+});
+
+export const disconnectAnyway = (hub) => ({
+  title: `Disconnect from ${hub || "the hub"}?`,
+  message: `${hub || "The hub"} cannot be reached, so it cannot be told. This phone stops syncing and keeps its local files; ${hub || "the hub"} keeps a stale entry for it that you can remove in its Devices.`,
+  label: "Disconnect anyway",
   icon: "unplug",
   destructive: true,
 });
@@ -107,7 +117,7 @@ export const eraseDevice = ({ folders, size, pending, name }) => ({
     "Permanently deletes every downloaded folder, any unsynced changes and this phone’s pairing and saved settings. The app returns to first-run setup. Hub files and history and other devices are kept. This cannot be undone. Works offline. If the hub cannot be reached, remove this device from its Devices list separately.",
   label: "Erase this device",
   confirmName: name,
-  confirmLabel: "Type the device name to confirm",
+  confirmLabel: `Type “${name}” to confirm`,
   icon: "trash",
   destructive: true,
 });

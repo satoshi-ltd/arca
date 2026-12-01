@@ -34,7 +34,7 @@ test("the notice dock sits above the measured tab bar, mini player and selection
   assert.match(notice, /export function NoticeStack\(\{ items, onDismiss, onAction, onHold, onRelease, disabled, lift = 0 \}\)/);
   assert.match(notice, /bottom: insets\.bottom \+ lift \+ space\[4\],/);
   assert.match(notice, /height - insets\.top - insets\.bottom - lift - 2 \* space\[4\]/);
-  assert.match(app, /<View onLayout=\{\(\{ nativeEvent: \{ layout \} \}\) => setBottomBars\(layout\.height\)\}>\s+\{folder && screen === "Folders" && musicFolder && \(\s+<MiniPlayer[\s\S]+?<SelectionBar[\s\S]+?<Navigation[\s\S]+?<\/View>\s+<\/KeyboardPane>/);
+  assert.match(app, /<View onLayout=\{\(\{ nativeEvent: \{ layout \} \}\) => setBottomBars\(layout\.height\)\}>\s+\{!onboarding && \(\s+<MiniPlayer[\s\S]+?<SelectionBar[\s\S]+?<Navigation[\s\S]+?<\/View>\s+<\/KeyboardPane>/);
   assert.match(app, /<NoticeStack\s+items=\{noticeShown\.stack\}\s+lift=\{bottomBars\}/);
   assert.doesNotMatch(app, /items=\{noticeShown\.stack\.filter\(\(n\) => n\.kind === "info"\)\}\s+lift=/, "a sheet's own stack covers the bars under it");
   assert.match(app, /const noticeShown = noticeLayout\(noticeItems, \{ attention: wide \? 2 : 1, results: 1 \}\);/, "one card on the phone, two on the Fold, one result");
@@ -165,7 +165,8 @@ test("the Fold title page is the desktop hero with only the mark-all action for 
   const library = read("VideoLibrary.jsx");
   const fold = library.slice(library.indexOf("const heroActions"), library.indexOf("return (\n    <View style={s.musicPage}>\n      <Band item={item} art={art} back={back} backLabel={videoBackLabel(route)} more={() => more(item, season?.season)}>\n        {!wide && stage}"));
   assert.ok(fold.length < library.length / 2, "the Fold's hero ends before the phone's page");
-  assert.match(fold, /Mark all episodes as unwatched" : "Mark all episodes as watched"/);
+  assert.match(fold, /<WatchedButton watched=\{watched\} show onPress=\{\(\) => mark\(item, !watched\)\} \/>/);
+  assert.match(read("VideoLibrary.jsx"), /const unmark = show \? "mark all episodes as unwatched" : "mark as unwatched";\s+if \(!watched\) return <Button label=\{show \? "Mark all episodes as watched" : "Mark as watched"\}/);
   assert.doesNotMatch(fold, /Start over|Continue/);
   assert.equal((fold.match(/primary label=\{playLabel/g) || []).length, 1);
   assert.doesNotMatch(fold.slice(0, fold.indexOf(") : (")), /play\(/, "a show has no Play button in the hero");
@@ -215,7 +216,7 @@ test("sheets that offer choices list them as action rows under the sheet header,
   assert.match(held, /<ActionRow label="Show in folder" icon="folder-open"/);
   assert.doesNotMatch(held, /<Button/, "no bordered button for a choice");
   const app = read("App.jsx");
-  const peek = app.slice(app.indexOf('{shownSheet.kind === "peek" && ('), app.indexOf('{shownSheet.kind === "hub-actions" && ('));
+  const peek = app.slice(app.indexOf('{shownSheet.kind === "peek" && ('), app.indexOf('{shownSheet.kind === "hub-actions" && sheetLeaving && ('));
   assert.match(peek, /<ActionRow\s+label="View details"/);
   assert.match(peek, /<ActionRow\s+icon="export"\s+label="Share this file"/);
   assert.doesNotMatch(peek, /<Button/);

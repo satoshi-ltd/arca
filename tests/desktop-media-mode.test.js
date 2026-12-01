@@ -598,6 +598,42 @@ test("with the hub away a streamed library's row reads Offline on the neutral ti
   assert.equal(row(online, "videos").querySelector(".tile").classList.contains("id"), false);
 });
 
+test("with the hub away a kept library still deletes, as a local edit that syncs later, while a streamed one waits for the hub", async (t) => {
+  const movie = sampleLibrary().movies[0];
+  const kept = (volume) => ({ ...volume, selected: true, path: `/Users/javi/Arca/${volume.name}`, sync: { state: "synced" } });
+  const away = (media, volumes) => ({ ...replicaStatus(media), hubUnavailable: true, volumes });
+  const films = await boot(t, { status: away({}, [kept(catalog[2])]) });
+  await until(() => row(films, "videos"));
+  await films.click(row(films, "videos"), () => films.$(".video-page .music-card"));
+  await films.click(`[data-action="video-title"][data-id="${movie.id}"]`, () => films.$(".video-backdrop h2"));
+  const remove = films.$('.video-backdrop [data-action="video-delete"]');
+  assert.equal(remove.getAttribute("aria-disabled"), null, "a kept title deletes offline");
+  await films.click(remove, () => films.$("#dialog[open]"));
+  await films.click("#submit-dialog", () => !films.$("#dialog[open]"));
+  assert.ok(films.posts.some(([path, body]) => path === "/v1/video/delete" && body.path === movie.path));
+  const songs = await boot(t, { status: away({}, [kept(catalog[0])]), answers: (path) => (path.startsWith("/v1/history?") ? { versions: [{ rev: 3 }] } : undefined) });
+  await until(() => row(songs, "music"));
+  await songs.click(row(songs, "music"), () => songs.$('#content [data-action="music-tab"][data-id="albums"]'));
+  await songs.click('#content [data-action="music-tab"][data-id="albums"]', () => songs.$("#content .music-card"));
+  await songs.click("#content .music-card", () => songs.$("#content .music-track:not(.music-track-head)"));
+  const track = songs.$('#content .music-track:not(.music-track-head) [data-action="music-delete"]');
+  assert.equal(track.getAttribute("aria-disabled"), null, "a kept track deletes offline");
+  await songs.click(track, () => songs.$("#dialog[open]"));
+  await songs.click("#submit-dialog", () => !songs.$("#dialog[open]"));
+  assert.ok(songs.posts.some(([path, body]) => path === "/v1/delete-file" && body.volume === "aud" && body.rev === 3));
+  const streamed = await boot(t, { status: away({ pod: "stream" }, []) });
+  await until(() => row(streamed, "podcasts"));
+  await streamed.click(row(streamed, "podcasts"), () => streamed.$('#content [data-action="music-tab"][data-id="albums"]'));
+  await streamed.click('#content [data-action="music-tab"][data-id="albums"]', () => streamed.$("#content .music-card"));
+  await streamed.click("#content .music-card", () => streamed.$("#content .music-track:not(.music-track-head)"));
+  const hubTrack = streamed.$('#content .music-track:not(.music-track-head) [data-action="music-delete"]');
+  assert.equal(hubTrack.getAttribute("aria-disabled"), "true", "a streamed track needs the hub");
+  hubTrack.click();
+  await until(() => streamed.idle());
+  assert.equal(streamed.$("#dialog[open]"), null);
+  assert.equal(streamed.posts.some(([path]) => path === "/v1/delete-file"), false);
+});
+
 test("with the hub away a streamed Movies & TV library shows only its finished downloads, and returns to the full library when the hub answers", async (t) => {
   const library = sampleLibrary();
   const movie = library.movies[0];

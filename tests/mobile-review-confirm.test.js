@@ -35,11 +35,11 @@ test("erase and stop syncing start with the real numbers and keep the safety sen
 test("Erase this device asks for the device name in its sheet and keeps the action off until it matches", () => {
   const erase = copy.eraseDevice({ folders: 1, size: 10, pending: 0, name: "Pixel 9" });
   assert.equal(erase.confirmName, "Pixel 9");
-  assert.equal(erase.confirmLabel, "Type the device name to confirm");
+  assert.equal(erase.confirmLabel, "Type “Pixel 9” to confirm");
   assert.equal(copy.stopSyncing({ name: "docs", files: 1, size: 1, pending: 0, sourceOnly: false }).confirmName, undefined, "only Erase asks for a name");
   const components = read("components.jsx");
   const dialog = components.slice(components.indexOf("export function ConfirmDialog("), components.indexOf("export function SelectionBar("));
-  assert.match(dialog, /\{confirmName != null && \(\s*<Field label=\{confirmLabel\} value=\{typed\} onChangeText=\{setTyped\}/);
+  assert.match(dialog, /\{confirmName != null && \(\s*<Field\s+label=\{confirmLabel\}\s+value=\{typed\}\s+onChangeText=\{setTyped\}/);
   assert.match(dialog, /disabled=\{confirmName != null && typed !== confirmName\}\s*onPress=\{onConfirm\}/);
   assert.match(dialog, /useEffect\(\(\) => \{\s*if \(!closing\) setTyped\(""\);\s*\}, \[closing, confirmName\]\);/, "a confirmation reopened during the exit animation starts with an empty name");
   assert.match(read("motion.js"), /return \[value \|\| kept, release\];/, "the retained dialog instance is reused while it leaves, so its typed name must reset");
@@ -224,17 +224,14 @@ test("tapping the scrim or dragging the grabber down dismisses a sheet unless it
 });
 
 test("a denied notification permission offers Open settings and the toggle reads the real permission", async () => {
-  const { NOTIFICATIONS_DENIED, notificationsOn, settingsAction } = await import("../apps/mobile/src/notification-permission.js");
-  const denied = settingsAction({ action: "retry", actionLabel: "Retry now" }, NOTIFICATIONS_DENIED);
-  assert.deepEqual([denied.action, denied.actionLabel], ["settings", "Open settings"]);
-  assert.equal(settingsAction({ action: "retry", actionLabel: "Retry now" }, "OTHER").action, "retry");
+  const { notificationsOn } = await import("../apps/mobile/src/notification-permission.js");
   assert.equal(notificationsOn(true, false), false);
   assert.equal(notificationsOn(true, true), true);
   assert.equal(notificationsOn(true, null), true);
   assert.equal(notificationsOn(false, true), false);
   assert.match(read("runtime.js"), /code: NOTIFICATIONS_DENIED/);
   const app = read("App.jsx");
-  assert.match(app, /item\.action === "settings"\) \{\s+setError\(""\);\s+Linking\.openSettings\(\)/);
+  assert.match(app, /placeError\.code === NOTIFICATIONS_DENIED && \(\s+<Button\s+label="Open settings"\s+onPress=\{\(\) => \{\s+clearPlace\("notifications"\);\s+Linking\.openSettings\(\)/);
   assert.match(app, /if \(view !== "Settings"\) return;[\s\S]*?notificationsGranted\(\)\.then[\s\S]*?\[view, focusTick\]/);
   assert.match(app, /if \(value === "active"\) \{\s+setFocusTick/);
   assert.match(app, /value=\{notificationsOn\(prefs\.notifications, notificationAllowed\)\}/);
@@ -244,13 +241,14 @@ test("a first-sync folder says Waiting while a cycle runs, and Folders and folde
   const { folderStatus } = await import("../apps/mobile/src/home-data.js");
   const base = { paused: false, issue: null, offline: false, connected: true, syncing: false, completed: null, pending: false, cycle: false };
   assert.equal(folderStatus({ ...base, cycle: true }), "Waiting");
-  assert.equal(folderStatus({ ...base }), "Not yet synced");
+  assert.equal(folderStatus({ ...base }), "Not synced yet");
   assert.equal(folderStatus({ ...base, completed: "2026-01-01", pending: true }), "Incomplete");
   assert.equal(folderStatus({ ...base, completed: "2026-01-01" }), "Up to date");
   assert.equal(folderStatus({ ...base, syncing: true, cycle: true }), "Syncing");
   assert.equal(folderStatus({ ...base, paused: true, issue: "x" }), "Paused");
   assert.equal(folderStatus({ ...base, issue: "x", offline: true }), "Needs attention");
   assert.equal(folderStatus({ ...base, connected: false }), "Disconnected");
+  assert.equal(folderStatus({ ...base, connected: false, paused: true }), "Disconnected", "the device's precedence");
   const app = read("App.jsx");
   assert.equal(app.split("folderStatus({").length - 1, 1, "the list and the detail card use the same per-folder call");
   assert.match(app, /state === "Waiting" && Number\.isFinite\(remote\?\.bytes\)\s+\? unbroken\(`\$\{bytes\(remote\.bytes\)\} to download`\)/);

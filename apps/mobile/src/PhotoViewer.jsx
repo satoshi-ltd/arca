@@ -21,6 +21,7 @@ import { Busy, Button, Eyebrow, Icon, Scaffold, useDesign } from "./components";
 import { dateLabel } from "./gallery-timeline";
 import { photoInfo } from "./photo-info";
 import { localPhotoInfo } from "./local-photo-info";
+import { missingLine, positionLabel, viewerWords } from "./media-words.js";
 import {
   clampOffset,
   decideRelease,
@@ -248,6 +249,7 @@ function Page({
   item,
   width,
   height,
+  paused,
   resolveLarge,
   resolveVideo,
   active,
@@ -298,6 +300,9 @@ function Page({
         held={held}
         resolveVideo={resolveVideo}
         frame={frame}
+        onDrag={onDrag}
+        onDragEnd={onDragEnd}
+        onAction={onAction}
       />
     );
   if (failed || (!uri && !item.hash && !compatiblePreview))
@@ -305,9 +310,7 @@ function Page({
       <View style={frame}>
         <Icon name="image" color={c.mediaGlyph} size={32} />
         <Text style={s.viewerCaption}>
-          {item.uri
-            ? "This photo could not be displayed."
-            : "This photo is not on this phone yet. It appears once synchronization downloads it."}
+          {item.uri ? viewerWords(item).failed : missingLine(item, paused)}
         </Text>
       </View>
     );
@@ -382,7 +385,7 @@ function InfoPanel({ item, state, folderName, onClose, history }) {
     >
       <View style={s.sheetHeader} {...swipe.panHandlers}>
         <Text accessibilityRole="header" style={[s.heading, s.flex]}>
-          Photo details
+          {viewerWords(item).details}
         </Text>
         <Button label="Close" ghost icon="close" iconOnly onPress={onClose} />
       </View>
@@ -471,6 +474,7 @@ export function PhotoViewer({
   resolveLarge,
   info,
   folderName,
+  paused = false,
   resolveVideo,
   history,
   share,
@@ -534,17 +538,21 @@ export function PhotoViewer({
       useNativeDriver: true,
     }).start(() => onClose());
   };
+  const visible = index != null && index >= 0 && index < items.length;
+  const item = visible ? items[index] : null;
+  const barShown = chromeOn || item?.kind === "video";
+  const words = viewerWords(item);
   const chrome = useRef(new Animated.Value(0)).current;
   const live = useRef({});
   live.current = { height, wide, onClose, duration, easing };
   useEffect(() => {
     Animated.timing(chrome, {
-      toValue: chromeOn ? 1 : 0,
+      toValue: barShown ? 1 : 0,
       duration: duration(motion.fast),
       easing,
       useNativeDriver: true,
     }).start();
-  }, [chromeOn]);
+  }, [barShown]);
   const onTap = useRef(() => setChromeOn((value) => !value)).current;
   const onDrag = useRef((dy) => {
     const { height: h } = live.current;
@@ -576,8 +584,6 @@ export function PhotoViewer({
   const [metadata, setMetadata] = useState({});
   const list = useRef(null);
   const strip = useRef(null);
-  const visible = index != null && index >= 0 && index < items.length;
-  const item = visible ? items[index] : null;
   const canShare = !!item?.uri && !item?.upload && !!share;
   const canDelete =
     deletable && Number.isSafeInteger(item?.rev) && !item?.upload && !!remove;
@@ -651,9 +657,9 @@ export function PhotoViewer({
     if (visible) list.current?.scrollToIndex({ index, animated: false });
   }, [width, index, visible]);
   useEffect(() => {
-    if (visible && chromeOn)
+    if (visible && barShown)
       strip.current?.scrollToOffset({ offset: Math.max(0, 52 * index - width / 2 + 26), animated: true });
-  }, [index, chromeOn, visible]);
+  }, [index, barShown, visible]);
   return (
     <Modal
       visible={visible}
@@ -722,6 +728,7 @@ export function PhotoViewer({
                 item={entry}
                 width={width}
                 height={height}
+                paused={paused}
                 resolveLarge={resolveLarge}
                 resolveVideo={resolveVideo}
                 active={visible && position === index}
@@ -740,7 +747,7 @@ export function PhotoViewer({
         </Animated.View>
         {item && (
           <Animated.View
-            pointerEvents={chromeOn ? "box-none" : "none"}
+            pointerEvents={barShown ? "box-none" : "none"}
             style={[
               s.viewerChrome,
               s.viewerTop,
@@ -772,7 +779,7 @@ export function PhotoViewer({
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Share photo"
+              accessibilityLabel={words.share}
               accessibilityState={{ disabled: !canShare }}
               accessibilityHint={
                 !canShare
@@ -788,7 +795,7 @@ export function PhotoViewer({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Photo information"
+              accessibilityLabel={words.details}
               accessibilityState={{ expanded: infoOpen }}
               hitSlop={barSlop}
               style={s.viewerIconButton}
@@ -798,12 +805,12 @@ export function PhotoViewer({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Delete photo"
+              accessibilityLabel={words.remove}
               accessibilityState={{ disabled: !canDelete }}
               accessibilityHint={
                 !canDelete
                   ? deleteReason ||
-                    "Available after the hub confirms the photo. Originals stay in Photos."
+                    `Available after the hub confirms the ${words.word}. Originals stay in Photos.`
                   : undefined
               }
               disabled={!canDelete}
@@ -817,10 +824,12 @@ export function PhotoViewer({
         )}
         {item && items.length > 1 && (
           <Animated.View
-            pointerEvents={chromeOn ? "box-none" : "none"}
+            pointerEvents={barShown ? "box-none" : "none"}
             style={[s.viewerStrip, { paddingBottom: insets.bottom + 8, opacity: chrome }]}
           >
-            <Text style={s.viewerCount}>{`${index + 1} of ${items.length}`}</Text>
+            <Text style={s.viewerCount}>
+              {item.kind === "video" ? positionLabel(item, index + 1, items.length) : `${index + 1} of ${items.length}`}
+            </Text>
             <FlatList
               ref={strip}
               horizontal
@@ -835,7 +844,7 @@ export function PhotoViewer({
               renderItem={({ item: entry, index: position }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Photo ${position + 1} of ${items.length}`}
+                  accessibilityLabel={positionLabel(entry, position + 1, items.length)}
                   accessibilityState={{ selected: position === index }}
                   onPress={() => onIndexChange(position)}
                   style={[s.viewerThumb, position === index && s.viewerThumbOn]}

@@ -310,10 +310,14 @@ export function previewProgress(candidates, saved, failed) {
   };
 }
 
-export function stillDownloading(items, excluded = () => false) {
+export function pendingDownloads(items, excluded = () => false) {
   return items.filter(
     (item) => item.hash && !item.uri && !item.upload && !excluded(item.path),
-  ).length;
+  );
+}
+
+export function stillDownloading(items, excluded = () => false) {
+  return pendingDownloads(items, excluded).length;
 }
 
 export function pruneSaved(saved, keep) {

@@ -272,7 +272,7 @@ test("the end of a pause shows the day only when it is not today, and the tray s
   assert.equal(pauseEnd(new Date(2026, 10, 12, 15, 30).getTime(), now), "15:30");
   assert.equal(pauseEnd(new Date(2026, 10, 13, 8, 0).getTime(), now), "Fri 08:00");
   assert.equal(clockTime(new Date(2026, 10, 12, 7, 5)), "07:05");
-  assert.match(source("tray.js"), /^import \{ clockTime \} from "\.\/clock-time\.js";/);
+  assert.match(source("tray.js"), /^import \{ dayTime, pauseEnd \} from "\.\/clock-time\.js";/);
   assert.doesNotMatch(source("app.js"), /const clockTime =/);
   const css = source("style.css").replace(/\r\n/g, "\n");
   assert.match(css, /\n#last-sync \{\s*grid-column: 1 \/ -1;\s*min-width: 0;\s*white-space: nowrap;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*\}/, "the second line is one line on a wide window");

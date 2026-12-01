@@ -8,7 +8,7 @@ import { Text } from "./Text";
 import { Badge, Button, Card, EmptyState, Icon, OfflineEmpty, useDesign } from "./components";
 import { bytes } from "./format";
 import { FilePreview } from "./FilePreview";
-import { restorable } from "./file-history.js";
+import { missingNote, restorable } from "./file-history.js";
 
 export function FileHistory({
   target,
@@ -35,6 +35,7 @@ export function FileHistory({
   const { s, c, wide } = useDesign();
   const current = history.versions[0];
   const reachable = connected && !offline;
+  const missing = missingNote({ localEntry, connected, offline, current });
   return (
     <>
       <ErrorNotice error={error} hubName={hubName} hubOnly retry={retry} />
@@ -48,6 +49,7 @@ export function FileHistory({
           Showing saved versions. Reconnect to restore or resolve.
         </Text>
       )}
+      {!!missing && <Text style={s.caption}>{missing}</Text>}
       {!!localEntry && <FilePreview entry={localEntry} files={files} />}
       {target.path.includes(".conflict-") &&
         current &&

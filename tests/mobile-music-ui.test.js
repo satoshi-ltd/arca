@@ -30,7 +30,7 @@ test("Android back leaves library screens before the folder, and the mini player
   assert.match(back, /\[\s*sheet,\s*folder,\s*view,\s*fileActionsOpen,\s*musicView,\s*musicRoute,\s*shownMusic,?\s*\]/);
   assert.doesNotMatch(back, /musicSearch/, "the library has no search of its own for Back to close");
   assert.match(back, /musicRoute\.length > 1 &&\s+shownMusic\?\.library\?\.tracks\.size/, "an empty library leaves the folder at once");
-  assert.match(app, /musicFolder && \(\s+<MiniPlayer[\s\S]*?open=\{\(\) => setNowPlayingOpen\(true\)\}/);
+  assert.match(app, /!onboarding && \(\s+<MiniPlayer[\s\S]*?open=\{\(\) => setNowPlayingOpen\(true\)\}/);
   assert.ok(app.indexOf("<MiniPlayer") < app.indexOf("<Navigation\n", app.indexOf("<MiniPlayer")), "the mini player sits above the tab bar");
   assert.match(app, /<NowPlayingPage\s+visible=\{nowPlayingOpen\}/);
 });
@@ -224,7 +224,7 @@ test("Artists lists letter groups 120 artists at a time, no artist cover is roun
 
 test("Now playing is a full page whose artist and album go to their screens, and a playlist's rows name each track's album", () => {
   const page = read("src/NowPlayingPage.jsx");
-  assert.match(page, /export function NowPlayingPage\(\{ visible, library, cover, command, play, openAlbum, openArtist, openShow, onClose, sleep, setSleep, positions \}\)/);
+  assert.match(page, /export function NowPlayingPage\(\{ visible, library, stream, cover, command, play, openAlbum, openArtist, openShow, onClose, sleep, setSleep, positions \}\)/);
   assert.match(page, /accessibilityLabel=\{`Album \$\{track\?\.album \|\| state\.album\}`\}\s+disabled=\{!track\}\s+onPress=\{\(\) => track && openAlbum\(track\)\}/, "only a track this folder's library knows links to its album");
   assert.match(app, /openAlbum=\{\(track\) => openPlaying\(\[\{ kind: "albums" \}, \{ kind: "album", id: track\.albumId \}\]\)\}/);
   const opening = app.slice(app.indexOf("function openPlaying("), app.indexOf("function musicCommand("));

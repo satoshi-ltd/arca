@@ -27,13 +27,14 @@ async function until(check, tries = 300) {
   throw new Error("UI did not reach expected state");
 }
 
-async function boot(t, status, { answers: given = {}, hash = "" } = {}) {
+async function boot(t, status, { answers: given = {}, hash = "", expose = "" } = {}) {
   const answers = { "/v1/machines": () => ({ machines: [] }), "/v1/discovery": () => ({ peers: [] }), ...given };
   const dom = new JSDOM(html, { runScripts: "outside-only", url: `http://tauri.localhost/${hash}` });
   const w = dom.window;
   const pending = new Set();
   const calls = [];
   const intervals = [];
+  const listeners = {};
   t.after(async () => {
     do {
       await Promise.allSettled([...pending]);
@@ -65,10 +66,16 @@ async function boot(t, status, { answers: given = {}, hash = "" } = {}) {
         return request;
       },
     },
-    event: { listen: async () => () => {}, emit: async () => {} },
+    event: {
+      listen: async (name, run) => {
+        listeners[name] = run;
+        return () => {};
+      },
+      emit: async () => {},
+    },
   };
-  w.eval(`(async()=>{${script}\n})()`);
-  return { w, calls, intervals, q: (selector) => w.document.querySelector(selector), qa: (selector) => [...w.document.querySelectorAll(selector)] };
+  w.eval(`(async()=>{${script}\n${expose}\n})()`);
+  return { w, calls, intervals, listeners, q: (selector) => w.document.querySelector(selector), qa: (selector) => [...w.document.querySelectorAll(selector)] };
 }
 
 const base = { selected: 1, sync: { state: "synced", lastCompleted: new Date().toISOString() }, conflicts: 0, files: 20, bytes: 2048 };
@@ -92,6 +99,20 @@ test("Sync now keeps its place while a sync runs: dimmed, aria-disabled, tooltip
   assert.equal(idle.q('#sync-controls [data-action="sync"]').dataset.tooltip, "Sync now");
   idle.q('#sync-controls [data-action="sync"]').click();
   await until(() => idle.calls.some(([route]) => route === "/v1/sync"));
+});
+
+test("while paused Sync now is not offered in the palette and a Retry now that maps to sync sends nothing", async (t) => {
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }], { phase: "paused" }), { expose: "window.__handle = handle; window.__paletteActions = paletteActions;" });
+  await until(() => ui.w.__handle && ui.q(".folder-card"));
+  assert.deepEqual([...ui.w.__paletteActions().map((row) => row.label)], ["Resume sync", "Create shared folder", "Open Settings"]);
+  await ui.w.__handle("sync", "");
+  await settleUI();
+  assert.equal(ui.calls.some(([route]) => route === "/v1/sync"), false);
+  const running = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), { expose: "window.__handle = handle; window.__paletteActions = paletteActions;" });
+  await until(() => running.w.__handle && running.q(".folder-card"));
+  assert.equal(running.w.__paletteActions()[0].label, "Sync now");
+  await running.w.__handle("sync", "");
+  assert.ok(running.calls.some(([route]) => route === "/v1/sync"));
 });
 
 test("Settings has no Synchronization row, and Node and Port are never invented", async (t) => {
@@ -604,4 +625,586 @@ test("a dialog opened with the pointer rings no button unless it is the safe def
   assert.match(css, /\n\.launch-mark \.brand-draw-door \{\s+fill: var\(--mark-tile\);\s+\}\s+\[data-theme="dark"\] \.launch-mark \.brand-draw-door \{\s+fill: var\(--mark-door\);/, "on light the tile-less arch is one green, door included");
   assert.match(css, /\n\.tray-body #tray-error \{[^}]*color: var\(--erFg\);/);
   assert.match(css, /dialog:has\(:where\(#submit-dialog\.danger\)\) \.modal-title \.tile \{\s+background: var\(--erBg\);\s+color: var\(--erFg\);/);
+});
+
+const fileVersions = () => [
+  { rev: 10, created: new Date().toISOString(), deleted: false, size: 12, author: "hub", hash: "h2" },
+  { rev: 4, created: new Date(Date.now() - 86400000).toISOString(), deleted: false, size: 12, author: "hub", hash: "h1" },
+];
+const settleUI = () => new Promise((resolve) => setTimeout(resolve, 80));
+const historyHash = "#/history?volume=docs&path=notes%2Fbrief.md";
+
+test("while paused Sync now says why it is off and ⌘R sends nothing; Restore finishes once on its own answer", async (t) => {
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }], { phase: "paused" }), {
+    hash: historyHash,
+    answers: { "/v1/history": () => ({ versions: fileVersions(), next: null }), "/v1/restore": () => ({ rev: 11 }) },
+  });
+  await until(() => ui.q('#sync-controls [data-action="sync"]') && ui.q('.file-version-row [data-action="restore"]'));
+  const now = ui.q('#sync-controls [data-action="sync"]');
+  assert.equal(now.getAttribute("aria-disabled"), "true");
+  assert.equal(now.dataset.tooltip, "Resume sync first");
+  assert.equal(now.getAttribute("aria-label"), "Sync now, resume sync first");
+  now.click();
+  ui.w.document.body.dispatchEvent(new ui.w.KeyboardEvent("keydown", { key: "r", metaKey: true, ctrlKey: true, bubbles: true }));
+  await settleUI();
+  assert.equal(ui.calls.some(([route]) => route === "/v1/sync"), false, "neither the button nor ⌘R asks for a sync");
+  ui.q('.file-version-row [data-action="restore"]').click();
+  await until(() => ui.q("#dialog[open] #submit-dialog"));
+  ui.q("#submit-dialog").click();
+  await until(() => !ui.q("#dialog").open && /Version restored: notes\/brief\.md as rev 11/.test(ui.q("#notice").textContent));
+  assert.equal(ui.calls.filter(([route]) => route === "/v1/restore").length, 1);
+  assert.equal(ui.calls.some(([route]) => route === "/v1/sync"), false);
+  const refused = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    hash: historyHash,
+    answers: {
+      "/v1/history": () => ({ versions: fileVersions(), next: null }),
+      "/v1/restore": () => ({ rev: 11 }),
+      "/v1/sync": () => {
+        throw "Resume synchronization first";
+      },
+    },
+  });
+  await until(() => refused.q('.file-version-row [data-action="restore"]'));
+  refused.q('.file-version-row [data-action="restore"]').click();
+  await until(() => refused.q("#dialog[open] #submit-dialog"));
+  refused.q("#submit-dialog").click();
+  await until(() => !refused.q("#dialog").open && /Version restored/.test(refused.q("#notice").textContent));
+  assert.equal(refused.calls.filter(([route]) => route === "/v1/restore").length, 1);
+  assert.ok(refused.calls.some(([route]) => route === "/v1/sync"), "the follow-up sync was asked for and its refusal ignored");
+  assert.doesNotMatch(refused.q("#notice").textContent, /Resume synchronization first/);
+});
+
+test("a failed rename is titled by its action and a refused name marks the name field", async (t) => {
+  let answer = () => {
+    throw "EACCES: permission denied, rename";
+  };
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    hash: historyHash,
+    answers: { "/v1/history": () => ({ versions: fileVersions(), next: null }), "/v1/rename-file": (args) => answer(args) },
+  });
+  await until(() => ui.q('[data-action="rename-file"]'));
+  ui.q('[data-action="rename-file"]').click();
+  await until(() => ui.q('#dialog[open] [name="name"]'));
+  ui.q("#submit-dialog").click();
+  await until(() => !ui.q("#dialog-error").hidden);
+  assert.equal(ui.q("#dialog-error strong").textContent, "Could not rename file");
+  answer = () => {
+    throw "A file or folder with that name already exists";
+  };
+  ui.q("#submit-dialog").click();
+  const field = ui.q('#dialog [name="name"]');
+  await until(() => field.getAttribute("aria-invalid") === "true");
+  assert.equal(ui.q("#dialog-error").hidden, true, "the card stays hidden");
+  assert.equal(ui.w.document.getElementById(field.getAttribute("aria-describedby")).textContent, "A file or folder with that name already exists");
+  assert.ok(ui.q("#dialog").open);
+  field.value = "brief-2.md";
+  field.dispatchEvent(new ui.w.Event("input", { bubbles: true }));
+  assert.equal(field.getAttribute("aria-invalid"), null, "editing the field clears its error");
+  assert.equal(field.getAttribute("aria-describedby"), null);
+});
+
+test("Connect shows an address or code error at its field, not in the card", async (t) => {
+  const ui = await boot(t, { id: "mac", name: "macbook", role: "replica", phase: "unlinked", hub: "", volumes: [], devices: [] }, { hash: "#/settings" });
+  await until(() => ui.q('[data-action="connect"]'));
+  ui.q('[data-action="connect"]').click();
+  await until(() => ui.q('#dialog[open] [name="url"]'));
+  const address = ui.q('#dialog [name="url"]');
+  address.value = "foo";
+  ui.qa('[data-code="pair"]').forEach((cell, index) => (cell.value = String(index)));
+  ui.q("#submit-dialog").click();
+  await until(() => address.getAttribute("aria-invalid") === "true");
+  assert.match(ui.w.document.getElementById(address.getAttribute("aria-describedby")).textContent, /^Enter the full hub address/);
+  assert.equal(ui.q("#dialog-error").hidden, true);
+  assert.equal(ui.calls.some(([route]) => route === "/v1/connect"), false);
+  address.value = "http://casa:17831";
+  address.dispatchEvent(new ui.w.Event("input", { bubbles: true }));
+  assert.equal(address.getAttribute("aria-invalid"), null);
+  ui.q('[data-code="pair"][data-digit="5"]').value = "";
+  ui.q("#submit-dialog").click();
+  const group = ui.q("#dialog .code-inputs");
+  await until(() => group.getAttribute("aria-describedby"));
+  const message = ui.w.document.getElementById(group.getAttribute("aria-describedby"));
+  assert.equal(message.textContent, "Enter all six digits.");
+  assert.ok(ui.qa('[data-code="pair"]').every((cell) => cell.getAttribute("aria-invalid") === "true"));
+  assert.equal(message.nextElementSibling.hidden, true, "the message takes the place of the six-digit hint");
+  assert.equal(ui.q("#dialog-error").hidden, true);
+});
+
+const press = (ui, action, id = "") => {
+  const control = ui.w.document.createElement("button");
+  control.dataset.action = action;
+  control.dataset.id = id;
+  ui.w.document.body.append(control);
+  control.click();
+  control.remove();
+};
+
+test("a stopped folder explains itself in product words, keeps the raw text under Details and offers the row's fix", async (t) => {
+  const full = "ENOSPC: no space left on device, write '/Volumes/Scans/scans/2026/scan-0412.pdf'";
+  const missing = "ENOENT: no such file or directory, scandir '/Volumes/Archive/projects'";
+  const collision = 'Folder scan stopped: "Report.pdf" and "report.pdf" differ only by letter case. These names cannot coexist on a case-insensitive disk. Rename one of them to a distinct name, then retry. Files have not been changed.';
+  const failing = (id, error, extra = {}) => ({ ...base, id, name: id, sync: { state: "error", error }, ...extra });
+  const ui = await boot(t, hub([failing("scans", full), failing("projects", missing), failing("notes", collision)]));
+  const row = (id) => ui.q(`.folder-card[data-id="${id}"]`);
+  await until(() => row("notes"));
+  assert.equal(row("scans").querySelector(".meta").textContent, "Disk full · The disk holding this folder is full. Sync continues when space is free.");
+  assert.equal(row("projects").querySelector(".meta").textContent, "Path missing · The folder is not where Arca left it.");
+  assert.equal(row("notes").querySelector(".meta").textContent, "Name collision · “Report.pdf” and “report.pdf” differ only by letter case.");
+  for (const id of ["scans", "projects", "notes"]) assert.doesNotMatch(row(id).textContent, /ENOSPC|ENOENT|no space left|scandir|Folder scan stopped/);
+  const open = async (id) => {
+    if (ui.q("#dialog").open) ui.q("#cancel-dialog").click();
+    await until(() => !ui.q("#dialog").open);
+    press(ui, "folder-problem", id);
+    await until(() => ui.q("#dialog[open] #dialog-title"));
+    return {
+      body: ui.q("#dialog-content .modal-title p").textContent,
+      raw: ui.q("#dialog-content details.approval-raw"),
+      submit: ui.q("#submit-dialog"),
+    };
+  };
+  const projects = await open("projects");
+  assert.equal(projects.body, "The folder is not where Arca left it. Reconnect its disk, or show Arca where it is now; nothing has been deleted.");
+  assert.equal(projects.raw.open, false);
+  assert.equal(projects.raw.querySelector("p").textContent, missing);
+  assert.equal(projects.submit.hidden, false);
+  assert.equal(projects.submit.textContent, "Locate…");
+  projects.submit.click();
+  await until(() => /^Locate “projects”/.test(ui.q("#dialog[open] #dialog-title")?.textContent || ""));
+  const scans = await open("scans");
+  assert.equal(scans.body, "The disk holding scans is full. Free some space, or move the folder to a disk with room; sync continues on its own.");
+  assert.equal(scans.raw.querySelector("p").textContent, full);
+  assert.equal(scans.submit.hidden, true, "a hub has no Change location…, so Close stands alone");
+  assert.equal(ui.q("#cancel-dialog").textContent, "Close");
+  const notes = await open("notes");
+  assert.match(notes.body, /^“Report\.pdf” and “report\.pdf” in notes differ only by letter case/);
+  assert.equal(notes.submit.hidden, true);
+  for (const text of [projects.body, scans.body, notes.body]) assert.doesNotMatch(text, /ENOSPC|ENOENT|letter case\. These names/);
+  assert.equal(ui.calls.some(([route]) => route === "/v1/sync"), false, "the dialog never syncs every folder");
+  const mac = await boot(t, replica([failing("scans", full)]), { answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }) } });
+  await until(() => mac.q('.folder-card[data-id="scans"] [data-action="move-folder"]'));
+  press(mac, "folder-problem", "scans");
+  await until(() => mac.q("#dialog[open] #submit-dialog"));
+  assert.equal(mac.q("#submit-dialog").textContent, "Change location…");
+  mac.q("#submit-dialog").click();
+  await until(() => mac.q("#dialog[open] #dialog-title")?.textContent === "Change folder location");
+});
+
+test("every action a failure notice shows is one the app handles, titles name the failed action, and a status poll never claims one", async (t) => {
+  const app = source("app.js");
+  const handled = new Set([...app.matchAll(/name === "([\w-]+)"/g)].map((match) => match[1]));
+  const prefixes = [...app.matchAll(/name\.startsWith\("([\w-]+)"\)/g)].map((match) => match[1]);
+  const works = (name) => handled.has(name) || prefixes.some((prefix) => name.startsWith(prefix));
+  for (const [, name] of app.matchAll(/notice\([^;]*?action: "([\w-]+)"/g)) assert.ok(works(name), `a notice offers ${name}, which handle() ignores`);
+  let failStatus = false;
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    expose: "window.__notice = notice; window.__downloadFailed = downloadFailed; window.__pollStatus = pollStatus;",
+    answers: {
+      "/v1/status": () => {
+        if (failStatus) throw "Status read failed";
+        return hub([{ ...base, id: "docs", name: "docs" }]);
+      },
+      "/v1/music/download": () => ({ downloads: [] }),
+    },
+  });
+  await until(() => ui.w.__notice && ui.q(".folder-card"));
+  failStatus = true;
+  await ui.w.__pollStatus(true);
+  await settleUI();
+  assert.equal(ui.q("#notice .notice-card"), null, "a background status read is not an action of the user");
+  failStatus = false;
+  const card = (id) => ui.q(`#notice [data-notice-id="${id}"]`);
+  const actions = (id) => [...card(id).querySelectorAll("[data-action]")].map((el) => el.dataset.action);
+  const callers = [
+    ["action", () => ui.w.__notice("Something broke", true), "Could not complete action"],
+    ["action", () => ui.w.__notice("Request failed", true, { failure: "Could not save favorites" }), "Could not save favorites"],
+    ["music", () => ui.w.__notice("Playback was interrupted. Press Play to continue.", true, { id: "music", failure: "Could not play “So What”" }), "Could not play “So What”"],
+    ["video", () => ui.w.__notice("These subtitles could not be read", true, { id: "video", failure: "Could not load subtitles" }), "Could not load subtitles"],
+    ["access", () => ui.w.__notice("Hub refused this device's credential (401)", true, { id: "access" }), "Hub sign-in required"],
+    ["music-download:docs:Miles Davis/Kind of Blue/01 So What.flac", () => ui.w.__downloadFailed("music", "docs", { path: "Miles Davis/Kind of Blue/01 So What.flac", error: "The hub stopped sending the file." }), "Could not download “01 So What.flac”"],
+  ];
+  for (const [id, push, title] of callers) {
+    push();
+    await until(() => card(id));
+    assert.equal(card(id).querySelector("strong").textContent, title);
+    for (const name of actions(id)) assert.ok(works(name), `${title} shows ${name}, which handle() ignores`);
+    if (["action", "music", "video"].includes(id)) assert.deepEqual(actions(id), ["dismiss"], `${title} has no real retry and offers none`);
+  }
+  const first = "music-download:docs:Miles Davis/Kind of Blue/01 So What.flac";
+  const second = "music-download:docs:Miles Davis/Kind of Blue/02 Freddie Freeloader.flac";
+  const group = "music-downloads:docs:The hub stopped sending the file.";
+  ui.w.__downloadFailed("music", "docs", { path: "Miles Davis/Kind of Blue/02 Freddie Freeloader.flac", error: "The hub stopped sending the file." });
+  await until(() => card(group));
+  assert.equal(card(first), null, "failures with the same reason collapse into one card");
+  assert.equal(card(second), null);
+  assert.equal(card(group).querySelector("strong").textContent, "Could not download 2 tracks");
+  assert.equal(card(group).querySelector(".notice-details pre").textContent, "01 So What.flac\n02 Freddie Freeloader.flac");
+  ui.w.__downloadFailed("music", "docs", { path: "Miles Davis/Kind of Blue/03 Blue in Green.flac", error: "No space left on device" });
+  const third = "music-download:docs:Miles Davis/Kind of Blue/03 Blue in Green.flac";
+  await until(() => card(third));
+  assert.equal(card(third).querySelector("strong").textContent, "Could not download “03 Blue in Green.flac”", "a different reason keeps its own card");
+  assert.ok(card(group), "the collapsed card stays");
+  card(group).querySelector('[data-action="download-again"]').click();
+  await until(() => ui.calls.some(([route]) => route === "/v1/music/download"));
+  const queued = ui.calls.find(([route]) => route === "/v1/music/download")[1];
+  assert.deepEqual({ ...queued, paths: [...queued.paths] }, { volume: "docs", paths: ["Miles Davis/Kind of Blue/01 So What.flac", "Miles Davis/Kind of Blue/02 Freddie Freeloader.flac"] });
+  await until(() => !card(group));
+  assert.ok(card(third).querySelector('[data-action="download-again"]'), "the other failure still offers Download again");
+  const revoked = "music-download:docs:Miles Davis/Kind of Blue/04 All Blues.flac";
+  ui.w.__downloadFailed("music", "docs", { path: "Miles Davis/Kind of Blue/04 All Blues.flac", error: "This device was removed there (401)" });
+  await until(() => card(revoked));
+  const pair = card(revoked).querySelector("[data-action]:not([data-action='dismiss'])");
+  assert.equal(pair.dataset.action, "connect", "a revoked credential offers Pair again, not Download again");
+  assert.equal(pair.textContent, "Pair again");
+});
+
+test("a download failure card leaves once its item downloads again, and a retry that fails again shows even after a dismissal", async (t) => {
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs", music: true }]), {
+    expose: "window.__downloadFailed = downloadFailed; window.__loadMusicDownloads = loadMusicDownloads;",
+  });
+  await until(() => ui.w.__loadMusicDownloads && ui.q(".folder-card"));
+  const path = "Miles Davis/Kind of Blue/01 So What.flac";
+  const id = `music-download:docs:${path}`;
+  const card = () => ui.q(`#notice [data-notice-id="${id}"]`);
+  const rows = (state, error = "") => ui.w.__loadMusicDownloads("docs", [{ path, hash: "h", size: 10, done: 0, state, ...(error ? { error } : {}) }]);
+  await rows("queued");
+  await rows("failed", "The hub stopped sending the file.");
+  await until(() => card());
+  await rows("downloading");
+  await until(() => !card());
+  await rows("failed", "The hub stopped sending the file.");
+  await until(() => card());
+  card().querySelector('[data-action="dismiss"]').click();
+  await until(() => !card());
+  await rows("queued");
+  await rows("failed", "The hub stopped sending the file.");
+  await until(() => card());
+  await rows("done");
+  await until(() => !card());
+});
+
+test("a grouped download failure that drops to one item keeps that item's card, and a removed download takes its card away", async (t) => {
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs", music: true }]), {
+    expose: "window.__loadMusicDownloads = loadMusicDownloads;",
+  });
+  await until(() => ui.w.__loadMusicDownloads && ui.q(".folder-card"));
+  const [a, b] = ["Album/01 A.flac", "Album/02 B.flac"];
+  const error = "The hub stopped sending the file.";
+  const row = (path, state) => ({ path, hash: path, size: 10, done: 0, state, ...(state === "failed" ? { error } : {}) });
+  const cards = () => ui.qa("#notice [data-notice-id]").map((card) => card.dataset.noticeId).filter((id) => id.startsWith("music-download"));
+  await ui.w.__loadMusicDownloads("docs", [row(a, "queued"), row(b, "queued")]);
+  await ui.w.__loadMusicDownloads("docs", [row(a, "failed"), row(b, "failed")]);
+  await until(() => cards().length === 1 && cards()[0].startsWith("music-downloads:"));
+  await ui.w.__loadMusicDownloads("docs", [row(a, "downloading"), row(b, "failed")]);
+  await until(() => cards().length === 1 && cards()[0] === `music-download:docs:${b}`);
+  await ui.w.__loadMusicDownloads("docs", [row(a, "downloading")]);
+  await until(() => cards().length === 0);
+});
+
+test("Pair again after revoked access reconnects to the same hub: Reconnect to your hub, never replacement recovery", async (t) => {
+  const revoked = "This device was removed there (401)";
+  const ui = await boot(t, replica([{ ...base, id: "docs", name: "docs" }], { error: revoked }), {
+    expose: "window.__notice = notice;",
+    answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }), "/v1/connect": () => ({ connected: true, name: "casa" }) },
+  });
+  const pairAgain = () => ui.q('#notice [data-notice-id="status:access"] [data-action]:not([data-action="dismiss"])');
+  await until(() => pairAgain());
+  assert.equal(pairAgain().textContent, "Pair again");
+  assert.equal(pairAgain().dataset.action, "connect");
+  pairAgain().click();
+  await until(() => ui.q("#dialog[open] #dialog-title"));
+  assert.equal(ui.q("#dialog-title").textContent, "Reconnect to your hub");
+  assert.equal(ui.q("#submit-dialog").textContent, "Connect");
+  ui.qa('#dialog [data-code="pair"]').forEach((cell, index) => (cell.value = String(index + 1)));
+  ui.q("#submit-dialog").click();
+  await until(() => ui.calls.some(([route]) => route === "/v1/connect"));
+  assert.deepEqual({ ...ui.calls.find(([route]) => route === "/v1/connect")[1] }, { url: "http://casa:17831", code: "123456", reconcile: false });
+  const action = await boot(t, replica([{ ...base, id: "docs", name: "docs" }]), { expose: "window.__notice = notice;", answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }) } });
+  await until(() => action.w.__notice && action.q(".folder-card"));
+  action.w.__notice(revoked, true, { id: "access" });
+  await until(() => action.q('#notice [data-notice-id="access"]'));
+  assert.equal(action.q('#notice [data-notice-id="access"] [data-action]:not([data-action="dismiss"])').dataset.action, "connect");
+});
+
+test("Pair again on the revoked-access system notification opens Reconnect to your hub, never replacement recovery", async (t) => {
+  const ui = await boot(t, replica([{ ...base, id: "docs", name: "docs" }], { error: "This device was removed there (401)" }), {
+    answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }), "/v1/connect": () => ({ connected: true, name: "casa" }), "/v1/network": () => null },
+  });
+  await until(() => ui.q(".folder-card") && ui.listeners["notice-action"]);
+  ui.listeners["notice-action"]({ payload: { action: "pair" } });
+  await until(() => ui.q("#dialog[open] #dialog-title"));
+  assert.equal(ui.q("#dialog-title").textContent, "Reconnect to your hub");
+  ui.qa('#dialog [data-code="pair"]').forEach((cell, index) => (cell.value = String(index + 1)));
+  ui.q("#submit-dialog").click();
+  await until(() => ui.calls.some(([route]) => route === "/v1/connect"));
+  assert.deepEqual({ ...ui.calls.find(([route]) => route === "/v1/connect")[1] }, { url: "http://casa:17831", code: "123456", reconcile: false });
+});
+
+test("a mistyped browser number ends that request: the approval stays open with the error and Close only, and the poll leaves it", async (t) => {
+  const request = { id: "r1", ip: "100.64.0.7", host: "casa:17831", browser: "Safari on macOS", agent: "Mozilla", created: Date.now(), expires: Date.now() + 600000 };
+  let pending = [request];
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    answers: {
+      "/v1/web-approvals": (args) => {
+        if (args.body?.decision === "allow") {
+          pending = pending.filter((r) => r.id !== args.body.id);
+          throw "That number belongs to a different request.";
+        }
+        if (args.body?.decision === "deny") throw "This request has ended";
+        return { requests: pending };
+      },
+    },
+  });
+  await until(() => ui.q(".folder-card") && ui.intervals.some(({ ms }) => ms === 3000));
+  const poll = () => ui.intervals.filter(({ ms }) => ms === 3000).forEach(({ run }) => run());
+  poll();
+  await until(() => ui.q('#dialog[open] [data-code="approval"]'));
+  const cells = ui.qa('[data-code="approval"]');
+  cells.forEach((cell, index) => (cell.value = String(index + 1)));
+  cells[5].dispatchEvent(new ui.w.Event("input", { bubbles: true }));
+  await settleUI();
+  ui.q("#submit-dialog").click();
+  await until(() => ui.q("#dialog-content .message-error"));
+  await settleUI();
+  assert.ok(ui.q("#dialog").open);
+  assert.equal(ui.q("#dialog-content .message-error").textContent, "That number does not match. Ask the browser to start again.");
+  assert.equal(ui.q('#dialog [data-code="approval"]'), null, "no number can be typed again");
+  assert.equal(ui.q("#submit-dialog").hidden, true, "no Allow");
+  assert.equal(ui.q("#cancel-dialog").textContent, "Close");
+  assert.equal(ui.w.document.activeElement, ui.q("#cancel-dialog"));
+  assert.equal(ui.q("#notice .notice-card"), null, "no toast");
+  poll();
+  await settleUI();
+  await settleUI();
+  assert.ok(ui.q("#dialog").open, "the poll leaves the ended request's error on screen");
+  assert.equal(ui.q("#dialog-content .message-error").textContent, "That number does not match. Ask the browser to start again.");
+  ui.q("#cancel-dialog").click();
+  await until(() => !ui.q("#dialog").open);
+  await settleUI();
+  assert.equal(ui.calls.some(([route, body]) => route === "/v1/web-approvals" && body?.decision === "deny"), false, "an ended request is not denied");
+  pending = [{ ...request, id: "r2" }];
+  poll();
+  await until(() => ui.q('#dialog[open] [data-code="approval"]'));
+  assert.equal(ui.q("#dialog").dataset.approval, "r2", "a new request opens after Close");
+  assert.equal(ui.q("#cancel-dialog").textContent, "Deny");
+});
+
+test("a poll that lands while Allow waits for a mismatch leaves the approval open, and a later request still denies with its own button", async (t) => {
+  const request = { id: "r1", ip: "100.64.0.7", host: "casa:17831", browser: "Safari on macOS", agent: "Mozilla", created: Date.now(), expires: Date.now() + 600000 };
+  let pending = [request];
+  let answer;
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    answers: {
+      "/v1/web-approvals": async (args) => {
+        if (args.body?.decision === "allow") {
+          pending = pending.filter((r) => r.id !== args.body.id);
+          await new Promise((resolve) => (answer = resolve));
+          throw "That number belongs to a different request.";
+        }
+        if (args.body?.decision === "deny") {
+          pending = pending.filter((r) => r.id !== args.body.id);
+          return { denied: true };
+        }
+        return { requests: pending };
+      },
+    },
+  });
+  await until(() => ui.q(".folder-card") && ui.intervals.some(({ ms }) => ms === 3000));
+  const poll = () => ui.intervals.filter(({ ms }) => ms === 3000).forEach(({ run }) => run());
+  poll();
+  await until(() => ui.q('#dialog[open] [data-code="approval"]'));
+  const cells = ui.qa('[data-code="approval"]');
+  cells.forEach((cell, index) => (cell.value = String(index + 1)));
+  cells[5].dispatchEvent(new ui.w.Event("input", { bubbles: true }));
+  await settleUI();
+  ui.q("#submit-dialog").click();
+  await until(() => answer);
+  poll();
+  await settleUI();
+  await settleUI();
+  assert.ok(ui.q("#dialog").open, "the poll does not close an approval whose Allow is still pending");
+  answer();
+  await until(() => ui.q("#dialog-content .message-error"));
+  await settleUI();
+  assert.equal(ui.q("#dialog-content .message-error").textContent, "That number does not match. Ask the browser to start again.");
+  ui.q("#cancel-dialog").click();
+  await until(() => !ui.q("#dialog").open);
+  await settleUI();
+  pending = [{ ...request, id: "r2" }];
+  poll();
+  await until(() => ui.q('#dialog[open] [data-code="approval"]'));
+  assert.equal(ui.q("#dialog").dataset.approval, "r2");
+  ui.q("#cancel-dialog").click();
+  await until(() => ui.calls.some(([route, body]) => route === "/v1/web-approvals" && body?.decision === "deny"));
+  assert.equal(ui.calls.find(([route, body]) => route === "/v1/web-approvals" && body?.decision === "deny")[1].id, "r2");
+});
+
+test("permanent choices look permanent: Movies & TV counts what it removes, retention Off always confirms, promotion is danger", async (t) => {
+  let remove = 214;
+  const retention = [];
+  const ui = await boot(t, hub([{ ...base, id: "films", name: "films" }]), {
+    answers: {
+      "/v1/folder-retention": (args) => {
+        retention.push(args.body);
+        return { remove, confirmation: "preview" };
+      },
+    },
+  });
+  await until(() => ui.q(".folder-card"));
+  press(ui, "setup-library", "films");
+  await until(() => ui.q('#dialog[open] [name="kind"]'));
+  const choose = (kind) => {
+    const radio = ui.q(`#dialog [name="kind"][value="${kind}"]`);
+    radio.checked = true;
+    radio.dispatchEvent(new ui.w.Event("change", { bubbles: true }));
+  };
+  const submit = ui.q("#submit-dialog");
+  choose("video");
+  await until(() => /214/.test(submit.textContent));
+  assert.equal(submit.textContent, "Set up and remove 214 versions");
+  assert.ok(submit.classList.contains("danger"));
+  assert.equal(submit.disabled, false);
+  assert.equal(ui.q("#library-loss .message-warning").textContent, "Removes 214 older versions of files in films for good. Current files stay as they are.");
+  assert.deepEqual({ ...retention[0] }, { id: "films", mode: "off" }, "a preview only, nothing applied");
+  choose("music");
+  await until(() => submit.textContent === "Set up");
+  assert.equal(submit.classList.contains("danger"), false, "Photos and Audio keep the plain Set up");
+  assert.equal(ui.q("#library-loss").textContent, "");
+  ui.q("#cancel-dialog").click();
+  await until(() => !ui.q("#dialog").open);
+  remove = 0;
+  ui.q('[data-action="folder-detail"]').click();
+  await until(() => ui.q('#folder-retention [data-id="off"]'));
+  ui.q('#folder-retention [data-id="off"]').click();
+  await until(() => ui.q("#dialog[open] #dialog-title"));
+  assert.equal(ui.q("#dialog-title").textContent, "Stop keeping older versions of films?");
+  assert.match(ui.q("#dialog-content").textContent, /cannot be undone from History, on any device\. No older versions are removed now\./);
+  assert.equal(ui.q("#submit-dialog").textContent, "Turn off version history");
+  assert.ok(ui.q("#submit-dialog").classList.contains("danger"));
+  assert.equal(retention.some((body) => body.apply), false, "Off waits for the confirmation");
+  ui.q("#submit-dialog").click();
+  await until(() => retention.some((body) => body.apply));
+  const mac = await boot(t, replica([{ ...base, id: "docs", name: "docs" }]), {
+    answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }), "/v1/promotion-plan": () => ({ catalog: [], missing: [], ready: true, backupEnabled: false }) },
+  });
+  await until(() => mac.q(".folder-card"));
+  press(mac, "promote");
+  await until(() => mac.q("#dialog[open] #submit-dialog"));
+  assert.equal(mac.q("#submit-dialog").textContent, "Make this device the hub");
+  assert.ok(mac.q("#submit-dialog").classList.contains("danger"));
+});
+
+test("Movies & TV setup says it is counting, then falls back to the danger Set up when the preview never answers", async (t) => {
+  let answer;
+  t.after(() => answer?.({ remove: 0 }));
+  const ui = await boot(t, hub([{ ...base, id: "films", name: "films" }]), {
+    answers: { "/v1/folder-retention": () => new Promise((resolve) => (answer = resolve)) },
+  });
+  await until(() => ui.q(".folder-card"));
+  const waits = [];
+  const later = ui.w.setTimeout;
+  ui.w.setTimeout = (run, ms, ...rest) => (ms === 10000 ? waits.push(run) : later(run, ms, ...rest));
+  press(ui, "setup-library", "films");
+  await until(() => ui.q('#dialog[open] [name="kind"]'));
+  const radio = ui.q('#dialog [name="kind"][value="video"]');
+  radio.checked = true;
+  radio.dispatchEvent(new ui.w.Event("change", { bubbles: true }));
+  const submit = ui.q("#submit-dialog");
+  await until(() => ui.q("#library-loss [role=status]"));
+  assert.equal(ui.q("#library-loss").textContent, "Counting older versions…");
+  assert.equal(submit.disabled, true);
+  assert.equal(waits.length, 1, "the wait is bounded");
+  waits[0]();
+  await until(() => submit.textContent === "Set up and remove older versions");
+  assert.ok(submit.classList.contains("danger"));
+  assert.equal(submit.disabled, false);
+  assert.equal(ui.q("#library-loss .message-warning").textContent, "Removes the older versions of files in films for good. Current files stay as they are.");
+});
+
+test("unavailable desktop controls say why, and a replica's full backup has one name", async (t) => {
+  const mac = await boot(t, replica([{ ...base, id: "docs", name: "docs" }], { platform: "darwin", backup: { enabled: true, path: "/Volumes/Archive/arca-backup" } }), {
+    hash: "#/settings",
+    answers: {
+      "/v1/remote": () => ({ name: "casa", volumes: [] }),
+      "/v1/network": () => ({ mode: "standalone", tailscale: { state: "stopped", self: null }, publishing: false }),
+    },
+  });
+  await until(() => mac.q('[data-action="tailscale"]'));
+  const tailscale = mac.q('[data-action="tailscale"]');
+  assert.equal(tailscale.getAttribute("aria-disabled"), "true");
+  assert.equal(tailscale.dataset.tooltip, "Connect Tailscale on this Mac first");
+  assert.equal(tailscale.getAttribute("aria-label"), "Tailscale, connect Tailscale on this Mac first");
+  const mode = tailscale.closest(".setting-row").querySelector(".row-main p").textContent;
+  assert.match(mode, /Tailscale is not connected on this Mac\.$/);
+  tailscale.click();
+  const reconnect = mac.q('[data-action="replacement-hub"]');
+  assert.equal(reconnect.getAttribute("aria-disabled"), "true");
+  assert.equal(reconnect.dataset.tooltip, "Turn off full backup first");
+  assert.equal(reconnect.closest(".setting-row").querySelector(".row-main p").textContent, "Local files remain. Turn off full backup first.");
+  reconnect.click();
+  await settleUI();
+  assert.equal(mac.q("#dialog").open, false, "Reconnect… opens nothing while full backup is on");
+  assert.equal(mac.calls.some(([route, body]) => route === "/v1/network" && body), false, "the Tailscale segment changes nothing");
+  assert.equal(mac.q('[data-backup-toggle]').getAttribute("aria-label"), "Full backup on this device");
+  press(mac, "disable-backup");
+  await until(() => mac.q("#dialog[open] #dialog-title"));
+  const shown = () => [mac.q("#dialog-title").textContent, mac.q("#dialog-content").textContent, mac.q("#submit-dialog").textContent];
+  const off = shown();
+  assert.deepEqual([off[0], off[2]], ["Turn off full backup?", "Turn off full backup"]);
+  mac.q("#cancel-dialog").click();
+  await until(() => !mac.q("#dialog").open);
+  press(mac, "enable-backup");
+  await until(() => mac.q("#dialog[open] #dialog-title"));
+  const on = shown();
+  assert.deepEqual([on[0], on[2]], ["Turn on full backup", "Turn on full backup"]);
+  const replicaText = [mac.q("#content").textContent, ...off, ...on].join("\n");
+  assert.doesNotMatch(replicaText, /hub backup|\brev\b/i);
+  const versions = [...fileVersions(), { rev: 2, created: new Date(Date.now() - 9 * 86400000).toISOString(), deleted: false, size: 10, author: "hub", hash: "h0", kept: false }];
+  const hubUI = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), { hash: historyHash, answers: { "/v1/history": () => ({ versions, next: null }) } });
+  await until(() => hubUI.qa(".file-version-row").length === 3);
+  const cleaned = hubUI.qa(".file-version-row")[2].querySelector('[data-action="restore"]');
+  assert.equal(cleaned.getAttribute("aria-disabled"), "true");
+  assert.equal(cleaned.dataset.tooltip, "Cleanup removed this version’s content");
+  cleaned.click();
+  await settleUI();
+  assert.equal(hubUI.q("#dialog").open, false, "a cleaned version cannot be restored");
+  assert.equal(hubUI.qa(".file-version-row")[1].querySelector('[data-action="restore"]').getAttribute("aria-disabled"), null);
+});
+
+test("deleting media and downloading again need the hub, so they explain themselves while it is away", async (t) => {
+  const ui = await boot(t, replica([{ ...base, id: "docs", name: "docs" }], { hubUnavailable: true }), { answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }) } });
+  await until(() => ui.q(".folder-card"));
+  for (const action of ["video-delete", "video-delete-show", "music-delete", "download-again"])
+    press(ui, action, action === "download-again" ? JSON.stringify(["music", "docs", ["a.flac"]]) : "x");
+  await until(() => /This needs casa/.test(ui.q("#notice").textContent));
+  await settleUI();
+  assert.equal(ui.calls.some(([route]) => /\/delete|\/download|\/history/.test(route)), false);
+  assert.equal(ui.q("#dialog").open, false);
+});
+
+test("Erase names exactly what to type and says when the text does not match yet", async (t) => {
+  const ui = await boot(t, replica([{ ...base, id: "docs", name: "docs", path: "/Users/javi/arca/documents" }], { name: "MacBook" }), {
+    answers: { "/v1/remote": () => ({ name: "casa", volumes: [] }) },
+  });
+  await until(() => ui.q(".folder-card"));
+  press(ui, "destroy-replica");
+  await until(() => ui.q('#dialog[open] [name="confirmedName"]'));
+  const field = ui.q('#dialog [name="confirmedName"]');
+  assert.equal(ui.q(`#dialog label[for="${field.id}"]`).textContent, "Type “MacBook” to confirm");
+  const hint = ui.q("#confirm-name-hint");
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, "Doesn’t match yet: type the name exactly as shown.");
+  assert.ok(ui.q("#submit-dialog").disabled);
+  field.value = "Mac";
+  field.dispatchEvent(new ui.w.Event("input", { bubbles: true }));
+  assert.equal(hint.hidden, false);
+  assert.ok(ui.q("#submit-dialog").disabled);
+  field.value = "MacBook";
+  field.dispatchEvent(new ui.w.Event("input", { bubbles: true }));
+  assert.equal(hint.hidden, true, "a match removes the hint");
+  assert.equal(ui.q("#submit-dialog").disabled, false);
+  const casa = await boot(t, hub([{ ...base, id: "docs", name: "docs" }], { name: "casa" }));
+  await until(() => casa.q(".folder-card"));
+  press(casa, "destroy-hub");
+  await until(() => casa.q('#dialog[open] [name="confirmedName"]'));
+  assert.equal(casa.q(`#dialog label[for="${casa.q('#dialog [name="confirmedName"]').id}"]`).textContent, "Type “casa” to confirm");
 });

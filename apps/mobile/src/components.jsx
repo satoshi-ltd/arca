@@ -759,7 +759,7 @@ export function HistoryGlyph({ row }) {
 export function Badge({ children, iconOnly = false }) {
   const { s, c } = useDesign();
   const error = ["Needs attention", "Removed"].includes(children);
-  const warning = ["Incomplete", "Paused", "Not yet synced"].includes(children);
+  const warning = ["Incomplete", "Paused", "Not synced yet"].includes(children);
   const success = children === "Up to date";
   return (
     <ChangeFade token={children}>
@@ -1176,6 +1176,7 @@ export function Sheet({
     </Modal>
   );
 }
+export const NAME_MISMATCH = "Doesn’t match yet: type the name exactly as shown.";
 // Same anatomy as the desktop confirmation dialog: icon tile, title, description, Cancel and one action.
 export function ConfirmDialog({
   title,
@@ -1209,7 +1210,13 @@ export function ConfirmDialog({
         </View>
       </View>
       {confirmName != null && (
-        <Field label={confirmLabel} value={typed} onChangeText={setTyped} autoComplete="off" />
+        <Field
+          label={confirmLabel}
+          value={typed}
+          onChangeText={setTyped}
+          autoComplete="off"
+          hint={typed !== confirmName ? NAME_MISMATCH : undefined}
+        />
       )}
       <View style={s.confirmActions}>
         <Button

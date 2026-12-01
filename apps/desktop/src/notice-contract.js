@@ -99,7 +99,7 @@ export function isHubUnreachable(error) {
 }
 export function errorNotice(
   error,
-  { id = "action", hubName = "your hub", action = "retry", hubOnly = false } = {},
+  { id = "action", hubName = "your hub", action = "retry", hubOnly = false, title = "Could not complete action" } = {},
 ) {
   const details = safeDetails(error?.message || error);
   const message = details.replace(
@@ -131,7 +131,7 @@ export function errorNotice(
           : "Hub sign-in required"
         : forbidden
           ? "Permission required"
-          : "Could not complete action",
+          : title,
     body: storage
       ? "Not enough storage space. Free storage, then retry synchronization."
       : offline
@@ -160,6 +160,42 @@ export function errorNotice(
     actionLabel: revoked ? "Pair again" : "Retry now",
     offline,
   };
+}
+const problemFiles = (error) =>
+  [...error.matchAll(/(?:^|; )Could not (?:sync|write|read) (\d+) files?\b/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+export function folderProblem(error, name = "this folder") {
+  const raw = String(error || "");
+  if (/^Could not (?:sync|write|read) \d+ files?\b/.test(raw)) {
+    const files = problemFiles(raw);
+    return { word: `Could not sync ${files.toLocaleString("en")} ${files === 1 ? "file" : "files"}`, line: raw, body: raw, raw };
+  }
+  if (/^(?:ENOENT|ENOTDIR)\b|^Volume unavailable or marker missing|^Local folder is unavailable/.test(raw))
+    return {
+      word: "Path missing",
+      line: "The folder is not where Arca left it.",
+      body: "The folder is not where Arca left it. Reconnect its disk, or show Arca where it is now; nothing has been deleted.",
+      fix: "locate",
+      raw,
+    };
+  if (/^ENOSPC\b|^Insufficient free disk space|no space left on device/i.test(raw))
+    return {
+      word: "Disk full",
+      line: "The disk holding this folder is full. Sync continues when space is free.",
+      body: `The disk holding ${name} is full. Free some space, or move the folder to a disk with room; sync continues on its own.`,
+      fix: "move",
+      raw,
+    };
+  if (/letter case|Case collision/i.test(raw)) {
+    const pair = raw.match(/"([^"]+)" and "([^"]+)" differ only by letter case/);
+    const names = pair ? `“${pair[1]}” and “${pair[2]}”` : "Two names";
+    return {
+      word: "Name collision",
+      line: `${names} differ only by letter case.`,
+      body: `${names} in ${name} differ only by letter case, which this disk cannot hold. Rename one of them; sync continues on its own.`,
+      raw,
+    };
+  }
+  return { word: "Needs attention", line: raw, body: raw, raw };
 }
 export function conditionNotices(status = {}) {
   const notices = [];

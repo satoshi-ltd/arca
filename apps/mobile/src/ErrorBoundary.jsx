@@ -1,6 +1,8 @@
 import React from "react";
 import {
+  AccessibilityInfo,
   Appearance,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,10 +10,13 @@ import {
   View,
 } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
+import Svg, { Path } from "react-native-svg";
 import { geometry as g, radius as r, space as sp } from "./design-tokens.js";
 import { palettes } from "./palette.js";
 import { native } from "./private-network.js";
 import { safeDetails } from "../../desktop/src/notice-contract.js";
+import { icons } from "./icons.js";
+import { crashScheme } from "./crash-theme.js";
 
 const sheet = (c) =>
   StyleSheet.create({
@@ -27,7 +32,11 @@ const sheet = (c) =>
     details: { maxHeight: 160 },
     trace: { color: c.mute, fontSize: g.touchCaptionFont, lineHeight: g.touchCaptionLine },
     actions: { flexDirection: "row", gap: sp[3] },
+    toggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: sp[2], paddingVertical: sp[2] },
     button: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: sp[2],
       paddingHorizontal: sp[4],
       paddingVertical: sp[3],
       borderRadius: r.control,
@@ -40,27 +49,52 @@ const sheet = (c) =>
     primaryLabel: { color: c.onAccent },
   });
 const themes = { light: sheet(palettes.light), dark: sheet(palettes.dark) };
+const Glyph = ({ name, color }) => (
+  <Svg width={g.buttonIcon} height={g.buttonIcon} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={g.iconStroke} strokeLinecap="round" strokeLinejoin="round">
+    {icons[name].map(([, props], index) => (
+      <Path key={index} {...props} />
+    ))}
+  </Svg>
+);
 
 export class ErrorBoundary extends React.Component {
-  state = { error: null, generation: 0 };
+  state = { error: null, generation: 0, open: false, copied: "" };
   static getDerivedStateFromError(error) {
     return { error };
   }
   componentDidCatch() {
     SplashScreen.hideAsync().catch(() => {});
   }
+  componentWillUnmount() {
+    clearTimeout(this.copiedTimer);
+  }
   reload = () =>
     this.setState(({ generation }) => ({
       error: null,
       generation: generation + 1,
+      open: false,
+      copied: "",
     }));
+  copy = (details) =>
+    native.copyText(details).then(
+      () => this.flash("Copied"),
+      () => this.flash("Copy unavailable"),
+    );
+  flash = (copied) => {
+    clearTimeout(this.copiedTimer);
+    this.setState({ copied });
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(copied);
+    this.copiedTimer = setTimeout(() => this.setState({ copied: "" }), 2000);
+  };
   render() {
-    const { error, generation } = this.state;
+    const { error, generation, open, copied } = this.state;
     if (!error)
       return (
         <React.Fragment key={generation}>{this.props.children}</React.Fragment>
       );
-    const s = themes[Appearance.getColorScheme() === "dark" ? "dark" : "light"];
+    const scheme = crashScheme(Appearance.getColorScheme());
+    const s = themes[scheme];
+    const c = palettes[scheme];
     const details = safeDetails(
       `${error?.message || error}\n${error?.stack || ""}`,
     );
@@ -72,11 +106,22 @@ export class ErrorBoundary extends React.Component {
         <Text style={s.text}>
           Your files on this device are kept. Reload to continue syncing.
         </Text>
-        <ScrollView style={s.details}>
-          <Text selectable style={s.trace}>
-            {details}
-          </Text>
-        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          style={s.toggle}
+          onPress={() => this.setState({ open: !open })}
+        >
+          <Glyph name={open ? "chevron-down" : "chevron"} color={c.soft} />
+          <Text style={s.label}>Details</Text>
+        </Pressable>
+        {open && (
+          <ScrollView style={s.details}>
+            <Text selectable style={s.trace}>
+              {details}
+            </Text>
+          </ScrollView>
+        )}
         <View style={s.actions}>
           <Pressable
             accessibilityRole="button"
@@ -89,9 +134,12 @@ export class ErrorBoundary extends React.Component {
             <Pressable
               accessibilityRole="button"
               style={s.button}
-              onPress={() => native.copyText(details).catch(() => {})}
+              onPress={() => this.copy(details)}
             >
-              <Text style={s.label}>Copy details</Text>
+              {copied === "Copied" && <Glyph name="check" color={c.ink} />}
+              <Text accessibilityLiveRegion="polite" style={s.label}>
+                {copied || "Copy details"}
+              </Text>
             </Pressable>
           )}
         </View>

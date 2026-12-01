@@ -19,14 +19,22 @@ export function folderSections(folders, kindOf) {
   })).filter((section) => section.folders.length);
 }
 
+export const sharedState = ({ connected, paused, issue, offline }) =>
+  !connected ? "Disconnected" : paused ? "Paused" : issue ? "Needs attention" : offline ? "Offline" : null;
 export function folderStatus({ paused, issue, offline, connected, syncing, completed, pending, cycle }) {
-  if (paused) return "Paused";
-  if (issue) return "Needs attention";
-  if (offline) return "Offline";
-  if (!connected) return "Disconnected";
+  const shared = sharedState({ connected, paused, issue, offline });
+  if (shared) return shared;
   if (syncing) return "Syncing";
-  if (!completed) return cycle ? "Waiting" : "Not yet synced";
+  if (!completed) return cycle ? "Waiting" : "Not synced yet";
   return pending ? "Incomplete" : "Up to date";
+}
+export function localCopyNote({ issue, completed, paused, offline, connected }) {
+  if (!connected) return completed ? "Available offline." : "Disconnected · connect to a hub to finish the first copy.";
+  if (paused) return completed ? "Available offline." : "Sync is paused · resume to finish the first copy.";
+  if (issue) return "Sync needs attention.";
+  if (completed) return "Available offline.";
+  if (offline) return "Offline · reconnect to finish the first copy.";
+  return "Keep the app open to finish syncing.";
 }
 const QUIET_STATES = ["Paused", "Offline", "Disconnected"];
 export function folderState({ status, conflict }) {
@@ -71,21 +79,9 @@ export const hubChecking = (replica) => !!(replica.checking && replica.busy);
 export const pullHeld = ({ busy, checking }) => !!(busy || checking);
 
 export function deviceStatus({ connected, paused, offline, checking, busy, error, last }, when) {
-  const word = !connected
-    ? "Disconnected"
-    : paused
-      ? "Paused"
-      : offline
-        ? "Offline"
-        : error
-          ? "Needs attention"
-          : checking
-            ? "Checking hub…"
-            : busy
-              ? "Syncing"
-              : last
-                ? "Up to date"
-                : "Not synced yet";
+  const word =
+    sharedState({ connected, paused, issue: !!error && !offline, offline }) ||
+    (checking ? "Checking hub…" : busy ? "Syncing" : last ? "Up to date" : "Not synced yet");
   const tone = word === "Needs attention" ? "danger" : DEVICE_WARNINGS.includes(word) ? "warning" : null;
   return { word, tone, last: last ? `Last sync ${when(last)}` : "" };
 }

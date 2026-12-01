@@ -202,3 +202,6 @@ export function rememberSearch(list, text) {
 export function forgetSearch(list, text) {
   return (list || []).filter((item) => item !== text);
 }
+export const SEARCH_COVERS = "Search covers folders, files, photos, music, podcasts and Movies & TV.";
+export const searchKey = (query, type, attempt) => `${attempt}\n${type}\n${query}`;
+export const searchPending = (query, settled, key) => !!query.trim() && settled !== key;

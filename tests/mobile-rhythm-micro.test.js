@@ -60,7 +60,7 @@ test("music presses share the .98 scale, album tiles dim to 85 % and the playing
   assert.match(library, /style=\{\(\{ pressed \}\) => \[s\.musicAlbum, pressed && s\.musicTilePressed\]\}/, "album tiles");
   assert.match(rule("musicTilePressed"), /opacity: 0\.85/);
   assert.match(library, /<ChangeFade token=\{playing \? "playing" : "paused"\} ms=\{motion\.fast\} style=\{s\.musicGlyph\}>\s+<Icon name=\{playing \? "audio-lines" : "music"\}/);
-  assert.match(library, /<ChangeFade token=\{playing \? "pause" : "play"\} ms=\{motion\.fast\}>/, "the mini player's play and pause cross-fade");
+  assert.match(library, /<ChangeFade token=\{loading \? "loading" : playing \? "pause" : "play"\} ms=\{motion\.fast\}>/, "the mini player's play, pause and buffering marks cross-fade");
   assert.match(library, /<ChangeFade token=\{pane\.level === 0 \? top\.kind : `page:\$\{pane\.level\}`\} ms=\{motion\.fast\}/, "Library tabs cross-fade in 120 ms");
   for (const name of ["moon", "audio-lines", "podcast", "rotate-ccw", "rotate-cw"]) assert.ok(iconNames[name], name);
 });

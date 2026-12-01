@@ -14,3 +14,5 @@ export function sourceUnavailable(error) {
     { code: "SOURCE_UNAVAILABLE" },
   );
 }
+export const titledError = (item, title) =>
+  title && item.title === "Could not complete action" ? { ...item, title } : item;

@@ -1,4 +1,5 @@
-import { clockTime } from "./clock-time.js";
+import { dayTime, pauseEnd } from "./clock-time.js";
+import { folderProblem } from "./notice-contract.js";
 const invoke = window.__TAURI__.core.invoke;
 const escape = (value) =>
   String(value ?? "").replace(
@@ -85,13 +86,13 @@ function attentionRows(state) {
     state.webApprovals > 0
       ? [{ rank: -1, action: "approval", name: "Web sign-in request", tone: "conflict", glyph: "log-in", label: "Review" }]
       : [];
-  if (state.hubUnavailable || ["paused", "unlinked", "needs-folder"].includes(state.phase)) return rows;
+  if (["paused", "unlinked", "needs-folder"].includes(state.phase)) return rows;
   for (const v of state.volumes.filter((item) => item.selected)) {
     if (v.sync?.state === "error" || v.sync?.held)
-      rows.push({ rank: 0, folder: v.id, name: v.name, tone: "error", glyph: "circle-alert", label: "Needs attention" });
+      rows.push({ rank: 0, folder: v.id, name: v.name, tone: "error", glyph: "circle-alert", label: v.sync.state === "error" ? folderProblem(v.sync.error).word : "Needs attention" });
     else if (v.conflicts)
       rows.push({ rank: 1, folder: v.id, name: v.name, tone: "conflict", glyph: "triangle-alert", label: plural(v.conflicts, "conflict") });
-    else if (["syncing", "scanning"].includes(v.sync?.state))
+    else if (!state.hubUnavailable && ["syncing", "scanning"].includes(v.sync?.state))
       rows.push({ rank: 2, folder: v.id, name: v.name, busy: true, label: v.sync.state === "syncing" ? "Syncing" : "Scanning" });
   }
   if (state.backup?.error)
@@ -100,7 +101,7 @@ function attentionRows(state) {
 }
 function summary(state, rows = attentionRows(state)) {
   const selected = state.volumes.filter((v) => v.selected);
-  const last = state.lastSync ? `Last completed ${clockTime(state.lastSync)}` : "Not yet verified";
+  const last = state.lastSync ? `Last completed ${dayTime(state.lastSync)}` : "Not yet verified";
   const lower = last[0].toLowerCase() + last.slice(1);
   if (state.webApprovals > 0)
     return {
@@ -112,7 +113,7 @@ function summary(state, rows = attentionRows(state)) {
   if (state.phase === "needs-folder") return { title: "Choose a shared folder", line: last };
   if (state.phase === "paused")
     return state.pauseUntil
-      ? { title: `Paused until ${clockTime(state.pauseUntil)}`, line: `Sync resumes on its own · ${lower}`, ink: "warn", resume: true }
+      ? { title: `Paused until ${pauseEnd(state.pauseUntil)}`, line: `Sync resumes on its own · ${lower}`, ink: "warn", resume: true }
       : { title: "Paused", line: last, ink: "warn", resume: true };
   if (state.hubUnavailable)
     return { title: "Offline", line: `Cannot reach ${state.hubName || "the hub"} · ${lower}`, ink: "warn" };
@@ -238,7 +239,7 @@ function draw() {
     ? `<div class="tray-menu tray-more-menu">${paused ? `<button data-action="resume">${icon("play")}Resume sync</button>` : `<button data-action="pause">${icon("pause")}Pause for 1 hour</button><button data-action="pause-tomorrow">${icon("moon")}Pause until tomorrow</button>`}<hr><button data-action="quit">${icon("power")}Quit Arca (sync continues)${shortcut("Q")}</button></div>`
     : "";
   paint(
-    `<div class="tray-heading${head.ink ? ` tray-${head.ink}` : ""}"><img class="tray-brand-icon" src="assets/arca-icon-small.svg" width="28" height="28" alt="Arca"><div class="tray-title"><strong>${escape(head.title)}</strong><p>${escape(head.line)}</p>${progress}</div>${head.resume ? `<button class="primary small-button" data-action="resume">Resume</button>` : ""}${state.role === "hub" ? '<span class="tray-role">Hub</span>' : ""}</div>${updateRow()}${folders}${musicBox()}<div class="tray-menu tray-foot"><button data-action="sync">${icon("refresh-cw")}Sync now${shortcut("R")}</button><button data-action="open">${icon("app-window-mac")}Open Arca</button><button class="ghost icon-button tray-more" data-action="more" aria-label="More" aria-expanded="${more}">${icon("ellipsis")}</button></div>${menu}${errorLine()}`,
+    `<div class="tray-heading${head.ink ? ` tray-${head.ink}` : ""}"><img class="tray-brand-icon" src="assets/arca-icon-small.svg" width="28" height="28" alt="Arca"><div class="tray-title"><strong>${escape(head.title)}</strong><p>${escape(head.line)}</p>${progress}</div>${head.resume ? `<button class="primary small-button" data-action="resume">Resume</button>` : ""}${state.role === "hub" ? '<span class="tray-role">Hub</span>' : ""}</div>${updateRow()}${folders}${musicBox()}<div class="tray-menu tray-foot">${paused ? "" : `<button data-action="sync">${icon("refresh-cw")}Sync now${shortcut("R")}</button>`}<button data-action="open">${icon("app-window-mac")}Open Arca</button><button class="ghost icon-button tray-more" data-action="more" aria-label="More" aria-expanded="${more}">${icon("ellipsis")}</button></div>${menu}${errorLine()}`,
   );
 }
 const motionToken = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -385,6 +386,7 @@ document.addEventListener("keydown", (event) => {
   const action = { r: "sync", o: "open", q: "quit" }[event.key.toLowerCase()];
   if (!action || running) return;
   event.preventDefault();
+  if (action === "sync" && state?.phase === "paused") return;
   running = true;
   failure = "";
   run(action)

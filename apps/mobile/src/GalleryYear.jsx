@@ -3,7 +3,7 @@ import { Image, Pressable, View } from "react-native";
 import { Text } from "./Text";
 import { MediaPlaceholder, useDesign } from "./components";
 import { mergeTimeline } from "./gallery-timeline";
-import { count } from "./format";
+import { mediaSummary } from "./gallery-days";
 
 // Bounded samples: opening Years never downloads the complete photo catalog.
 export function GalleryYear({
@@ -78,17 +78,18 @@ export function GalleryYear({
     io,
   ]);
   const size = Math.max(1, Math.floor((width - 14) / 8));
+  const summary = mediaSummary(year.count - (year.videos || 0), year.videos || 0);
   return (
     <Pressable
       style={s.timelineGroup}
       onPress={onPress}
       onLayout={onLayout}
       accessibilityRole="button"
-      accessibilityLabel={`${year.year}, ${count(year.count, "photo", "photos")}. Open year`}
+      accessibilityLabel={`${year.year}, ${summary}. Open year`}
     >
       <View style={s.timelineStatus}>
         <Text style={[s.timelineMonth, s.flex]}>{year.year}</Text>
-        <Text style={s.caption}>{count(year.count, "photo", "photos")}</Text>
+        <Text style={s.caption}>{summary}</Text>
       </View>
       <View style={s.yearMosaic} pointerEvents="none">
         {Array.from({ length: Math.min(24, year.count) }, (_, index) => {

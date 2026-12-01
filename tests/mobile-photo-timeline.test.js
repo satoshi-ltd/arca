@@ -1242,8 +1242,8 @@ test("year mosaics aggregate the full timeline and open the newest populated mon
       { month: "2024-11", count: 3 },
     ]),
     [
-      { year: "2026", month: "2026-09", count: 200, annual: true },
-      { year: "2024", month: "2024-11", count: 10, annual: true },
+      { year: "2026", month: "2026-09", count: 200, videos: 0, annual: true },
+      { year: "2024", month: "2024-11", count: 10, videos: 0, annual: true },
     ],
   );
   assert.deepEqual(galleryYears([]), []);
