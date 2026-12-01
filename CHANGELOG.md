@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.25 — 2026-12-01
+
+- The hub-relocation tests talk to a hub restarted on the same address over a fresh connection, so CI no longer fails on a connection left open to the stopped hub.
+
 ## 0.10.24 — 2026-12-01
 
 - Finishing an action while sync is paused reports it once instead of failing on the follow-up sync, so a restore is never repeated; the tray and ⌘R offer no Sync now while paused, and every dimmed desktop control says why.

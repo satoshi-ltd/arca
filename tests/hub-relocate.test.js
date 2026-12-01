@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -240,16 +241,20 @@ const imposterAt = async (t, port) => {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   assert.equal(imposter.port, port);
-  const call = async (route, data) => {
-    const request = () =>
-      fetch(`http://127.0.0.1:${port}${route}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${imposter.engine.config.adminToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-    const r = await request().catch((e) => (e.cause?.code === "ECONNRESET" ? request() : Promise.reject(e)));
-    return r.json();
-  };
+  const call = (route, data) =>
+    new Promise((resolve, reject) => {
+      const request = http.request(
+        { host: "127.0.0.1", port, path: route, method: "POST", agent: false, headers: { Authorization: `Bearer ${imposter.engine.config.adminToken}`, "Content-Type": "application/json" } },
+        (response) => {
+          let text = "";
+          response
+            .setEncoding("utf8")
+            .on("data", (chunk) => (text += chunk))
+            .on("end", () => (response.statusCode < 300 ? resolve(JSON.parse(text)) : reject(new Error(text))));
+        },
+      );
+      request.on("error", reject).end(JSON.stringify(data));
+    });
   await call("/v1/volumes", { name: "Documents" });
   return (await call("/v1/devices", { name: "mac", role: "replica" })).token;
 };
