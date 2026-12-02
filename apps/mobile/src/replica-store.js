@@ -7,6 +7,7 @@ export const TOTALS_WRITE = /\b(?:INTO|UPDATE|FROM)\s+(?:files|folders|gallery_s
 export class ReplicaStore {
   constructor(db) {
     this.writes = 0;
+    this.pathDeletes = 0;
     const store = this;
     this.db = new Proxy(db, {
       get(target, key) {
@@ -16,6 +17,7 @@ export class ReplicaStore {
         return async (...args) => {
           const totals = key === "execAsync" || TOTALS_WRITE.test(String(args[0]));
           if (totals) store.writes++;
+          if (/\bDELETE\s+FROM\s+files\b/i.test(String(args[0]))) store.pathDeletes++;
           try {
             return await value.apply(target, args);
           } finally {
@@ -837,6 +839,19 @@ export class ReplicaStore {
       scope,
       volume,
     ));
+  }
+  async paths(scope, volume) {
+    return (
+      await this.db.getAllAsync("SELECT path FROM files WHERE scope=? AND volume=?", scope, volume)
+    ).map((r) => r.path);
+  }
+  async pathSignature(scope, volume) {
+    const { n, m } = await this.db.getFirstAsync(
+      "SELECT COUNT(*) AS n, MAX(rowid) AS m FROM files WHERE scope=? AND volume=?",
+      scope,
+      volume,
+    );
+    return `${this.pathDeletes}:${n}:${m}`;
   }
   async rows(scope, volume) {
     return (

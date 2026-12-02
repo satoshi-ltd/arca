@@ -16,11 +16,11 @@ test("the phone's hub row ends in a ⋯ that opens Change address… and Disconn
   assert.match(app, /setSheet\(\{ kind: "hub-actions" \}\)/);
 });
 
-test("Change address on the phone saves through the client with the replica's checks and reports success", () => {
+test("Change address on the phone saves through the replica, which checks its copies and drops saved feed positions, and reports success", () => {
   const app = read("App.jsx");
   const sheet = app.slice(app.indexOf('shownSheet.kind === "hub-address" && ('), app.indexOf('shownSheet.kind === "rename-file" && ('));
   assert.match(sheet, /label="New address"/);
-  assert.match(sheet, /await client\.relocate\(hubURL, await r\.relocationChecks\(\)\)/);
+  assert.match(sheet, /await r\.relocate\(hubURL\)/);
   assert.match(sheet, /success: `Hub address changed\. Syncing with/);
   assert.match(sheet, /r\.stop\(\);\s*if \(r\.active\) await r\.active;/, "sync stops before the address changes");
 });

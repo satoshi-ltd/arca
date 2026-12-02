@@ -5769,8 +5769,11 @@ test("mobile pulls a large folder without reloading its full index for each file
     if (!args[1].directory && !args[1].deleted) repeatedWrites++;
     return journal(...args);
   };
+  const paths = f.store.paths.bind(f.store);
   f.store.rows = async (...args) => { reads++; return rows(...args); };
+  f.store.paths = async (...args) => { reads++; return paths(...args); };
   await f.store.resetCursor(f.replica.scope, f.volume.id);
+  f.replica.aliasIndexes.clear();
   await f.replica.pull(await f.store.folder(f.replica.scope, f.volume.id));
   assert.equal(reads, 1, "read the local alias index once per pull, not once per file");
   assert.equal(repeatedWrites, 0, "unchanged verified rows need no new write journal");
@@ -7127,4 +7130,333 @@ test("a phone's mass deletion held by the hub comes back to the phone, and stays
   await sync(f);
   assert.deepEqual(album.filter((name) => fs.existsSync(phone(name))), live);
   assert.equal(daemon.engine.status().volumes.find((v) => v.id === volume.id).sync.held, undefined);
+});
+
+const skewClock = (t) => {
+  const real = Date.now;
+  let skew = 0;
+  Date.now = () => real() + skew;
+  t.after(() => {
+    Date.now = real;
+  });
+  return (ms) => {
+    skew += ms;
+  };
+};
+const watchBlocks = (f, onBlock = () => {}) => {
+  const seen = [];
+  const raw = f.replica.client.raw;
+  f.replica.client.raw = async (route, options) => {
+    if (route.startsWith("/v1/blobs/")) {
+      seen.push(f.replica.syncingVolume);
+      await onBlock(seen.length);
+    }
+    return raw(route, options);
+  };
+  return seen;
+};
+
+test("two large downloads finish one after the other and the syncing folder never alternates", async (t) => {
+  const f = await fixture(t);
+  const zeta = f.daemon.engine.store.addVolume("Zeta");
+  const first = crypto.randomBytes(CHUNK * 8 + 1);
+  const second = crypto.randomBytes(CHUNK * 8 + 2);
+  fs.writeFileSync(path.join(f.volume.path, "first.bin"), first);
+  fs.writeFileSync(path.join(zeta.path, "second.bin"), second);
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await f.replica.select(volume);
+  const tick = skewClock(t);
+  const seen = watchBlocks(f, () => tick(2000));
+  await sync(f);
+  assert.equal(seen.length, 18);
+  assert.deepEqual(seen.filter((id, i) => id !== seen[i - 1]), [f.volume.id, zeta.id], "each folder downloads in one stretch");
+  assert.deepEqual(fs.readFileSync(f.files.work(f.replica.scope, f.volume.id, "first.bin")), first);
+  assert.deepEqual(fs.readFileSync(f.files.work(f.replica.scope, zeta.id, "second.bin")), second);
+  assert.equal(f.replica.focus, null);
+  assert.equal(await f.store.get(`syncFocus:${f.replica.scope}`), null);
+});
+
+test("a small change in a third folder lands within one quick round while a large file downloads", async (t) => {
+  const f = await fixture(t);
+  const s = f.daemon.engine.store;
+  const large = s.addVolume("Beta");
+  const small = s.addVolume("Alpha");
+  fs.writeFileSync(path.join(small.path, "old.txt"), "old");
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await f.replica.select(volume);
+  await sync(f);
+  const big = crypto.randomBytes(CHUNK * 20 + 3);
+  fs.writeFileSync(path.join(large.path, "big.bin"), big);
+  fs.writeFileSync(path.join(f.volume.path, "other.bin"), crypto.randomBytes(CHUNK * 20 + 4));
+  await f.daemon.engine.cycle();
+  const tick = skewClock(t);
+  let landedAt = null;
+  let askedAt = null;
+  let electedAt = null;
+  const seen = watchBlocks(f, async () => {
+    tick(2000);
+    const placed = fs.existsSync(f.files.work(f.replica.scope, small.id, "new.txt"));
+    if (placed && landedAt === null) landedAt = seen.filter((id) => id === large.id).length;
+    const largeBlocks = seen.filter((id) => id === large.id).length;
+    if (electedAt === null && f.replica.focus === large.id) electedAt = largeBlocks;
+    if (askedAt === null && electedAt !== null && largeBlocks >= electedAt + 6 && f.replica.syncingVolume === large.id) {
+      fs.writeFileSync(path.join(small.path, "new.txt"), "from another device");
+      await f.daemon.engine.cycle();
+      askedAt = seen.filter((id) => id === large.id).length;
+      void f.replica.sync(false, { scheduled: true, hubEvent: true });
+    }
+  });
+  await sync(f);
+  assert.ok(askedAt > electedAt, "the large folder became the focus and had its turn");
+  assert.ok(landedAt !== null && landedAt <= askedAt + 1, `the change landed after ${landedAt} blocks of the large file`);
+  assert.equal(fs.readFileSync(f.files.work(f.replica.scope, small.id, "new.txt"), "utf8"), "from another device");
+  assert.deepEqual(fs.readFileSync(f.files.work(f.replica.scope, large.id, "big.bin")), big);
+});
+
+test("album uploads of a waiting folder go before the focus's download, and its own download waits behind it", async (t) => {
+  const f = await galleryFixture(t),
+    { replica: r } = f;
+  await f.enable();
+  await sync(f);
+  const focus = f.daemon.engine.store.addVolume("Alpha");
+  const big = crypto.randomBytes(CHUNK * 6 + 5);
+  fs.writeFileSync(path.join(focus.path, "film.bin"), big);
+  fs.writeFileSync(path.join(f.volume.path, "from-another-device.bin"), crypto.randomBytes(CHUNK * 3 + 1));
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  await r.select(f.client.state().catalog.volumes.find((v) => v.id === focus.id));
+  r.focus = focus.id;
+  r.waiting = new Set([f.volume.id]);
+  const order = [];
+  const cycle = r.gallery.cycle.bind(r.gallery);
+  r.gallery.cycle = async (folder) => {
+    order.push(`uploads ${folder.id}`);
+    return cycle(folder);
+  };
+  watchBlocks(f, () => {
+    if (order.at(-1) !== `download ${r.syncingVolume}`) order.push(`download ${r.syncingVolume}`);
+  });
+  await sync(f);
+  assert.deepEqual(order, [`uploads ${f.volume.id}`, `download ${focus.id}`, `uploads ${f.volume.id}`, `download ${f.volume.id}`]);
+  assert.deepEqual(fs.readFileSync(f.files.work(r.scope, focus.id, "film.bin")), big);
+});
+
+test("the focus survives a new run and goes with pause, Stop syncing and a lost link", async (t) => {
+  const f = await fixture(t);
+  const zeta = f.daemon.engine.store.addVolume("Zeta");
+  fs.writeFileSync(path.join(f.volume.path, "first.bin"), crypto.randomBytes(CHUNK * 8 + 1));
+  fs.writeFileSync(path.join(zeta.path, "second.bin"), crypto.randomBytes(CHUNK * 8 + 2));
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await f.replica.select(volume);
+  const tick = skewClock(t);
+  watchBlocks(f, () => {
+    tick(4000);
+    if (f.replica.focus) f.replica.stop();
+  });
+  await f.replica.sync();
+  const saved = await f.store.get(`syncFocus:${f.replica.scope}`);
+  assert.equal(saved?.focus, f.volume.id, "the folder that outlasted its turn is saved as the focus");
+  const reopened = new Replica({ store: f.store, files: f.files, client: f.client, platform: "ios" });
+  await reopened.load();
+  assert.equal(reopened.focus, f.volume.id);
+  await reopened.pause(true);
+  assert.equal(reopened.focus, null);
+  assert.equal(await f.store.get(`syncFocus:${f.replica.scope}`), null, "pausing drops it");
+  await reopened.pause(false);
+  reopened.focus = zeta.id;
+  reopened.waiting = new Set([f.volume.id]);
+  await reopened.saveFocus();
+  await reopened.unselect(zeta.id);
+  assert.deepEqual(await f.store.get(`syncFocus:${f.replica.scope}`), { focus: null, waiting: [f.volume.id] }, "Stop syncing drops that folder");
+  await f.client.disconnect();
+  await reopened.sync();
+  assert.equal(await f.store.get(`syncFocus:${f.replica.scope}`), null, "a phone that left the hub keeps no focus");
+});
+
+test("an upload that yields behind the focus still reaches the hub in the same run", async (t) => {
+  const f = await fixture(t);
+  const b = f.daemon.engine.store.addVolume("Bravo");
+  const c = f.daemon.engine.store.addVolume("Charlie");
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await f.replica.select(volume);
+  await sync(f);
+  const tick = skewClock(t);
+  const raw = f.replica.client.raw;
+  f.replica.client.raw = async (route, options) => {
+    if (route.startsWith("/v1/uploads/")) tick(2000);
+    return raw(route, options);
+  };
+  const first = crypto.randomBytes(CHUNK * 8 + 1);
+  const second = crypto.randomBytes(CHUNK * 8 + 2);
+  fs.writeFileSync(f.files.work(f.replica.scope, b.id, "b.bin"), first);
+  fs.writeFileSync(f.files.work(f.replica.scope, c.id, "c.bin"), second);
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.deepEqual(fs.readFileSync(path.join(b.path, "b.bin")), first);
+  assert.deepEqual(fs.readFileSync(path.join(c.path, "c.bin")), second, "the folder behind the focus finished its upload");
+  assert.deepEqual(await f.store.pending(f.replica.scope, c.id), []);
+});
+
+test("hub events from another folder's uploads leave the focus a full turn in every round", async (t) => {
+  const f = await fixture(t);
+  const b = f.daemon.engine.store.addVolume("Bravo");
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await f.replica.select(volume);
+  await sync(f);
+  fs.writeFileSync(path.join(f.volume.path, "big.bin"), crypto.randomBytes(CHUNK * 40 + 1));
+  await f.daemon.engine.cycle();
+  const tick = skewClock(t);
+  const raw = f.replica.client.raw;
+  const api = f.replica.client.api;
+  const seq = [];
+  let started = false;
+  f.replica.client.api = async (route, ...rest) => {
+    const answer = await api(route, ...rest);
+    if (route === "/v1/propose") void f.replica.sync(false, { scheduled: true, hubEvent: true });
+    return answer;
+  };
+  f.replica.client.raw = async (route, options) => {
+    if (route.startsWith("/v1/uploads/") || route.startsWith("/v1/blobs/")) {
+      tick(2000);
+      seq.push(f.replica.syncingVolume === b.id ? "B" : "A");
+      if (!started && f.replica.focus === f.volume.id) {
+        started = true;
+        for (let i = 0; i < 20; i++) fs.writeFileSync(f.files.work(f.replica.scope, b.id, `p${i}.bin`), crypto.randomBytes(CHUNK * 2 + i));
+        f.replica.lastInventory.delete(b.id);
+        void f.replica.sync(false, { scheduled: true, hubEvent: true });
+      }
+    }
+    return raw(route, options);
+  };
+  await sync(f);
+  const stretches = seq.join("").match(/A+/g).slice(1, -1);
+  assert.ok(stretches.length > 0, seq.join(""));
+  for (const stretch of stretches) assert.ok(stretch.length >= 5, `the focus got ${stretch.length} blocks between rounds: ${seq.join("")}`);
+});
+
+test("a deleted path followed by a new one never lets a stale case-alias index through", async (t) => {
+  const f = await fixture(t);
+  await f.replica.select(f.client.state().catalog.volumes[0]);
+  await sync(f);
+  fs.writeFileSync(path.join(f.volume.path, "zz-last.txt"), "last");
+  await f.daemon.engine.cycle();
+  await sync(f);
+  const before = await f.replica.aliasIndex(f.volume.id);
+  const top = await f.store.db.getFirstAsync("SELECT path FROM files ORDER BY rowid DESC LIMIT 1");
+  await f.store.forgetExcluded(f.replica.scope, f.volume.id, (name) => name === top.path);
+  const known = await f.store.current(f.replica.scope, f.volume.id, ".arcaignore");
+  await f.store.put(f.replica.scope, { ...known, volume: f.volume.id, path: "Photos/IMG_1.JPG", rev: 999999, hash: "a".repeat(64), size: 1 });
+  const after = await f.replica.aliasIndex(f.volume.id);
+  assert.notEqual(after, before);
+  assert.ok(after.aliases.has("photos/img_1.jpg"));
+  assert.equal(after.aliases.has(top.path.toLowerCase()), false);
+});
+
+const focusWithWaiting = async (t) => {
+  const f = await fixture(t);
+  const s = f.daemon.engine.store;
+  const failing = s.addVolume("Bravo");
+  const waiting = s.addVolume("Whiskey");
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await f.replica.select(volume);
+  await sync(f);
+  await f.store.set(`lastSync:${f.replica.scope}`, null);
+  const log = [];
+  const set = f.store.set.bind(f.store);
+  f.store.set = async (key, value) => {
+    if (key === `lastSync:${f.replica.scope}`) log.push("lastSync");
+    return set(key, value);
+  };
+  f.replica.focus = f.volume.id;
+  f.replica.waiting = new Set([waiting.id]);
+  return { f, failing, waiting, log };
+};
+
+test("a folder that fails in a round is retried in another round before the run counts as synced", async (t) => {
+  const { f, failing, waiting, log } = await focusWithWaiting(t);
+  const pull = f.replica.pull.bind(f.replica);
+  f.replica.pull = async (folder) => {
+    log.push(folder.id);
+    if (folder.id === failing.id) throw new Error("disk said no");
+    return pull(folder);
+  };
+  await f.replica.sync();
+  assert.ok(log.includes(waiting.id), "the waiting folder had its turn");
+  assert.equal(log.filter((id) => id === failing.id).length, 2, log.join(" "));
+  assert.match(f.replica.error, /Bravo: disk said no/);
+  assert.ok(!log.includes("lastSync"), "a run that still has a failing folder never records a completed sync");
+});
+
+test("a folder whose requests failed in a round gets its retry in a round before the run counts as synced", async (t) => {
+  const { f, failing, waiting, log } = await focusWithWaiting(t);
+  f.replica.retryDelay = () => 0;
+  const pull = f.replica.pull.bind(f.replica);
+  f.replica.pull = async (folder) => {
+    log.push(folder.id);
+    if (folder.id === failing.id && log.filter((id) => id === failing.id).length === 1)
+      throw Object.assign(new Error("hub dropped the request"), { hubUnavailable: true });
+    return pull(folder);
+  };
+  await sync(f);
+  assert.ok(log.includes(waiting.id), "the waiting folder had its turn");
+  assert.equal(log.filter((id) => id === failing.id).length, 2, log.join(" "));
+  assert.ok(log.lastIndexOf(failing.id) < log.indexOf("lastSync"), log.join(" "));
+});
+
+test("slow preparation before the focus's first block leaves it a full turn while rounds are asked continually", async (t) => {
+  const f = await fixture(t);
+  await f.replica.select(f.client.state().catalog.volumes[0]);
+  await sync(f);
+  for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(f.volume.path, `ep${i}.bin`), crypto.randomBytes(CHUNK * 2 + i));
+  await f.daemon.engine.cycle();
+  const tick = skewClock(t);
+  const api = f.replica.client.api;
+  f.replica.client.api = async (route, ...rest) => {
+    if (route.startsWith("/v1/changes")) tick(15000);
+    return api(route, ...rest);
+  };
+  const stretches = [];
+  const cycle = f.replica.cycle.bind(f.replica);
+  f.replica.cycle = async () => {
+    stretches.push(0);
+    return cycle();
+  };
+  watchBlocks(f, () => {
+    tick(2000);
+    if (f.replica.focusTurn) stretches[stretches.length - 1]++;
+    f.replica.roundAsked = true;
+  });
+  await sync(f);
+  const focused = stretches.slice(1, -1);
+  assert.ok(focused.length > 0, stretches.join(" "));
+  for (const blocks of focused) assert.ok(blocks >= 5, `the focus got ${blocks} blocks in a cycle: ${stretches.join(" ")}`);
+});
+
+test("a hub lost during a round brings every folder back in a round before the run counts as synced", async (t) => {
+  const { f, failing, waiting, log } = await focusWithWaiting(t);
+  f.replica.retryDelay = () => 0;
+  let lost = 0;
+  const answers = f.replica.hubStillAnswers.bind(f.replica);
+  f.replica.hubStillAnswers = async () => (lost === 1 && ++lost ? false : answers());
+  const pull = f.replica.pull.bind(f.replica);
+  f.replica.pull = async (folder) => {
+    log.push(folder.id);
+    if (folder.id === failing.id && !lost) {
+      lost = 1;
+      throw Object.assign(new Error("hub went away"), { hubUnavailable: true });
+    }
+    return pull(folder);
+  };
+  await f.replica.sync().catch(() => {});
+  if (f.replica.active) await f.replica.active;
+  assert.equal(lost, 2, "the hub stopped answering after the folder's request failed");
+  assert.ok(log.includes(waiting.id), "the waiting folder had its turn");
+  assert.equal(log.filter((id) => id === failing.id).length, 2, log.join(" "));
+  assert.ok(log.lastIndexOf(failing.id) < log.indexOf("lastSync"), log.join(" "));
 });

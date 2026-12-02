@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.26 — 2026-12-02
+
+- The phone finishes one large folder before starting the next instead of switching folders every ten seconds; other folders still get a quick round when something changes and at least once a minute, so small edits elsewhere land while a big download runs.
+- An interrupted incremental download picks up at the page it reached instead of re-reading the change feed from the start.
+- Each sync turn on the phone does less repeated work: a download that spans several turns loads its case-alias index once instead of every turn, the device report is sent only when it says something new, and the folder rotation is saved once per turn instead of on every folder visit.
+
+Needs: native build
+
 ## 0.10.25 — 2026-12-01
 
 - The hub-relocation tests talk to a hub restarted on the same address over a fresh connection, so CI no longer fails on a connection left open to the stopped hub.

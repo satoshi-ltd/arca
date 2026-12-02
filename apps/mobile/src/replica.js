@@ -43,6 +43,8 @@ export const VERIFY_MS = 3000;
 export const OFFLINE_HOLD_MS = 5 * 60000;
 export const PROGRESS_MS = 1000;
 const IGNORE_HEAD_MS = 5000;
+export const TURN_MS = 10000;
+export const ROUND_MS = 60000;
 const FOLDER_OUTAGE_RETRIES = 3;
 const QUIET_MS = 15000;
 export const SYNC_FINISHING = "Arca is still finishing the current sync. Try again in a moment.";
@@ -55,6 +57,13 @@ const missingRoot = () =>
 export const reverifyAfter = (hash) =>
   WEEK + ((parseInt(String(hash).slice(0, 8), 16) || 0) % WEEK);
 const blockTimeout = (length) => 15000 + Math.ceil(length / 32768) * 1000;
+const rememberAlias = (aliases, path) => {
+  const key = path.toLowerCase();
+  const paths = aliases.get(key) || [];
+  if (!paths.some((entry) => entry.path === path)) paths.push({ path });
+  paths.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  aliases.set(key, paths);
+};
 const transientSnapshot = (error) =>
   ["SNAPSHOT_BUSY", "SNAPSHOT_EXPIRED"].includes(error?.code);
 
@@ -122,6 +131,14 @@ export class Replica {
     this.folderOutages = new Map();
     this.quietMs = QUIET_MS;
     this.syncTurn = null;
+    this.turnMs = TURN_MS;
+    this.roundMs = ROUND_MS;
+    this.roundAt = 0;
+    this.roundAsked = false;
+    this.focus = null;
+    this.waiting = new Set();
+    this.unsent = new Set();
+    this.aliasIndexes = new Map();
     this.swept = new Set();
   }
   inventoryKey(folderId) {
@@ -183,6 +200,7 @@ export class Replica {
     this.scope = await this.store.get("scope");
     await this.store.clearInterrupted(this.scope);
     if (this.scope) this.syncTurn = await this.store.get(`syncTurn:${this.scope}`, null);
+    await this.loadFocus();
     if (this.scope)
       for (const folder of await this.store.folders(this.scope)) {
         const at = await this.store.get(this.inventoryKey(folder.id), 0);
@@ -204,6 +222,20 @@ export class Replica {
         }
     this.paused = await this.store.get("paused", false);
     this.lastFullScan = await this.store.get(`fullScan:${this.scope}`, 0);
+  }
+  async relocate(address) {
+    this.relocating = true;
+    try {
+      if (this.active) await this.active.catch(() => {});
+      // A restored hub can accept a stale feed bound and skip revisions; a lease it does not hold answers 409 and restarts.
+      if (this.scope)
+        for (const folder of await this.store.folders(this.scope))
+          if ((await this.store.snapshotCursor(this.scope, folder.id))?.feed)
+            await this.store.saveSnapshotCursor(this.scope, folder.id, null);
+      return await this.interactiveClient.relocate(address, await this.relocationChecks());
+    } finally {
+      this.relocating = false;
+    }
   }
   async relocationChecks() {
     if (!this.scope) return [];
@@ -265,6 +297,10 @@ export class Replica {
     this.lastFullScan = 0;
     this.lastInventory.clear();
     this.inventoryDue.clear();
+    this.focus = this.savedFocus = null;
+    this.waiting = new Set();
+    this.unsent = new Set();
+    this.aliasIndexes = new Map();
   }
   async destroy(confirmed = false) {
     if (!confirmed)
@@ -296,6 +332,7 @@ export class Replica {
     this.stopped = value;
     if (value) this.stop();
     await this.store.set("paused", value);
+    if (value) await this.dropFocus();
     this.changed();
   }
   stop() {
@@ -321,6 +358,7 @@ export class Replica {
     });
   }
   suspend() {
+    this.markTurn();
     this.stop();
     this.interactiveClient.cancelRefresh("sync");
   }
@@ -346,16 +384,60 @@ export class Replica {
       .api("/v1/snapshot-release", { session }, { timeout: 3000 })
       .catch(() => {});
   }
+  startTurn() {
+    this.turnDeadline = Date.now() + this.turnMs;
+    this.turnTransferred = false;
+  }
+  markTurn(id = this.syncingVolume) {
+    if (!this.rotating || !id || this.syncTurn === id) return;
+    this.syncTurn = id;
+    this.turnMarked = this.store.set(`syncTurn:${this.scope}`, id).catch(() => {});
+  }
   checkTransferTurn() {
     this.check();
-    // Slow local preparation must not consume the next network transfer's turn.
-    if (this.turnDeadline && !this.turnTransferred)
-      this.turnDeadline = Date.now() + 10000;
+    const first = !this.turnTransferred;
     this.turnTransferred = true;
-    if (this.turnDeadline && Date.now() >= this.turnDeadline)
-      throw Object.assign(new Error("Continuing next turn"), {
-        code: "SYNC_YIELD",
-      });
+    if (first) this.markTurn();
+    if (!this.turnDeadline) return;
+    // Slow local preparation must not consume the next network transfer's turn.
+    if (first) {
+      this.turnDeadline = Date.now() + this.turnMs;
+      this.focusSince = Date.now();
+      return;
+    }
+    if (this.focusTurn) {
+      if (Date.now() < this.focusSince + this.turnMs) return;
+      if (!this.roundAsked && Date.now() < this.roundAt + this.roundMs) return;
+    } else if (Date.now() < this.turnDeadline) return;
+    else if (this.downTurn && !this.focus && !this.waiting.size) {
+      this.focus = this.syncingVolume;
+      this.focusTurn = true;
+      this.focusSince = Date.now();
+      return;
+    }
+    throw Object.assign(new Error("Continuing next turn"), {
+      code: "SYNC_YIELD",
+    });
+  }
+  async saveFocus() {
+    if (!this.scope) return;
+    const value = this.focus || this.waiting.size ? { focus: this.focus, waiting: [...this.waiting] } : null;
+    const text = JSON.stringify(value);
+    if (text === this.savedFocus) return;
+    await this.store.set(`syncFocus:${this.scope}`, value).catch(() => {});
+    this.savedFocus = text;
+  }
+  async loadFocus() {
+    const saved = this.scope ? await this.store.get(`syncFocus:${this.scope}`, null) : null;
+    this.focus = saved?.focus || null;
+    this.waiting = new Set(saved?.waiting || []);
+    this.savedFocus = JSON.stringify(saved || null);
+  }
+  async dropFocus(id = null) {
+    if (id === null || this.focus === id) this.focus = null;
+    if (id === null) this.waiting.clear();
+    else this.waiting.delete(id);
+    await this.saveFocus();
   }
   async space(bytes) {
     if ((await this.files.free()) < bytes + HEADROOM)
@@ -520,6 +602,9 @@ export class Replica {
       this.lastInventory.delete(id);
       this.inventoryDue.delete(id);
       await this.store.set(this.inventoryKey(id), 0);
+      await this.dropFocus(id);
+      this.unsent.delete(id);
+      this.aliasIndexes.clear();
       if (this.files.clearGalleryStage)
         await this.files.clearGalleryStage(scope, id);
       await this.store.set(this.gallery.stageKey(id, scope), null);
@@ -1283,16 +1368,24 @@ export class Replica {
       (a, b) => b.path.localeCompare(a.path),
     );
     if (!journaled.length) return false;
-    const rows = await this.store.rows(this.scope, volume);
+    const index = await this.aliasIndex(volume);
     let awaiting = false;
-    for (const row of journaled)
-      if (!(await this.awaitsDownload(row, rows)))
-        await this.isolated(row, () =>
-          rows.find((known) => known.path === row.path)?.unapplied ? this.applyWaiting(row) : this.apply(row, true),
-        );
-      else if (initialized && (await this.supersededOnHub(row)))
-        await this.store.discard(this.scope, row);
-      else awaiting = true;
+    try {
+      for (const row of journaled) {
+        const current = await this.store.current(this.scope, volume, row.path);
+        const aliases = index.aliases.get(row.path.toLowerCase()) || [];
+        if (!(await this.awaitsDownload(row, aliases, current))) {
+          rememberAlias(index.aliases, row.path);
+          await this.isolated(row, () =>
+            current?.unapplied ? this.applyWaiting(row) : this.apply(row, true, aliases),
+          );
+        } else if (initialized && (await this.supersededOnHub(row)))
+          await this.store.discard(this.scope, row);
+        else awaiting = true;
+      }
+    } finally {
+      await this.resignAliases(volume, index);
+    }
     return awaiting;
   }
   async publishedHead(row) {
@@ -1367,19 +1460,11 @@ export class Replica {
     await this.store.journal(this.scope, waiting);
   }
   // Defer only when the working file still holds its acknowledged baseline, or is absent with no live row, so scan cannot propose an edit or deletion.
-  async awaitsDownload(row, rows) {
+  async awaitsDownload(row, aliases, current) {
     if (row.deleted || row.directory || builtinExcluded(row.path)) return false;
-    const folded = row.path.toLowerCase();
-    if (
-      rows.some(
-        (other) =>
-          other.path !== row.path && other.path.toLowerCase() === folded,
-      )
-    )
-      return false;
+    if (aliases.some((other) => other.path !== row.path)) return false;
     const target = this.files.work(this.scope, row.volume, row.path);
     const info = await this.files.stat(target);
-    const current = rows.find((other) => other.path === row.path);
     if (!info) return !current || !!current.deleted;
     if (info.directory || !current || current.deleted || current.directory)
       return false;
@@ -1403,41 +1488,56 @@ export class Replica {
   touch(volume) {
     this.folderChanges.set(volume, (this.folderChanges.get(volume) || 0) + 1);
   }
+  // An insert always moves the highest rowid unless a delete freed it, and every delete moves the store's delete count.
+  async aliasIndex(volume) {
+    const key = `${this.scope}:${volume}`;
+    const signature = await this.store.pathSignature(this.scope, volume);
+    const cached = this.aliasIndexes.get(key);
+    if (cached?.signature === signature) return cached;
+    const index = { signature, aliases: new Map() };
+    for (const path of await this.store.paths(this.scope, volume)) rememberAlias(index.aliases, path);
+    this.aliasIndexes.set(key, index);
+    return index;
+  }
+  // Call after the writes: every path written since the index was signed must already be remembered.
+  async resignAliases(volume, index) {
+    index.signature = await this.store.pathSignature(this.scope, volume).catch(() => null);
+  }
   async pull(folder) {
-    this.pulling = {
+    const pulling = (this.pulling = {
       retained: new Set(await this.store.transferHashes(this.scope)),
       placed: new Map(),
-    };
+      index: null,
+      inflight: null,
+    });
     try {
-      return await this.pullFolder(folder);
+      await this.pullFolder(folder);
+    } catch (error) {
+      if (pulling.index) {
+        if (pulling.inflight) rememberAlias(pulling.index.aliases, pulling.inflight.path);
+        await this.resignAliases(folder.id, pulling.index);
+      }
+      throw error;
     } finally {
       this.pulling = null;
     }
+    this.aliasIndexes.delete(`${this.scope}:${folder.id}`);
   }
   async pullFolder(folder) {
     let through;
     let directoryDeletes = [];
     let deferredFiles = [];
     // Tombstones stay in the alias index; apply() has always matched case aliases against them.
-    let aliases = null;
-    const remember = (row) => {
-      const key = row.path.toLowerCase();
-      const paths = aliases.get(key) || [];
-      if (!paths.some((entry) => entry.path === row.path))
-        paths.push({ path: row.path });
-      paths.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-      aliases.set(key, paths);
-    };
+    const pulling = this.pulling;
     const materialize = async (row) => {
-      if (!aliases) {
-        aliases = new Map();
-        for (const known of await this.store.rows(this.scope, folder.id))
-          remember(known);
-      }
+      pulling.index ||= await this.aliasIndex(folder.id);
+      const { aliases } = pulling.index;
+      pulling.inflight = row;
       await this.isolated(row, () =>
         this.apply(row, false, aliases.get(row.path.toLowerCase()) || []),
       );
-      remember(row);
+      pulling.inflight = null;
+      rememberAlias(aliases, row.path);
     };
     const defer = (list, row) => {
       const index = list.findIndex((entry) => entry.path === row.path);
@@ -1521,34 +1621,71 @@ export class Replica {
         }
       }
     } else {
-      let after = folder.cursor;
-      do {
-        this.check();
-        const q = new URLSearchParams({
-          volume: folder.id,
-          after: String(after),
-          ...(through === undefined ? {} : { through: String(through) }),
-        });
-        const page = await this.client.api(`/v1/changes?${q}`);
-        through = page.through;
-        for (const row of page.files) {
-          this.check();
-          await apply(row);
+      const saved = await this.store.snapshotCursor(this.scope, folder.id);
+      for (let restarted = false; ; restarted = true) {
+        const resume = !restarted && saved?.feed && saved.cursor === folder.cursor ? saved : null;
+        let after = resume ? resume.after : folder.cursor;
+        through = resume?.through;
+        directoryDeletes = resume?.directoryDeletes || [];
+        deferredFiles = resume?.deferredFiles || [];
+        let widen = false;
+        let extend = !!resume;
+        try {
+          do {
+            this.check();
+            const q = new URLSearchParams({
+              volume: folder.id,
+              after: String(after),
+              ...(through === undefined || widen ? {} : { through: String(through) }),
+            });
+            const page = await this.client.api(`/v1/changes?${q}`);
+            through = page.through;
+            widen = false;
+            for (const row of page.files) {
+              this.check();
+              await apply(row);
+            }
+            after = page.next;
+            // A resumed bound is older than the hub's head: read on to it so this pull ends as current as a fresh one.
+            if (after === null && extend) {
+              extend = false;
+              widen = true;
+              after = through;
+            }
+          } while (after !== null);
+          break;
+        } catch (error) {
+          const resumable =
+            through !== undefined &&
+            (["SYNC_YIELD", "SYNC_INTERRUPTED"].includes(error?.code) || isHubUnreachable(error));
+          await this.store.saveSnapshotCursor(
+            this.scope,
+            folder.id,
+            resumable
+              ? { feed: true, cursor: folder.cursor, after, through, directoryDeletes, deferredFiles }
+              : null,
+          );
+          if (resumable || !resume || error?.status !== 409) throw error;
         }
-        after = page.next;
-      } while (after !== null);
+      }
     }
-    for (const row of directoryDeletes.sort((a, b) =>
-      b.path.localeCompare(a.path),
-    ))
-      await materialize(row);
-    for (const row of deferredFiles) await materialize(row);
-    if (!Number.isSafeInteger(through) || through < 0)
-      throw new Error("Invalid synchronization cursor");
-    if ((await this.store.pending(this.scope, folder.id)).length)
-      throw new Error(
-        "Local changes are waiting to upload. Sync again to finish.",
-      );
+    try {
+      for (const row of directoryDeletes.sort((a, b) =>
+        b.path.localeCompare(a.path),
+      ))
+        await materialize(row);
+      for (const row of deferredFiles) await materialize(row);
+      if (!Number.isSafeInteger(through) || through < 0)
+        throw new Error("Invalid synchronization cursor");
+      if ((await this.store.pending(this.scope, folder.id)).length)
+        throw new Error(
+          "Local changes are waiting to upload. Sync again to finish.",
+        );
+    } catch (error) {
+      if (!["SYNC_YIELD", "SYNC_INTERRUPTED"].includes(error?.code) && !isHubUnreachable(error))
+        await this.store.saveSnapshotCursor(this.scope, folder.id, null);
+      throw error;
+    }
     await this.store.complete(this.scope, folder.id, through);
   }
   async rename(name) {
@@ -1571,7 +1708,7 @@ export class Replica {
       return false;
     }
   }
-  async report(client = this.client, options) {
+  async report(client = this.client, options, { unlessSame = false } = {}) {
     const selected = (await this.store.folders(this.scope)).filter(
       (f) => f.selected,
     );
@@ -1584,7 +1721,7 @@ export class Replica {
       "name",
       this.platform === "ios" ? "iPhone" : "Android",
     );
-    await client.api("/v1/machine-report", {
+    const body = {
       machineId: this.client.state().connection.id,
       name,
       platform: this.platform,
@@ -1607,14 +1744,19 @@ export class Replica {
       ],
       indexedFiles: folders.reduce((n, f) => n + f.files, 0),
       indexedBytes: folders.reduce((n, f) => n + f.bytes, 0),
-    }, options);
+    };
+    const identity = JSON.stringify({ ...body, indexedFiles: 0, indexedBytes: 0 });
+    if (unlessSame && identity === this.reportedIdentity) return;
+    await client.api("/v1/machine-report", body, options);
+    this.reportedIdentity = identity;
   }
-  sync(force = false, { scheduled = false } = {}) {
-    if (this.picking || this.importing || this.removing || this.renaming)
+  sync(force = false, { scheduled = false, hubEvent = false } = {}) {
+    if (this.picking || this.importing || this.removing || this.renaming || this.relocating)
       return Promise.resolve();
     if (this.active) {
+      if (force || !scheduled || hubEvent) this.roundAsked = true;
       if (this.stopped && !this.paused)
-        return this.active.then(() => this.sync(force, { scheduled }));
+        return this.active.then(() => this.sync(force, { scheduled, hubEvent }));
       if (force) this.forceNext = true;
       else if (!scheduled) this.runAgain = true;
       if (force || !scheduled) this.retryNow?.();
@@ -1630,7 +1772,12 @@ export class Replica {
     this.syncAbort = new AbortController();
     this.lastChangeAt = Date.now();
     const watchdog = setInterval(() => {
-      if (Date.now() - this.lastChangeAt > NO_PROGRESS_MS) this.suspend();
+      if (Date.now() - this.lastChangeAt <= NO_PROGRESS_MS) return;
+      if (this.focusTurn) {
+        this.focus = null;
+        void this.saveFocus();
+      }
+      this.suspend();
     }, 30000);
     this.folderOutages.clear();
     this.active = (async () => {
@@ -1741,10 +1888,16 @@ export class Replica {
       this.hubAnswered();
       this.cycleAnswered = true;
       const connection = this.client.state().connection;
-      if (!connection?.linked) return;
+      if (!connection?.linked) {
+        await this.dropFocus();
+        return;
+      }
       if (this.scope !== connection.hubId) {
+        await this.dropFocus();
+        this.unsent.clear();
         this.scope = connection.hubId;
         await this.store.set("scope", this.scope);
+        await this.loadFocus();
       }
       if (this.hashesPruned !== this.scope) {
         this.hashCache.clear();
@@ -1756,8 +1909,8 @@ export class Replica {
         );
         this.hashesPruned = this.scope;
       }
-      // Publish identity before potentially long file/photo transfers.
-      await this.report();
+      // Publish identity before potentially long file/photo transfers; a continuation cycle sends totals only at completion.
+      await this.report(undefined, undefined, { unlessSame: this.continuing });
       if (this.paused) return;
       const catalog = this.client.state().catalog;
       if (!catalog.directories || !catalog.pathTransitions)
@@ -1767,9 +1920,12 @@ export class Replica {
       const errors = [];
       const settled = new Set();
       let deferred = false;
-      const folders = (await this.store.folders(this.scope))
+      const remoteBytes = new Map(catalog.volumes.map((v) => [v.id, Number(v.bytes) || 0]));
+      const left = (f) => Math.max(0, (remoteBytes.get(f.id) || 0) - (Number(f.bytes) || 0));
+      const ordered = (await this.store.folders(this.scope))
         .filter((f) => f.selected)
-        .sort((a, b) => Number(!!b.initialized) - Number(!!a.initialized));
+        .sort((a, b) => Number(!!b.initialized) - Number(!!a.initialized) || left(a) - left(b));
+      const folders = [...ordered];
       const turnKey = `syncTurn:${this.scope}`;
       const cutAt = folders.findIndex((f) => f.id === this.syncTurn);
       if (cutAt >= 0) folders.push(...folders.splice(0, cutAt + 1));
@@ -1777,124 +1933,150 @@ export class Replica {
         this.lastFullScan = Date.now();
         await this.store.set(`fullScan:${this.scope}`, this.lastFullScan);
       }
+      if (this.focus && !ordered.some((f) => f.id === this.focus)) this.focus = null;
+      for (const id of this.waiting) if (!ordered.some((f) => f.id === id)) this.waiting.delete(id);
+      if (!this.focus) {
+        const next = ordered.find((f) => this.waiting.has(f.id));
+        if (next) {
+          this.focus = next.id;
+          this.waiting.delete(next.id);
+        }
+      }
+      const round =
+        !this.focus || !this.continuing || this.force || this.roundAsked ||
+        Date.now() >= this.roundAt + this.roundMs;
+      if (round) {
+        this.roundAsked = false;
+        this.roundAt = Date.now();
+      }
+      const focused = folders.find((f) => f.id === this.focus);
+      const visits = round ? [...folders.filter((f) => f !== focused), ...(focused ? [focused] : [])] : [focused];
+      await this.saveFocus();
       const headsAt = Date.now();
       const heads = new Map(
-        folders.map((folder) => [
+        visits.map((folder) => [
           folder.id,
           this.ignoreHead(folder.id).catch((error) => ({ error })),
         ]),
       );
-      for (const folder of folders) {
-        this.check();
-        if (await this.store.get(`removing:${this.scope}:${folder.id}`, false)) {
-          settled.add(folder.id);
-          continue;
-        }
-        await this.matchFingerprint(folder.id);
-        if (!catalog.volumes.some((v) => v.id === folder.id)) {
-          settled.add(folder.id);
-          await this.store.issue(
-            this.scope,
-            folder.id,
-            "This folder is no longer shared by the hub. Export local changes before removing it.",
-          );
-          continue;
-        }
-        const outageIssue = "The hub did not complete this folder's requests. Arca retries it on the next sync.";
-        if (this.folderOutages.get(folder.id) >= FOLDER_OUTAGE_RETRIES) {
-          settled.add(folder.id);
-          errors.push(`${folder.name}: ${folder.issue || outageIssue}`);
-          continue;
-        }
-        if (folders.length > 1 && this.syncTurn !== folder.id) {
-          this.syncTurn = folder.id;
-          await this.store.set(turnKey, folder.id).catch(() => {});
-        }
+      const outageIssue = "The hub did not complete this folder's requests. Arca retries it on the next sync.";
+      const ready = new Map();
+      const settle = (folder) => {
+        settled.add(folder.id);
+        this.waiting.delete(folder.id);
+        this.unsent.delete(folder.id);
+        if (this.focus === folder.id) this.focus = null;
+      };
+      this.rotating = folders.length > 1;
+      const turn = async (folder, down) => {
+        this.focusTurn = folder.id === this.focus;
+        this.focusSince = Date.now();
+        this.downTurn = down;
         this.syncingVolume = folder.id;
-        this.rowIssues.delete(folder.id);
+        if (!down) this.rowIssues.delete(folder.id);
         this.changed();
         let galleryError = null;
         try {
-          this.turnDeadline = Date.now() + 10000;
-          this.turnTransferred = false;
-          const remote = catalog.volumes.find((v) => v.id === folder.id);
-          if (remote.policyError) throw new Error(remote.policyError);
-          const album = galleryConfig(folder);
-          if (album?.mode === "damaged") throw new Error(album.issue);
-          if (album?.mode !== "converting") await this.requireRoot(folder.id);
-          else {
-            await this.files.mkdir(this.files.folder(this.scope, folder.id));
-            // Recover an interrupted removal from the previous build before scanning:
-            // missing working files must not be proposed as shared deletions.
-            for (const row of await this.store.rows(this.scope, folder.id))
-              if (
-                !row.deleted &&
-                !(await this.files.exists(
-                  this.files.work(this.scope, folder.id, row.path),
-                ))
-              )
-                await this.repairMissing(row);
-            await this.store.setGallery(this.scope, folder.id, {
-              ...album,
-              mode: "source",
-            });
-          }
-          this.policy = null;
-          const awaiting = await this.recoverApplying(
-            folder.id,
-            !!folder.initialized,
-          );
-          await this.syncIgnore(
-            folder,
-            Date.now() - headsAt < IGNORE_HEAD_MS ? heads.get(folder.id) : null,
-          );
-          const journal = (await this.store.get(this.journalKey(folder.id), [])) || [];
-          let scanned = false;
-          const inventoryDue =
-            (!this.scheduled && !this.continuing) ||
-            this.force ||
-            Date.now() - (this.lastInventory.get(folder.id) || 0) >= INVENTORY_MS ||
-            (await this.store.pending(this.scope, folder.id)).length > 0;
-          this.inventoryDue.set(folder.id, inventoryDue);
-          if (inventoryDue) {
-            await this.scan(folder);
-            scanned = true;
-            this.lastInventory.set(folder.id, Date.now());
-            await this.store.set(this.inventoryKey(folder.id), Date.now());
-          }
-          this.turnDeadline = Date.now() + 10000;
-          await this.push(folder);
-          // Album uploads run before the download so a large first download cannot starve them.
-          if (galleryConfig(folder)) {
-            this.turnDeadline = Date.now() + 10000;
-            this.turnTransferred = false;
-            try {
-              await this.gallery.cycle(folder);
-            } catch (error) {
-              if (error.code === "SYNC_YIELD") this.moreFolderWork = true;
-              else if (
-                error.code === "SYNC_INTERRUPTED" ||
-                isHubUnreachable(error)
-              )
-                throw error;
-              else galleryError = error;
+          if (!down) {
+            this.startTurn();
+            this.unsent.delete(folder.id);
+            const remote = catalog.volumes.find((v) => v.id === folder.id);
+            if (remote.policyError) throw new Error(remote.policyError);
+            const album = galleryConfig(folder);
+            if (album?.mode === "damaged") throw new Error(album.issue);
+            if (album?.mode !== "converting") await this.requireRoot(folder.id);
+            else {
+              await this.files.mkdir(this.files.folder(this.scope, folder.id));
+              // Restore missing working files before scanning, or the scan proposes them as shared deletions.
+              for (const row of await this.store.rows(this.scope, folder.id))
+                if (
+                  !row.deleted &&
+                  !(await this.files.exists(
+                    this.files.work(this.scope, folder.id, row.path),
+                  ))
+                )
+                  await this.repairMissing(row);
+              await this.store.setGallery(this.scope, folder.id, {
+                ...album,
+                mode: "source",
+              });
             }
+            this.policy = null;
+            const awaiting = await this.recoverApplying(
+              folder.id,
+              !!folder.initialized,
+            );
+            await this.syncIgnore(
+              folder,
+              Date.now() - headsAt < IGNORE_HEAD_MS ? heads.get(folder.id) : null,
+            );
+            const journal = (await this.store.get(this.journalKey(folder.id), [])) || [];
+            let scanned = false;
+            const inventoryDue =
+              (!this.scheduled && !this.continuing) ||
+              this.force ||
+              Date.now() - (this.lastInventory.get(folder.id) || 0) >= INVENTORY_MS ||
+              (await this.store.pending(this.scope, folder.id)).length > 0;
+            this.inventoryDue.set(folder.id, inventoryDue);
+            if (inventoryDue) {
+              await this.scan(folder);
+              scanned = true;
+              this.lastInventory.set(folder.id, Date.now());
+              await this.store.set(this.inventoryKey(folder.id), Date.now());
+            }
+            this.turnDeadline = Date.now() + this.turnMs;
+            await this.push(folder);
+            // Album uploads run before any download so a large download cannot starve them.
+            if (galleryConfig(folder)) {
+              this.startTurn();
+              try {
+                await this.gallery.cycle(folder);
+              } catch (error) {
+                if (error.code === "SYNC_YIELD") {
+                  this.moreFolderWork = true;
+                  if (!this.focus && !this.waiting.size) this.focus = folder.id;
+                  else if (this.focus !== folder.id) this.unsent.add(folder.id);
+                } else if (
+                  error.code === "SYNC_INTERRUPTED" ||
+                  isHubUnreachable(error)
+                )
+                  throw error;
+                else galleryError = error;
+              }
+            }
+            if (this.waiting.has(folder.id)) {
+              this.moreFolderWork = true;
+              if (galleryError) await this.store.issue(this.scope, folder.id, galleryError.message);
+              return;
+            }
+            ready.set(folder.id, { awaiting, scanned, journal, galleryError, policy: this.policy });
+            return;
           }
-          this.turnDeadline = Date.now() + 10000;
-          this.turnTransferred = false;
-          if (awaiting) {
-            for (const row of (
-              await this.store.applying(this.scope, folder.id)
-            ).sort((a, b) => b.path.localeCompare(a.path)))
-              await this.isolated(row, () => this.apply(row, true));
-            this.turnDeadline = Date.now() + 10000;
-            this.turnTransferred = false;
+          const prepared = ready.get(folder.id);
+          galleryError = prepared.galleryError;
+          this.policy = prepared.policy;
+          this.startTurn();
+          if (prepared.awaiting) {
+            const index = await this.aliasIndex(folder.id);
+            try {
+              for (const row of (
+                await this.store.applying(this.scope, folder.id)
+              ).sort((a, b) => b.path.localeCompare(a.path))) {
+                const aliases = index.aliases.get(row.path.toLowerCase()) || [];
+                rememberAlias(index.aliases, row.path);
+                await this.isolated(row, () => this.apply(row, true, aliases));
+              }
+            } finally {
+              await this.resignAliases(folder.id, index);
+            }
+            this.startTurn();
           }
           await this.pull(await this.store.folder(this.scope, folder.id));
-          if (scanned && journal.length)
+          if (prepared.scanned && prepared.journal.length)
             if (isMusicFolder(catalog, folder.id))
-              this.journalCut.set(folder.id, journal.at(-1).seq);
-            else await this.forgetLocal(folder.id, journal.at(-1).seq);
+              this.journalCut.set(folder.id, prepared.journal.at(-1).seq);
+            else await this.forgetLocal(folder.id, prepared.journal.at(-1).seq);
+          if (this.focus === folder.id) this.focus = null;
           const failed = this.rowIssues.get(folder.id);
           if (failed?.length)
             throw new Error(
@@ -1908,22 +2090,30 @@ export class Replica {
             this.folderOutages.delete(folder.id);
             if (galleryError)
               await this.store.issue(this.scope, folder.id, galleryError.message);
-            continue;
+            if (!this.focus && !this.waiting.size) this.focus = folder.id;
+            else if (down && this.focus !== folder.id) this.waiting.add(folder.id);
+            else if (this.focus !== folder.id) this.unsent.add(folder.id);
+            return this.focus === folder.id && down;
           }
           if (this.syncAbort?.signal.aborted) this.check();
           if (e.code === "SYNC_INTERRUPTED") throw e;
           let message = e.message;
           if (isHubUnreachable(e)) {
             if (!(await this.hubStillAnswers())) {
+              this.roundAsked = true;
               this.check();
               throw e;
             }
             const outages = (this.folderOutages.get(folder.id) || 0) + 1;
             this.folderOutages.set(folder.id, outages);
+            if (this.focus === folder.id) {
+              this.focus = null;
+              this.roundAsked = true;
+            }
             if (outages < FOLDER_OUTAGE_RETRIES) {
               this.moreFolderWork = true;
               this.outageRetry = true;
-              continue;
+              return;
             }
             message =
               galleryError?.message ||
@@ -1931,19 +2121,66 @@ export class Replica {
               outageIssue;
           } else if (transientSnapshot(e)) {
             deferred = true;
-            continue;
+            if (this.focus === folder.id) this.focus = null;
+            return;
           }
           await this.store.issue(this.scope, folder.id, message);
-          settled.add(folder.id);
+          settle(folder);
           errors.push(`${folder.name}: ${message}`);
         } finally {
           this.turnDeadline = null;
+          this.focusTurn = this.downTurn = false;
           this.syncingVolume = null;
           this.changed();
         }
+      };
+      try {
+        for (const folder of visits) {
+          this.check();
+          if (await this.store.get(`removing:${this.scope}:${folder.id}`, false)) {
+            settle(folder);
+            continue;
+          }
+          await this.matchFingerprint(folder.id);
+          if (!catalog.volumes.some((v) => v.id === folder.id)) {
+            settle(folder);
+            await this.store.issue(
+              this.scope,
+              folder.id,
+              "This folder is no longer shared by the hub. Export local changes before removing it.",
+            );
+            continue;
+          }
+          if (this.folderOutages.get(folder.id) >= FOLDER_OUTAGE_RETRIES) {
+            settle(folder);
+            errors.push(`${folder.name}: ${folder.issue || outageIssue}`);
+            continue;
+          }
+          await turn(folder, false);
+        }
+        const downs = visits.filter((folder) => ready.has(folder.id));
+        while (downs.length) {
+          this.check();
+          if (await turn(downs.shift(), true)) break;
+        }
+        for (const folder of downs) {
+          const { galleryError } = ready.get(folder.id);
+          if (galleryError) await this.store.issue(this.scope, folder.id, galleryError.message);
+        }
+      } finally {
+        if (this.paused) {
+          this.focus = null;
+          this.waiting.clear();
+        }
+        await this.saveFocus();
       }
+      if (errors.length || deferred || this.outageRetry) this.roundAsked = true;
+      if (this.waiting.size || this.unsent.size) this.moreFolderWork = true;
+      // A folder whose uploads yielded behind the focus must not wait for the round timer once the focus is done.
+      if (this.unsent.size && !this.focus) this.roundAsked = true;
       if (this.syncTurn) {
         this.syncTurn = null;
+        await this.turnMarked;
         await this.store.set(turnKey, null).catch(() => {});
       }
       await this.cleanTransferObjects(this.scope).catch(() => {});

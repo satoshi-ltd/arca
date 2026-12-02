@@ -1243,3 +1243,314 @@ test("a Stop syncing that fails halfway leaves the folder's totals as they were,
   assert.notEqual(seenMidway, null, "the failure happened inside the transaction");
   assert.equal((await f.store.folders(scope))[0].files, 1, "the rollback is what the screen shows");
 });
+
+test("a yielded change-feed pull resumes at the page it reached instead of reading and checking the feed again", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  const { cursor } = await f.store.folder(f.replica.scope, f.volume.id);
+  for (let i = 0; i < 1100; i++) fs.writeFileSync(path.join(f.volume.path, `n${String(i).padStart(4, "0")}.txt`), `note ${i}`);
+  await f.daemon.engine.cycle();
+  const apply = f.replica.apply.bind(f.replica);
+  let checks = 0;
+  f.replica.apply = (row, ...rest) => {
+    if (row.path.startsWith("n")) checks++;
+    return apply(row, ...rest);
+  };
+  yieldEvery(f.replica, 300);
+  f.net.log.length = 0;
+  await f.replica.cycle();
+  const saved = await f.store.snapshotCursor(f.replica.scope, f.volume.id);
+  assert.equal(saved?.feed, true, "the yielded pull keeps its feed position");
+  assert.equal((await f.store.folder(f.replica.scope, f.volume.id)).cursor, cursor, "the cursor waits for the whole pull");
+  let turns = 1;
+  const cycle = f.replica.cycle.bind(f.replica);
+  f.replica.cycle = async () => {
+    turns++;
+    return cycle();
+  };
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(turns, 4);
+  assert.equal(f.net.log.filter((route) => route === "/v1/changes").length, 7, "each turn reads only the page it stopped in and the ones after it, then on to the head once");
+  assert.ok(checks <= 1100 + 3 * 500, `${checks} row checks`);
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null);
+  assert.ok((await f.store.folder(f.replica.scope, f.volume.id)).cursor > cursor);
+  for (const i of [0, 550, 1099]) assert.equal(fs.readFileSync(f.work(`n${String(i).padStart(4, "0")}.txt`), "utf8"), `note ${i}`);
+});
+
+test("a saved change-feed position goes with the events that drop a snapshot position", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(f.volume.path, `n${i}.txt`), `note ${i}`);
+  await f.daemon.engine.cycle();
+  const check = f.replica.checkTransferTurn.bind(f.replica);
+  yieldEvery(f.replica, 3);
+  await f.replica.cycle();
+  assert.equal((await f.store.snapshotCursor(f.replica.scope, f.volume.id))?.feed, true);
+  await f.store.resetCursor(f.replica.scope, f.volume.id);
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null, "a reset cursor drops it");
+  f.replica.checkTransferTurn = check;
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  for (let i = 6; i < 12; i++) fs.writeFileSync(path.join(f.volume.path, `n${i}.txt`), `note ${i}`);
+  await f.daemon.engine.cycle();
+  yieldEvery(f.replica, 3);
+  await f.replica.cycle();
+  assert.equal((await f.store.snapshotCursor(f.replica.scope, f.volume.id))?.feed, true);
+  f.replica.checkTransferTurn = check;
+  await f.replica.unselect(f.volume.id);
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null, "Stop syncing drops it");
+});
+
+test("a saved change-feed position the hub no longer accepts restarts the pull from the cursor once", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  const { cursor } = await f.store.folder(f.replica.scope, f.volume.id);
+  fs.writeFileSync(path.join(f.volume.path, "later.txt"), "later");
+  await f.daemon.engine.cycle();
+  await f.store.saveSnapshotCursor(f.replica.scope, f.volume.id, {
+    feed: true, cursor, after: cursor, through: cursor + 1000, directoryDeletes: [], deferredFiles: [],
+  });
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(fs.readFileSync(f.work("later.txt"), "utf8"), "later");
+  assert.equal((await f.store.folder(f.replica.scope, f.volume.id)).issue, null);
+});
+
+const indexLoads = (f) =>
+  f.queries.filter((sql) => /^SELECT path FROM files WHERE scope=\? AND volume=\?$/.test(sql)).length;
+
+test("a download resumed over several turns loads the folder's case-alias index once", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  for (let i = 0; i < 4; i++) fs.writeFileSync(path.join(f.volume.path, `ep${i}.mp3`), crypto.randomBytes(CHUNK * 2 + 7));
+  await f.daemon.engine.cycle();
+  yieldEvery(f.replica, 3);
+  const cycle = f.replica.cycle.bind(f.replica);
+  let turns = 0;
+  f.replica.cycle = async () => {
+    turns++;
+    return cycle();
+  };
+  f.queries.length = 0;
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.ok(turns >= 4, `${turns} turns`);
+  assert.equal(indexLoads(f), 1, "recovery and every later pull reuse the index while no path was added or removed");
+  for (let i = 0; i < 4; i++) assert.deepEqual(fs.readFileSync(f.work(`ep${i}.mp3`)), fs.readFileSync(path.join(f.volume.path, `ep${i}.mp3`)));
+});
+
+test("a path added while a download waits for its next turn makes the resumed pull read the case-alias index again", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  for (let i = 0; i < 4; i++) fs.writeFileSync(path.join(f.volume.path, `ep${i}.mp3`), crypto.randomBytes(CHUNK * 2 + 7));
+  await f.daemon.engine.cycle();
+  const check = f.replica.checkTransferTurn.bind(f.replica);
+  yieldEvery(f.replica, 3);
+  f.queries.length = 0;
+  await f.replica.cycle();
+  await f.replica.cycle();
+  assert.equal(indexLoads(f), 1, "the next turn reuses it");
+  const known = await f.store.current(f.replica.scope, f.volume.id, "first.txt");
+  await f.store.put(f.replica.scope, { ...known, path: "Notes.TXT", rev: known.rev });
+  await f.replica.cycle();
+  assert.equal(indexLoads(f), 2, "the stored index no longer matches the folder's paths");
+  f.replica.checkTransferTurn = check;
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(indexLoads(f), 2, "each turn re-signs the index after its own writes");
+  for (let i = 0; i < 4; i++) assert.deepEqual(fs.readFileSync(f.work(`ep${i}.mp3`)), fs.readFileSync(path.join(f.volume.path, `ep${i}.mp3`)));
+});
+
+test("a completed pull releases its folder's case-alias index", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  fs.writeFileSync(path.join(f.volume.path, "second.txt"), "second");
+  await f.daemon.engine.cycle();
+  f.queries.length = 0;
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(indexLoads(f), 1, "the pull built the index");
+  assert.equal(f.replica.aliasIndexes.has(`${f.replica.scope}:${f.volume.id}`), false);
+});
+
+test("a hub address change drops saved change-feed positions, so the next pull reads the feed from the cursor", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  const { cursor } = await f.store.folder(f.replica.scope, f.volume.id);
+  fs.writeFileSync(path.join(f.volume.path, "later.txt"), "later");
+  await f.daemon.engine.cycle();
+  const head = (await f.client.api(`/v1/changes?volume=${f.volume.id}&after=0`)).through;
+  assert.ok(head > cursor);
+  await f.store.saveSnapshotCursor(f.replica.scope, f.volume.id, {
+    feed: true, cursor, after: head, through: head, directoryDeletes: [], deferredFiles: [],
+  });
+  await f.replica.relocate("https://fixture.invalid");
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null);
+  const afters = [];
+  const api = f.replica.client.api;
+  f.replica.client.api = (route, ...rest) => {
+    if (route.startsWith("/v1/changes?")) afters.push(Number(new URLSearchParams(route.split("?")[1]).get("after")));
+    return api(route, ...rest);
+  };
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(afters[0], cursor);
+  assert.equal(fs.readFileSync(f.work("later.txt"), "utf8"), "later");
+});
+
+test("a hub address change that fails still drops saved change-feed positions, and no sync starts while it runs", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  const { cursor } = await f.store.folder(f.replica.scope, f.volume.id);
+  await f.store.saveSnapshotCursor(f.replica.scope, f.volume.id, {
+    feed: true, cursor, after: cursor + 5, through: cursor + 5, directoryDeletes: [], deferredFiles: [],
+  });
+  let started = null;
+  f.replica.interactiveClient.relocate = async () => {
+    started = f.replica.sync();
+    throw new Error("The new address did not answer.");
+  };
+  await assert.rejects(f.replica.relocate("https://fixture.invalid"), /did not answer/);
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null);
+  await started;
+  assert.equal(f.replica.active, null);
+  assert.equal(f.replica.relocating, false);
+});
+
+test("a resumed feed sees hub edits, deletions and additions made between turns", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  for (let i = 0; i < 1100; i++) fs.writeFileSync(path.join(f.volume.path, `n${String(i).padStart(4, "0")}.txt`), `note ${i}`);
+  await f.daemon.engine.cycle();
+  const check = f.replica.checkTransferTurn.bind(f.replica);
+  yieldEvery(f.replica, 300);
+  await f.replica.cycle();
+  assert.equal((await f.store.snapshotCursor(f.replica.scope, f.volume.id))?.feed, true);
+  assert.ok(fs.existsSync(f.work("n0000.txt")), "the first page applied");
+  fs.writeFileSync(path.join(f.volume.path, "n0000.txt"), "edited early");
+  fs.writeFileSync(path.join(f.volume.path, "n1099.txt"), "edited late");
+  fs.rmSync(path.join(f.volume.path, "n0001.txt"));
+  fs.rmSync(path.join(f.volume.path, "n1098.txt"));
+  fs.writeFileSync(path.join(f.volume.path, "added.txt"), "added");
+  await f.daemon.engine.cycle();
+  f.replica.checkTransferTurn = check;
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(fs.readFileSync(f.work("n0000.txt"), "utf8"), "edited early");
+  assert.equal(fs.readFileSync(f.work("n1099.txt"), "utf8"), "edited late");
+  assert.equal(fs.existsSync(f.work("n0001.txt")), false);
+  assert.equal(fs.existsSync(f.work("n1098.txt")), false);
+  assert.equal(fs.readFileSync(f.work("added.txt"), "utf8"), "added");
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null);
+  const head = (await f.client.api(`/v1/changes?volume=${f.volume.id}&after=0`)).through;
+  assert.equal((await f.store.folder(f.replica.scope, f.volume.id)).cursor, head);
+});
+
+test("a failure other than a lost hub on resume clears the saved position", async (t) => {
+  const f = await phone(t);
+  fs.writeFileSync(path.join(f.volume.path, "first.txt"), "first");
+  await f.select();
+  await f.replica.sync();
+  const { cursor } = await f.store.folder(f.replica.scope, f.volume.id);
+  await f.store.saveSnapshotCursor(f.replica.scope, f.volume.id, {
+    feed: true, cursor, after: cursor, through: cursor, directoryDeletes: [],
+    deferredFiles: [{ volume: f.volume.id, path: "../evil", rev: cursor, hash: "a".repeat(64), size: 1 }],
+  });
+  await f.replica.sync();
+  assert.match(f.replica.error, /Could not sync 1 file: \.\.\/evil/);
+  assert.match((await f.store.folder(f.replica.scope, f.volume.id)).issue, /\.\.\/evil/);
+  assert.equal(await f.store.snapshotCursor(f.replica.scope, f.volume.id), null);
+});
+
+test("continuation cycles publish the device report only when more than its totals changed", async (t) => {
+  const f = await phone(t);
+  for (let i = 0; i < 4; i++) fs.writeFileSync(path.join(f.volume.path, `ep${i}.mp3`), crypto.randomBytes(CHUNK * 2 + 7));
+  await f.select();
+  yieldEvery(f.replica, 3);
+  const cycle = f.replica.cycle.bind(f.replica);
+  let turns = 0;
+  f.replica.cycle = async () => {
+    if (++turns === 3) await f.store.set("name", "Renamed offline");
+    return cycle();
+  };
+  f.net.log.length = 0;
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.ok(turns >= 4, `${turns} turns`);
+  assert.equal(f.net.log.filter((route) => route === "/v1/machine-report").length, 3, "the first cycle, the new name and the completion");
+  const roster = await f.client.api("/v1/machines");
+  assert.equal(roster.machines.find((m) => !m.isHub).name, "Renamed offline");
+});
+
+test("a cycle marks a folder's turn only once it transfers", async (t) => {
+  const f = await phone(t);
+  const others = ["Notes", "Books"].map((name) => f.daemon.engine.store.addVolume(name));
+  fs.writeFileSync(path.join(others[0].path, "note.txt"), "note");
+  await f.select();
+  for (const volume of others) await f.replica.select(f.client.state().catalog.volumes.find((v) => v.id === volume.id));
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  const marks = [];
+  const real = f.store.db;
+  f.store.db = new Proxy(real, {
+    get(target, key) {
+      if (key !== "runAsync") return target[key];
+      return (sql, ...values) => {
+        if (/INTO settings/.test(sql) && String(values[0]).startsWith("syncTurn:")) marks.push(values[1]);
+        return target.runAsync(sql, ...values);
+      };
+    },
+  });
+  await f.replica.sync(false, { scheduled: true });
+  assert.deepEqual(marks, [], "nothing transferred");
+  fs.writeFileSync(path.join(others[1].path, "book.txt"), "book");
+  await f.daemon.engine.cycle();
+  await f.replica.sync(false, { scheduled: true });
+  f.store.db = real;
+  assert.equal(marks.length, 2, "one mark for the download and one clear");
+  assert.equal(JSON.parse(marks[0]), others[1].id);
+  assert.equal(await f.store.get(`syncTurn:${f.replica.scope}`), null);
+});
+
+test("a run suspended before its first transfer still passes the turn to the next folder", async (t) => {
+  const f = await phone(t);
+  const others = ["Notes", "Books"].map((name) => f.daemon.engine.store.addVolume(name));
+  await f.select();
+  for (const volume of others) await f.replica.select(f.client.state().catalog.volumes.find((v) => v.id === volume.id));
+  await f.replica.sync();
+  assert.equal(f.replica.error, null);
+  assert.equal(await f.store.get(`syncTurn:${f.replica.scope}`), null);
+  const scan = f.replica.scan.bind(f.replica);
+  let suspended = null;
+  f.replica.scan = async (folder) => {
+    if (!suspended) {
+      suspended = f.replica.syncingVolume;
+      f.replica.suspend();
+    }
+    return scan(folder);
+  };
+  await f.replica.sync();
+  await f.replica.turnMarked;
+  assert.ok(suspended);
+  assert.equal(f.replica.syncTurn, suspended);
+  assert.equal(await f.store.get(`syncTurn:${f.replica.scope}`), suspended);
+});

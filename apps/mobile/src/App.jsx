@@ -833,7 +833,7 @@ export default function App() {
             if (engine.current) engine.current.eventsHealthyAt = Date.now();
             if (next.cursor !== cursor || engine.current?.hubUnavailable) {
               cursor = next.cursor;
-              void engine.current?.sync(false, { scheduled: true });
+              void engine.current?.sync(false, { scheduled: true, hubEvent: true });
             }
           } catch {
             // The ordinary scheduler remains the fallback for connection failures.
@@ -4853,7 +4853,7 @@ export default function App() {
                             const r = engine.current;
                             r.stop();
                             if (r.active) await r.active;
-                            await client.relocate(hubURL, await r.relocationChecks());
+                            await r.relocate(hubURL);
                             setSheet(null);
                             if (!status.paused) startSync();
                           },

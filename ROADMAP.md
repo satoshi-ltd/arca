@@ -1,6 +1,6 @@
 # Arca roadmap
 
-Updated 2026-11-25 · Phase 1 release.
+Updated 2026-12-02 · Phase 1 release.
 
 This is the task pool. [SPEC.md](SPEC.md) owns current state, contracts, operations and the design system; [CHANGELOG.md](CHANGELOG.md) records what each version shipped; [AGENTS.md](AGENTS.md) defines the autonomous workflow that consumes this file.
 
