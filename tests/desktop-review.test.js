@@ -385,7 +385,7 @@ test("the player shows a busy mark, labelled skips and M, F and arrow keys; the 
 test("Quick Look says Details, explains a missing preview and the Files list hints Space", () => {
   const app = source("app.js");
   assert.match(app, /data-ql="open">Details<\/button>/);
-  assert.match(app, /<span class="tag">↵<\/span>Details<\/span>/);
+  assert.match(app, /\$\{keyChip\("↵"\)\}Details<\/span>/);
   assert.match(app, /No preview for this file type\./);
   assert.match(app, /Preview unavailable\./);
   assert.match(app, /<p class="hint">Space to preview<\/p>/);

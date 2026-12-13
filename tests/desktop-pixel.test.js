@@ -41,7 +41,7 @@ test("desktop text lines are whole pixels: no fractional multiplier and every si
   assert.match(rule(".row-main"), /line-height: var\(--text-row-line\);/);
   assert.match(rule(".row-main p"), /line-height: var\(--text-body-line\);/);
   assert.match(rule(".mono,\ncode"), /line-height: var\(--text-caption-line\);/);
-  assert.match(rule(".tray-menu kbd"), /font: var\(--text-caption\) \/ var\(--text-caption-line\) var\(--font-mono\);/);
+  assert.match(rule("kbd.key"), /font: var\(--text-caption\) \/ var\(--key-size\) var\(--font-mono\);/);
   assert.match(rule(".device-cell"), /line-height: var\(--text-caption-line\);/);
   assert.match(rule(".update-mark"), /height: var\(--text-body-line\);/);
   assert.match(rule(".role-card strong"), /display: block;/);

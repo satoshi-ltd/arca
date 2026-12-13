@@ -274,6 +274,10 @@ A fix lands only for a cost the measurement shows.
   `bug · agent · low` · medium
   Desktop: "Create a shared folder on hub <name>" and "Path on <name>" use the hub's configured name, "Stop syncing on this hub?" does not name the folder, Connect stacks three hints under one field, Restore says "rev" and "sha", a video in a gallery is called a photo, and a folder's "Last change" shows the last saved version after a deletion (rename it "Last saved version"). Phone: "Photos deleted" for one photo or a video, "Originals stay in Photos" in a folder with no linked album, "File renamed" and "Diagnostics copied" toasts against Quiet successes, Up next counts "tracks" for episodes. Deleting with history Off says it cannot be undone. The wording is part of the approval. Accept: each string follows SPEC's rules and is pinned by a string test; SPEC settles the hub-name rule, which §5 Offline contradicts; the kit pages match.
 
+- **A11Y-REDUCED-MOTION** — Every desktop and web animation respects reduced motion
+  `bug · agent · normal` · small
+  Idea. `style.css` has 21 animations and 14 transitions but only five `prefers-reduced-motion: reduce` blocks (busy marks, the brand draw, notices, music bars, video bars); the JS `animate` helpers already check it. Sliding, scaling and looping CSS motion still plays for someone who asked the system for less. Accept: under reduced motion every CSS animation and transition is removed or reduced to an opacity change of at most `--motion-fast`, with a test that scans `style.css` for animations and transitions outside such a rule; SPEC §9's motion section says so.
+
 ### Low priority
 
 - **ROLLBACK-CLIENTS** — The phone and the full backup notice a hub that went back in time

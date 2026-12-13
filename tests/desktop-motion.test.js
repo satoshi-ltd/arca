@@ -32,7 +32,7 @@ async function until(check) {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const base = { selected: 1, sync: { state: "synced", lastCompleted: new Date().toISOString() }, conflicts: 0, files: 20, bytes: 2048 };
 
-async function boot(t, { reduced = false, answers = {}, asyncClose = false, volumes = [{ ...base, id: "documents", name: "documents" }, { ...base, id: "notes", name: "notes" }, { ...base, id: "photos", name: "photos" }] } = {}) {
+async function boot(t, { reduced = false, lucide = false, answers = {}, asyncClose = false, volumes = [{ ...base, id: "documents", name: "documents" }, { ...base, id: "notes", name: "notes" }, { ...base, id: "photos", name: "photos" }] } = {}) {
   const dom = new JSDOM(html, { runScripts: "outside-only", url: "http://tauri.localhost" });
   const w = dom.window;
   const pending = new Set();
@@ -121,6 +121,7 @@ async function boot(t, { reduced = false, answers = {}, asyncClose = false, volu
     },
     event: { listen: async () => () => {}, emit: async () => {} },
   };
+  if (lucide) w.eval(source("vendor/lucide.js"));
   w.eval(`(async()=>{${script}\nwindow.noticeStore = noticeStore;})()`);
   ui.$ = (selector) => w.document.querySelector(selector);
   ui.$$ = (selector) => [...w.document.querySelectorAll(selector)];
@@ -135,6 +136,236 @@ async function folderPage(ui) {
   await until(() => ui.$(".heading-actions .folder-actions-menu") && ui.idle());
   return ui.$(".heading-actions .folder-actions-menu");
 }
+
+const EXIT_EASE = "cubic-bezier(0.4,0,0.6,1)";
+const curve = (options) => options.easing.replace(/\s/g, "");
+
+test("exits leave on their own curve while entries and the photo Info entry keep theirs", () => {
+  assert.match(tokens, /--motion-exit-ease: cubic-bezier\(0\.4, 0, 0\.6, 1\);/);
+  assert.match(app, /const animation = element\.animate\(frames, \{ duration, easing: motionExitEase\(\), fill: "forwards" \}\);/);
+  assert.match(app, /duration: motionDuration\(open \? "--motion-enter" : "--motion-exit"\),\s*easing: open \? motionEase\(\) : motionExitEase\(\),/);
+});
+
+test("check draw tokens collapse under reduced motion", () => {
+  assert.match(tokens, /--motion-check-draw: 300ms;\s*--motion-check-settle: 220ms;\s*--motion-check-ease: cubic-bezier\(0\.34, 1\.35, 0\.64, 1\);\s*--motion-check-scale: 1\.04;/);
+  const reduced = tokens.slice(tokens.indexOf("@media (prefers-reduced-motion: reduce)"));
+  assert.match(reduced, /--motion-check-draw: 0ms;\s*--motion-check-settle: 0ms;\s*--motion-check-scale: 1;/);
+});
+
+const visible = (ui) => Object.defineProperty(ui.w.document, "hidden", { configurable: true, value: false });
+const poll = async (ui) => {
+  for (const each of ui.polls) await each();
+};
+
+test("the sidebar heading draws its tick and settles once when it turns Up to date, never at first sight or on a refresh already Up to date", async (t) => {
+  const ui = await boot(t, { lucide: true });
+  visible(ui);
+  assert.equal(ui.$("#connection").textContent, "Checking sync");
+  assert.equal(ui.running(ui.$("#connection svg")).length, 0);
+  ui.status.lastSync = new Date().toISOString();
+  await poll(ui);
+  assert.equal(ui.$("#connection").textContent, "Up to date");
+  const glyph = ui.$("#connection > svg");
+  const tick = glyph.querySelector(":scope > path");
+  assert.equal(glyph.querySelector("circle") !== null, true, "the circle is whole from the first frame");
+  const [draw] = ui.running(tick);
+  assert.equal(tick.getAttribute("pathLength"), "1");
+  assert.deepEqual(JSON.parse(JSON.stringify(draw.frames)).map((frame) => frame.strokeDashoffset), [1, 0]);
+  assert.equal(draw.options.duration, 300);
+  const [settle] = ui.running(glyph);
+  assert.equal(settle.options.duration, 220);
+  assert.equal(settle.options.delay, 300, "the settle follows the draw");
+  assert.deepEqual([...settle.frames.map((frame) => frame.transform)], ["scale(1)", "scale(1.04)", "scale(1)"]);
+  assert.equal(settle.frames[0].easing.replace(/\s/g, ""), "cubic-bezier(0.34,1.35,0.64,1)");
+  assert.ok(settle.frames.every((frame) => Object.keys(frame).every((key) => ["transform", "easing", "offset"].includes(key))), "only transform animates");
+  await ui.finishAll();
+  await poll(ui);
+  assert.equal(ui.$("#connection").textContent, "Up to date");
+  assert.equal(ui.running(ui.$("#connection > svg")).length + ui.running(ui.$("#connection > svg > path")).length, 0, "a refresh that was already Up to date stays still");
+});
+
+test("an open folder's Status draws its check when it turns Up to date, not when the folder opens already synced", async (t) => {
+  const syncing = { ...base, sync: { state: "syncing" } };
+  const ui = await boot(t, { lucide: true, volumes: [{ ...syncing, id: "documents", name: "documents" }, { ...base, id: "notes", name: "notes" }] });
+  visible(ui);
+  await folderPage(ui);
+  await wait(40);
+  assert.ok(!ui.$("#content .stat-status").classList.contains("ok"));
+  ui.status.volumes[0].sync = { state: "synced", lastCompleted: new Date().toISOString() };
+  await poll(ui);
+  await until(() => ui.$("#content .stat-status.ok > svg > path") && ui.running(ui.$("#content .stat-status.ok > svg > path")).length);
+  assert.equal(ui.running(ui.$("#content .stat-status > svg > path"))[0].options.duration, 300);
+  await ui.finishAll();
+  ui.$(".detail-head .back").click();
+  await until(() => ui.$('.folder-card[data-id="notes"]') && ui.idle());
+  await wait(40);
+  ui.$('.folder-card[data-id="notes"]').click();
+  await until(() => ui.$("#content .stat-status.ok > svg") && ui.idle());
+  await wait(40);
+  assert.equal(ui.running(ui.$("#content .stat-status > svg > path")).length, 0, "opening a folder that is already synced draws nothing");
+});
+
+test("with reduced motion Up to date shows the final check at once", async (t) => {
+  const ui = await boot(t, { lucide: true, reduced: true });
+  visible(ui);
+  ui.status.lastSync = new Date().toISOString();
+  await poll(ui);
+  assert.equal(ui.$("#connection").textContent, "Up to date");
+  assert.equal(ui.running(ui.$("#connection > svg")).length + ui.running(ui.$("#connection > svg > path")).length, 0);
+});
+
+test("a gallery before its first photo shows a day line and two rows of skeleton tiles, and the busy grid returns only under loaded photos", async (t) => {
+  const pages = [];
+  const page = () => {
+    let resolve;
+    const promise = new Promise((done) => (resolve = done));
+    pages.push({ promise, resolve });
+    return promise;
+  };
+  t.after(() => pages.forEach((entry) => entry.resolve({ items: [], next: null })));
+  const ui = await boot(t, {
+    volumes: [{ ...base, id: "documents", name: "documents" }, { ...base, id: "photos", name: "photos", gallery: true }],
+    answers: {
+      "/v1/gallery/": () => ({}),
+      "/v1/gallery?": () => page(),
+    },
+  });
+  ui.$('.folder-card[data-id="photos"]').click();
+  await until(() => ui.$("#photo-gallery") && pages.length);
+  const skeleton = ui.$("#photo-gallery .photo-days > .photo-skeleton");
+  assert.ok(skeleton, "the skeleton holds the gallery's place");
+  assert.equal(skeleton.getAttribute("role"), "status");
+  assert.equal(skeleton.getAttribute("aria-label"), "Loading gallery");
+  assert.equal(skeleton.getAttribute("aria-busy"), "true");
+  assert.ok(skeleton.matches(".photo-day") && skeleton.querySelector(":scope > h2 > .scaffold-line"), "a day heading line");
+  assert.ok(skeleton.querySelectorAll(".photo-flow > .photo-thumb").length >= 8, "empty tiles on the photo flow");
+  assert.equal(ui.$("#photo-gallery .busy-grid"), null, "no lone busy grid before the first photo");
+  assert.equal(ui.$(".photo-more").hasAttribute("aria-label"), false);
+  pages[0].resolve({ items: [{ path: "a.jpg", hash: "h-a", date: "2024-05-01T10:00:00Z", kind: "image", cursor: "c1", width: 4, height: 3 }], next: "c1" });
+  await until(() => ui.$(".photo-thumb[data-photo]"));
+  assert.equal(ui.$(".photo-skeleton"), null, "the first photos replace the skeleton");
+  await until(() => pages.length > 1);
+  assert.ok(ui.$(".photo-more .busy-grid"), "the next page still loads under the busy grid");
+  assert.equal(ui.$(".photo-more").getAttribute("aria-label"), "Loading photos");
+  assert.match(style, /\.scaffold-line::after,\s*\.scaffold-mark::after,\s*\.photo-skeleton \.photo-thumb::after \{[^}]*background: linear-gradient\(90deg, transparent, var\(--skeleton-sheen\), transparent\);[^}]*transform: translateX\(-100%\);[^}]*animation: skeleton-sweep var\(--skeleton-sweep\) ease-in-out infinite;/);
+  assert.match(style, /@keyframes skeleton-sweep \{\s*to \{\s*transform: translateX\(100%\);\s*\}\s*\}/, "the band moves by transform only");
+  assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*\.scaffold-line::after,\s*\.scaffold-mark::after,\s*\.photo-skeleton \.photo-thumb::after \{\s*display: none;/, "reduced motion leaves the skeleton still");
+  assert.match(tokens, /--skeleton-sweep: 1600ms;/);
+  assert.match(tokens, /:root \{[\s\S]*--skeleton-sheen: color-mix\(in srgb, var\(--ink\) 6%, transparent\);[\s\S]*\[data-theme="dark"\] \{[\s\S]*--skeleton-sheen: color-mix\(in srgb, var\(--ink\) 7%, transparent\);/);
+});
+
+const galleryVolumes = [{ ...base, id: "documents", name: "documents" }, { ...base, id: "photos", name: "photos", gallery: true }];
+const emptyText = (ui) => ui.$("#photo-gallery .photo-days")?.textContent || "";
+
+test("returning to a gallery with no photos shows No photos yet instead of the skeleton", async (t) => {
+  const ui = await boot(t, { volumes: galleryVolumes, answers: { "/v1/gallery/": () => ({}), "/v1/gallery?": () => ({ items: [], next: null }) } });
+  ui.$('.folder-card[data-id="photos"]').click();
+  await until(() => /No photos yet/.test(emptyText(ui)) && ui.idle());
+  const reads = ui.calls.filter((call) => call.includes("/v1/gallery?")).length;
+  ui.$('[data-action="gallery-mode"]').click();
+  await until(() => !ui.$("#photo-gallery") && ui.idle());
+  ui.$('[data-action="gallery-mode"]').click();
+  await until(() => ui.$("#photo-gallery") && ui.idle());
+  await wait(40);
+  assert.equal(ui.$(".photo-skeleton"), null, "no Loading gallery status is left behind");
+  assert.match(emptyText(ui), /No photos yet/);
+  assert.equal(ui.calls.filter((call) => call.includes("/v1/gallery?")).length, reads, "a finished saved view reads nothing again");
+});
+
+test("returning to a gallery whose photos were all deleted shows No photos yet", async (t) => {
+  const item = { path: "a.jpg", hash: "h-a", date: "2024-05-01T10:00:00Z", kind: "image", cursor: "c1", width: 4, height: 3 };
+  const ui = await boot(t, { volumes: galleryVolumes, answers: { "/v1/gallery/": () => ({}), "/v1/gallery?": () => ({ items: [item], next: null }) } });
+  ui.$('.folder-card[data-id="photos"]').click();
+  await until(() => ui.$(".photo-thumb[data-photo]") && ui.idle());
+  ui.$('[data-action="gallery-mode"]').click();
+  await until(() => !ui.$("#photo-gallery") && ui.idle());
+  item.deleted = true;
+  ui.$('[data-action="gallery-mode"]').click();
+  await until(() => ui.$("#photo-gallery") && ui.idle());
+  await wait(40);
+  assert.equal(ui.$(".photo-skeleton"), null);
+  assert.match(emptyText(ui), /No photos yet/);
+});
+
+test("a gallery refresh that finds every photo gone shows No photos yet", async (t) => {
+  let items = [{ path: "a.jpg", hash: "h-a", date: "2024-05-01T10:00:00Z", kind: "image", cursor: "c1", width: 4, height: 3 }];
+  const ui = await boot(t, { volumes: galleryVolumes, answers: { "/v1/gallery/": () => ({}), "/v1/gallery?": () => ({ items, next: null }) } });
+  visible(ui);
+  ui.$('.folder-card[data-id="photos"]').click();
+  await until(() => ui.$(".photo-thumb[data-photo]") && ui.idle());
+  items = [];
+  ui.w.document.dispatchEvent(new ui.w.Event("visibilitychange"));
+  await until(() => !ui.$(".photo-thumb[data-photo]"));
+  await wait(40);
+  assert.match(emptyText(ui), /No photos yet/);
+});
+
+test("scrolling the gallery while its skeleton is up skips the skeleton section", async (t) => {
+  const pages = [];
+  t.after(() => pages.forEach((resolve) => resolve({ items: [], next: null })));
+  const ui = await boot(t, { volumes: galleryVolumes, answers: { "/v1/gallery/": () => ({}), "/v1/gallery?": () => new Promise((resolve) => pages.push(resolve)) } });
+  const errors = [];
+  ui.w.addEventListener("error", (event) => errors.push(event.error));
+  ui.$('.folder-card[data-id="photos"]').click();
+  await until(() => ui.$("#photo-gallery .photo-skeleton") && pages.length);
+  ui.$("#photo-gallery .photo-skeleton").getBoundingClientRect = () => ({ top: 0, bottom: 10000, left: 0, right: 100, width: 100, height: 10000 });
+  ui.$("#photo-gallery").closest(".page").dispatchEvent(new ui.w.Event("scroll"));
+  assert.deepEqual(errors, []);
+  assert.ok(ui.$("#photo-gallery .photo-skeleton"));
+  assert.equal(ui.$(".photo-skeleton > h2").getAttribute("aria-hidden"), "true", "the skeleton's day line is no empty heading");
+});
+
+test("a repeated sidebar update keeps the drawing tick node", async (t) => {
+  const ui = await boot(t, { lucide: true });
+  visible(ui);
+  ui.status.lastSync = new Date().toISOString();
+  await poll(ui);
+  const glyph = ui.$("#connection > svg");
+  assert.equal(ui.running(glyph).length, 1);
+  const changes = [];
+  const rewrites = new ui.w.MutationObserver((records) => changes.push(...records.map((record) => record.type)));
+  rewrites.observe(ui.$("#connection"), { childList: true, attributes: true });
+  ui.$('nav [data-view="devices"]').click();
+  await until(() => ui.idle());
+  await poll(ui);
+  changes.push(...rewrites.takeRecords().map((record) => record.type));
+  assert.deepEqual(changes, [], "an unchanged label, icon and tone rewrite nothing");
+  assert.equal(ui.$("#connection > svg"), glyph, "the same svg keeps drawing");
+  assert.equal(ui.running(glyph).length, 1);
+});
+
+test("a folder page re-rendered during its check draw keeps the drawing svg and does not replay it", async (t) => {
+  const syncing = { ...base, sync: { state: "syncing" } };
+  const ui = await boot(t, { lucide: true, volumes: [{ ...syncing, id: "documents", name: "documents" }] });
+  visible(ui);
+  await folderPage(ui);
+  await wait(40);
+  ui.status.volumes[0].sync = { state: "synced", lastCompleted: new Date().toISOString() };
+  await poll(ui);
+  await until(() => ui.$("#content .stat-status.ok > svg > path") && ui.running(ui.$("#content .stat-status.ok > svg > path")).length);
+  const glyph = ui.$("#content .stat-status > svg");
+  const strong = glyph.parentElement;
+  const draws = () => ui.$$("#content .stat-status svg, #content .stat-status svg > path").flatMap((el) => ui.running(el));
+  ui.status.volumes[0].files = 21;
+  await poll(ui);
+  await until(() => !strong.isConnected);
+  await wait(40);
+  assert.equal(ui.$("#content .stat-status > svg"), glyph, "the drawing svg moves into the new Status");
+  assert.equal(draws().length, 2, "the draw and settle continue, none replayed");
+});
+
+test("the tooltip separates its label from the key chip and the active Search row lifts its ↵ chip", async (t) => {
+  const ui = await boot(t);
+  const button = ui.w.document.createElement("button");
+  button.dataset.tooltip = "Info";
+  button.setAttribute("aria-keyshortcuts", "Meta+i Control+i");
+  ui.w.document.body.append(button);
+  button.dispatchEvent(new ui.w.MouseEvent("pointerover", { bubbles: true }));
+  await until(() => ui.$(".tooltip"));
+  assert.equal(ui.$(".tooltip").textContent, "Info Ctrl I");
+  assert.match(style, /\.pal-active \.pal-go \.key \{[^}]*background: var\(--surface\);/);
+  assert.match(style, /\.pal-active \{\s*background: var\(--press\);/);
+});
 
 test("motion tokens add the fast exit and the tooltip hold, collapse under reduced motion and leave no notice duration", () => {
   assert.match(tokens, /--motion-exit-fast:\s*80ms;/);
@@ -181,6 +412,7 @@ test("a ⋯ menu leaves over 80 ms inert, reopening reverses it, arrows move bet
   assert.equal(panel.inert, true);
   const [exit] = ui.running(panel);
   assert.equal(exit.options.duration, 80);
+  assert.equal(curve(exit.options), EXIT_EASE, "a popover leaves on the exit curve");
   assert.deepEqual(JSON.parse(JSON.stringify(exit.frames)), [{ opacity: 1 }, { opacity: 0 }]);
   summary.click();
   assert.equal(exit.reversed, true, "reopening during the exit reverses it");
@@ -218,8 +450,11 @@ test("a dialog leaves over 140 ms with its backdrop, inert, and returns focus to
   const exits = ui.running(dialog);
   const body = exits.find((animation) => !animation.options.pseudoElement);
   assert.equal(body.options.duration, 140);
+  assert.equal(curve(body.options), EXIT_EASE);
   assert.deepEqual(JSON.parse(JSON.stringify(body.frames)), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(0.985)" }]);
-  assert.equal(exits.find((animation) => animation.options.pseudoElement === "::backdrop").options.duration, 140);
+  const backdrop = exits.find((animation) => animation.options.pseudoElement === "::backdrop");
+  assert.equal(backdrop.options.duration, 140);
+  assert.equal(curve(backdrop.options), EXIT_EASE, "the backdrop fades on the same exit curve");
   await ui.finishAll();
   assert.equal(dialog.open, false);
   assert.equal(ui.w.document.activeElement, menu.querySelector("summary"));
@@ -350,10 +585,12 @@ test("a removed folder fades before the rows below rise", async (t) => {
   assert.equal(ghost.dataset.id, "notes");
   assert.equal(ghost.inert, true);
   assert.equal(ui.running(ghost).at(-1).options.duration, 140);
+  assert.equal(curve(ui.running(ghost).at(-1).options), EXIT_EASE, "a leaving row fades on the exit curve");
   assert.deepEqual(JSON.parse(JSON.stringify(ui.running(ghost).at(-1).frames)), [{ opacity: 1 }, { opacity: 0 }]);
   const follower = ui.$('.folder-card[data-id="photos"]:not(.row-leaving)');
   const rise = ui.running(follower).at(-1);
   assert.equal(rise.options.duration, 280, "the rows below wait for the fade, then rise");
+  assert.equal(curve(rise.options), "cubic-bezier(0.2,0.8,0.2,1)", "closing the gap keeps the change curve");
   assert.deepEqual([...rise.frames.map((frame) => frame.transform)], ["translate(0px, 50px)", "translate(0px, 50px)", "none"]);
   await ui.finishAll();
   assert.equal(ui.$(".row-leaving"), null);
@@ -390,6 +627,43 @@ test("⌘K leaves with the dialog role on Escape and reopening during the exit r
   await ui.finishAll();
   assert.equal(dialog.open, true);
   assert.equal(ui.w.document.activeElement, dialog.querySelector(".pal-input"));
+});
+
+test("every shortcut in Search and Quick Look is one key chip with the platform's modifier only", async (t) => {
+  const ui = await boot(t);
+  ui.key("k", { metaKey: true }, ui.w.document.body);
+  await until(() => ui.$("#palette")?.open);
+  const chips = (selector) => ui.$$(`${selector} kbd.key`).map((chip) => chip.textContent);
+  assert.deepEqual(chips("#palette .pal-field"), ["esc"]);
+  assert.deepEqual(chips("#palette .pal-foot"), ["↑", "↓", "↵", "Ctrl ↵", "esc"], "off Apple the modifier reads Ctrl, in the same chip as its key");
+  assert.equal(ui.$$("#palette .tag").length, 0, "no palette hint is a tag any more");
+  assert.equal(ui.$(".palette-open .palette-key").tagName, "KBD");
+  assert.equal(ui.$(".palette-open .palette-key").textContent, "Ctrl K");
+  assert.match(app, /<div class="ql-foot"><span class="ql-hint">\$\{keyChip\("←"\)\}\$\{keyChip\("→"\)\}Previous and next<\/span><span class="ql-hint">\$\{keyChip\("Space"\)\}Close<\/span>/);
+  assert.match(style, /\nkbd\.key \{[^}]*min-width: var\(--key-size\);[^}]*height: var\(--key-size\);[^}]*padding: 0 var\(--space-1\);[^}]*border-radius: var\(--key-radius\);[^}]*background: var\(--press\);[^}]*box-shadow: inset 0 -1px 0 var\(--line\);[^}]*color: var\(--soft\);/);
+  assert.match(style, /\n\.tooltip kbd\.key \{[^}]*background: color-mix\(in srgb, var\(--surface\) 16%, transparent\);[^}]*box-shadow: none;[^}]*color: var\(--surface\);/);
+  assert.doesNotMatch(style, /dialog\.palette \.tag|\.tray-menu kbd \{/, "the old key looks are gone");
+  assert.match(tokens, /--key-size: 20px;\s*--key-radius: 4px;/);
+});
+
+test("a tooltip names its control in text and appends the platform's shortcut chip from aria-keyshortcuts", async (t) => {
+  const ui = await boot(t);
+  const button = ui.w.document.createElement("button");
+  button.className = "icon-button";
+  button.dataset.tooltip = "Info";
+  button.setAttribute("aria-label", "Photo information");
+  button.setAttribute("aria-keyshortcuts", "Meta+i Control+i");
+  ui.w.document.body.append(button);
+  button.dispatchEvent(new ui.w.MouseEvent("pointerover", { bubbles: true }));
+  await until(() => ui.$(".tooltip"));
+  const tip = ui.$(".tooltip");
+  assert.equal(tip.firstChild.nodeType, 3, "the description starts as plain text");
+  assert.equal(tip.firstChild.textContent, "Info");
+  assert.equal(tip.querySelector("kbd.key").textContent, "Ctrl I");
+  assert.equal(tip.querySelectorAll("kbd").length, 1, "one chip for the one shortcut of this platform");
+  assert.equal(button.getAttribute("aria-describedby"), tip.id);
+  assert.match(app, /\$\("\.photo-info-toggle"\)\.dataset\.tooltip = "Info";/);
+  assert.doesNotMatch(app, /⌘I \/ Ctrl\+I/);
 });
 
 const pressPalette = (ui, key, init = {}) => ui.key(key, init, ui.$("#palette .pal-input") || ui.w.document.body);
@@ -525,6 +799,32 @@ async function confirmDelete(ui) {
   await until(() => ui.$("#background-dialog") && ui.$("#dialog").open && ui.$("#submit-dialog")?.textContent === "Delete");
   ui.$("#dialog-form").requestSubmit();
 }
+
+test("deleting the last shown photo while the folder still indexes keeps Preparing photos instead of No photos yet", async (t) => {
+  const items = [photo("a.jpg", "20")];
+  const deleted = new Set();
+  const ui = await boot(t, {
+    volumes: [{ ...base, id: "photos", name: "photos", gallery: true }],
+    answers: {
+      "/v1/gallery/delete": (args) => {
+        deleted.add(args.body.path);
+        return { paths: [args.body.path], rows: [{ path: args.body.path, rev: 2 }] };
+      },
+      "/v1/gallery?": () => ({ indexing: true, items: items.filter((item) => !deleted.has(item.path)), next: null, previous: null, days: {}, timeline: [], undated: { count: 0, videos: 0, rev: 0 } }),
+      "/v1/gallery/preview": () => ({ data: "data:image/png;base64,AAAA" }),
+      "/v1/gallery/info": () => ({}),
+      "/v1/gallery/memories": () => ({ items: [] }),
+      "/v1/gallery/periods": () => ({ periods: [] }),
+    },
+  });
+  ui.$('.folder-card[data-id="photos"]').click();
+  await until(ui.settled(() => ui.$(".photo-thumb[data-photo] .photo-open")));
+  await openViewer(ui, 0);
+  await confirmDelete(ui);
+  await until(() => deleted.size && !ui.$(".photo-thumb[data-photo]"));
+  await wait(40);
+  assert.doesNotMatch(emptyText(ui), /No photos yet/);
+});
 
 test("double-clicking the photo in the viewer zooms it and a second double click shows it whole, and the next photo opens unzoomed", async (t) => {
   const ui = await viewerGallery(t, [photo("a.jpg", "20"), photo("b.jpg", "19")]);

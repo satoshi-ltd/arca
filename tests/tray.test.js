@@ -290,8 +290,8 @@ test("an installing update reads Updating to vX with the busy mark and no second
 
 test("tray shortcut hints follow the platform and Sync now shows its own", async (t) => {
   const ui = await tray(t, { role: "hub", phase: "idle", volumes: [] });
-  assert.equal(ui.$('.tray-foot [data-action="sync"] kbd').textContent, "Ctrl+R");
-  assert.match(read("tray.js"), /apple \? "⌘" : "Ctrl\+"/);
+  assert.equal(ui.$('.tray-foot [data-action="sync"] kbd.key').textContent, "Ctrl R", "one key chip with the platform's modifier");
+  assert.match(read("tray.js"), /<kbd class="key">\$\{apple \? "⌘" : "Ctrl "\}\$\{key\}<\/kbd>/);
   assert.match(fs.readFileSync(new URL("../apps/desktop/src-tauri/src/main.rs", import.meta.url), "utf8"), /"Quit Arca \(sync continues\)"/);
 });
 
@@ -329,7 +329,7 @@ test("tray offers Start service and Quit while the daemon is unavailable", async
     },
   });
   assert.equal(ui.$(".tray-heading strong").textContent, "Service stopped");
-  assert.equal(ui.$(".tray-menu [data-action=\"quit\"]").textContent, "Quit ArcaCtrl+Q");
+  assert.equal(ui.$(".tray-menu [data-action=\"quit\"]").textContent, "Quit ArcaCtrl Q");
   assert.deepEqual(ui.$$(".tray-menu button").map((button) => button.dataset.action), ["start", "open", "quit"]);
   ui.$('[data-action="start"]').click();
   await settle();
@@ -501,6 +501,7 @@ test("the tray ⋯ menu enters from its trigger and fades out inert over the fas
   assert.equal(ui.$('[data-action="more"]').getAttribute("aria-expanded"), "false");
   assert.deepEqual(animations.at(-1).frames, [{ opacity: 1 }, { opacity: 0 }]);
   assert.equal(animations.at(-1).options.duration, 80);
+  assert.equal(animations.at(-1).options.easing.replace(/\s/g, ""), "cubic-bezier(0.4,0,0.6,1)", "it leaves on the exit curve");
   animations.at(-1).finish();
   await settle();
   assert.equal(ui.$(".tray-more-menu"), null);

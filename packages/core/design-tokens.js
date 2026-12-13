@@ -117,6 +117,7 @@ export const desktopColors = {
     mediaFade: "#00000099",
     mediaNav: "#00000055",
     mediaHover: "#ffffff26",
+    "skeleton-sheen": "color-mix(in srgb, var(--ink) 6%, transparent)",
   },
   dark: {
     press: "#272e2a",
@@ -130,6 +131,7 @@ export const desktopColors = {
     id: "#6b7770",
     idBg: "#1b211e",
     idFg: "#adb6b1",
+    "skeleton-sheen": "color-mix(in srgb, var(--ink) 7%, transparent)",
   },
 };
 
@@ -248,6 +250,7 @@ export const desktopMotion = {
   motionShared: "280ms",
   motionSettle: "1800ms",
   motionEase: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+  motionExitEase: "cubic-bezier(0.4, 0, 0.6, 1)",
   motionSpring: `cubic-bezier(${motion.spring.join(", ")})`,
   motionPressScale: "0.99",
   motionPop: "0.98",
@@ -264,6 +267,11 @@ export const desktopMotion = {
   motionDoorRise: "4%",
   motionBreatheLow: "0.4",
   motionLoop: "1200ms",
+  motionCheckDraw: "300ms",
+  motionCheckSettle: "220ms",
+  motionCheckEase: "cubic-bezier(0.34, 1.35, 0.64, 1)",
+  motionCheckScale: "1.04",
+  skeletonSweep: "1600ms",
 };
 
 export const desktopReducedMotion = {
@@ -286,6 +294,9 @@ export const desktopReducedMotion = {
   motionDrawDoor: "0ms",
   motionDoorRise: "0%",
   motionBreatheLow: "1",
+  motionCheckDraw: "0ms",
+  motionCheckSettle: "0ms",
+  motionCheckScale: "1",
 };
 
 export const desktopGeometry = {
@@ -295,6 +306,8 @@ export const desktopGeometry = {
   noticeClose: 24,
   noticeDetailsHeight: 32,
   tagHeight: geometry.tagHeight,
+  keySize: 20,
+  keyRadius: 4,
   tagFont: geometry.tagFont,
   tagLine: geometry.tagLine,
   tagX: geometry.tagX,

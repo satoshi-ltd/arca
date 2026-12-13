@@ -1160,3 +1160,94 @@ body.kit {
 .kit-mo-stage dialog:has(> .dialog-close) {
   position: relative;
 }
+.kit-flow-311 {
+  --flow-height: 311.45px;
+}
+.kit-curves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.kit-curve {
+  width: calc(var(--space-6) * 5);
+  height: calc(var(--space-6) * 5);
+  overflow: visible;
+  color: var(--green);
+}
+.kit-curve-grid,
+.kit-curve-ref,
+.kit-curve-handle,
+.kit-curve-line {
+  fill: none;
+}
+.kit-curve-grid {
+  stroke: var(--div);
+}
+.kit-curve-ref {
+  stroke: var(--line);
+  stroke-dasharray: 3 3;
+}
+.kit-curve-handle {
+  stroke: var(--line);
+}
+.kit-curve-line {
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.kit-tip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.kit-tip .tooltip {
+  position: static;
+  animation: none;
+}
+.kit-check-loop {
+  animation: kit-check-settle 3000ms infinite;
+}
+.kit-check-loop path {
+  stroke-dasharray: 9;
+  animation: kit-check-stroke 3000ms infinite;
+}
+@keyframes kit-check-stroke {
+  0% {
+    stroke-dashoffset: 9;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  10%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes kit-check-settle {
+  0%,
+  10% {
+    opacity: 1;
+    transform: scale(1);
+    animation-timing-function: cubic-bezier(0.34, 1.35, 0.64, 1);
+  }
+  13.67% {
+    transform: scale(1.04);
+    animation-timing-function: cubic-bezier(0.34, 1.35, 0.64, 1);
+  }
+  17.33%,
+  80% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  86%,
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-check-loop,
+  .kit-check-loop path {
+    animation: none;
+  }
+}

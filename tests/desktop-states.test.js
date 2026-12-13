@@ -172,7 +172,7 @@ test("no control carries a native title: hinted buttons rely on the shared toolt
     assert.doesNotMatch(text, /<[a-z]+\b[^>]*\b(data-tooltip|aria-label)="[^"]*"[^>]*\stitle=|<[a-z]+\b[^>]*\stitle="[^"]*"[^>]*\bdata-tooltip=/, `${name} pairs no title with a tooltip`);
     assert.doesNotMatch(text, /<span class="mono" title=/);
   }
-  assert.match(source("app.js"), /\$\("\.photo-info-toggle"\)\.dataset\.tooltip = "Info \(⌘I \/ Ctrl\+I\)";/);
+  assert.match(source("app.js"), /\$\("\.photo-info-toggle"\)\.dataset\.tooltip = "Info";/);
 });
 
 test("a control that cannot act now is dimmed and never takes the press fill", () => {
@@ -480,7 +480,7 @@ test("the status card names open conflicts by their count, whole, and every stat
   assert.equal(several.querySelector("#connection").textContent, "5 conflicts");
   assert.equal(several.querySelector("#connection").className, "wa");
   const shell = source("app.js");
-  const labels = [...shell.slice(shell.indexOf("function updateShell()"), shell.indexOf('$("#connection").innerHTML')).matchAll(/\["([A-Z][^"]+)", "(?:id|ok|wa|er|sy)"/g)].map((match) => match[1]);
+  const labels = [...shell.slice(shell.indexOf("function updateShell()"), shell.indexOf('const connection = $("#connection");')).matchAll(/\["([A-Z][^"]+)", "(?:id|ok|wa|er|sy)"/g)].map((match) => match[1]);
   assert.ok(labels.length >= 8, `found the state labels: ${labels}`);
   for (const label of [...labels, "99 conflicts"]) assert.ok(label.length <= 17, `“${label}” fits the room the 240 px card leaves beside Pause and Sync now`);
 });

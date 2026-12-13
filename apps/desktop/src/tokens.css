@@ -8,6 +8,7 @@
   --motion-shared: 280ms;
   --motion-settle: 1800ms;
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-exit-ease: cubic-bezier(0.4, 0, 0.6, 1);
   --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-press-scale: 0.99;
   --motion-pop: 0.98;
@@ -24,6 +25,11 @@
   --motion-door-rise: 4%;
   --motion-breathe-low: 0.4;
   --motion-loop: 1200ms;
+  --motion-check-draw: 300ms;
+  --motion-check-settle: 220ms;
+  --motion-check-ease: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --motion-check-scale: 1.04;
+  --skeleton-sweep: 1600ms;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -55,6 +61,8 @@
   --notice-close: 24px;
   --notice-details-height: 32px;
   --tag-height: 20px;
+  --key-size: 20px;
+  --key-radius: 4px;
   --tag-font: 11px;
   --tag-line: 14px;
   --tag-x: 8px;
@@ -171,6 +179,7 @@
   --mediaFade: #00000099;
   --mediaNav: #00000055;
   --mediaHover: #ffffff26;
+  --skeleton-sheen: color-mix(in srgb, var(--ink) 6%, transparent);
   --mark-tile: #0d853f;
   --mark-arch: #ffffff;
   --mark-door: #c4f08f;
@@ -222,6 +231,7 @@
   --id: #6b7770;
   --idBg: #1b211e;
   --idFg: #adb6b1;
+  --skeleton-sheen: color-mix(in srgb, var(--ink) 7%, transparent);
   --shadow-menu:
     0 8px 24px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--line);
   --shadow-dialog:
@@ -286,5 +296,8 @@
     --motion-draw-door: 0ms;
     --motion-door-rise: 0%;
     --motion-breathe-low: 1;
+    --motion-check-draw: 0ms;
+    --motion-check-settle: 0ms;
+    --motion-check-scale: 1;
   }
 }

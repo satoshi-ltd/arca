@@ -73,7 +73,7 @@ let more = false,
   update = null,
   updating = false;
 const apple = /Mac/i.test(navigator.platform || navigator.userAgent || "");
-const shortcut = (key) => `<kbd>${apple ? "⌘" : "Ctrl+"}${key}</kbd>`;
+const shortcut = (key) => `<kbd class="key">${apple ? "⌘" : "Ctrl "}${key}</kbd>`;
 function untilTomorrow(now = new Date()) {
   const next = new Date(now);
   next.setHours(8, 0, 0, 0);
@@ -253,7 +253,7 @@ function setMore(next) {
     menu.inert = true;
     document.querySelector('[data-action="more"]')?.setAttribute("aria-expanded", "false");
     return menu
-      .animate([{ opacity: 1 }, { opacity: 0 }], { duration: motionMs("--motion-exit-fast"), easing, fill: "forwards" })
+      .animate([{ opacity: 1 }, { opacity: 0 }], { duration: motionMs("--motion-exit-fast"), easing: motionToken("--motion-exit-ease") || "ease-in-out", fill: "forwards" })
       .finished.then(() => !more && draw(), () => {});
   }
   draw();

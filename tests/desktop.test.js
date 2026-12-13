@@ -9011,7 +9011,7 @@ test("Command-K opens one palette with typed groups and no scopes, walks results
   await until(() => dialog.querySelector(".pal-thumb img"));
   assert.match(dialog.querySelector('[aria-label="Folders"]').textContent, /blueprints\s*Folder · 3 files\s*Open/);
   assert.match(dialog.querySelector('[aria-label="Files"]').textContent, /blueprint-v3\.pdf\s*plans · 2\.3 KB\s*Details/);
-  assert.match(dialog.querySelector(".pal-foot").textContent, /Open.*Ctrl↵Show in folder/, "the foot names Show in folder");
+  assert.match(dialog.querySelector(".pal-foot").textContent, /Open.*Ctrl ↵Show in folder/, "the foot names Show in folder");
   assert.equal(dialog.querySelector('[role="option"][aria-selected="true"]').textContent.includes("blueprints"), true, "the first row is selected");
   press("ArrowDown");
   assert.equal(dialog.querySelector('[role="option"][aria-selected="true"]').textContent.includes("Sep 14, 2026"), true, "arrows walk into the photo cells");

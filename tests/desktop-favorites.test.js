@@ -249,7 +249,9 @@ test("the sidebar Search is a borderless nav-style row that opens the one palett
   assert.match(rule, /color: var\(--soft\);/);
   assert.match(rule, /font-weight: 500;/);
   assert.match(css, /\n\.palette-open:hover \{\s*background: var\(--hover\);/);
-  assert.match(css, /\n\.palette-open \.palette-key \{\s*margin-left: auto;\s*border-color: transparent;\s*background: none;\s*color: var\(--mute\);/);
+  assert.match(css, /\n\.palette-open \.palette-key \{\s*margin-left: auto;\s*\}/, "the shortcut is the shared key chip, pushed to the end");
+  assert.match(source("index.html"), /<kbd class="key palette-key">⌘K<\/kbd>/);
+  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?\.palette-open \.palette-key \{\s*display: none;/, "and still hides in the narrow rail");
   const atRest = [...css.matchAll(/(?:^|\n)([^{}@]+)\{([^}]*)\}/g)]
     .filter(([, selectors]) => selectors.split(",").some((one) => /\.palette-open(?![\w-])(?!\S*:(hover|active|focus))(?! \S)/.test(one.trim())))
     .map(([, , body]) => body);

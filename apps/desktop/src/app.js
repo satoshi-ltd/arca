@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.26";
+const APP_VERSION = "0.10.27";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -281,7 +281,16 @@ const busyIcon = () =>
   '<span class="busy-grid" aria-hidden="true">' +
   "<i></i>".repeat(9) +
   "</span>";
-const paletteKey = /Mac/i.test(navigator.platform || navigator.userAgent || "") ? "⌘K" : "Ctrl K";
+const applePlatform = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+const KEY_NAMES = { Meta: "⌘", Control: "Ctrl", Enter: "↵" };
+const keyLabel = (shortcut) => {
+  const parts = shortcut.split("+").map((part) => KEY_NAMES[part] || (part.length === 1 ? part.toUpperCase() : part));
+  return applePlatform ? parts.join("") : parts.join(" ");
+};
+const keyChip = (label) => `<kbd class="key">${escape(label)}</kbd>`;
+const platformShortcut = (shortcuts) =>
+  shortcuts.split(" ").find((shortcut) => shortcut.startsWith(applePlatform ? "Meta+" : "Control+"));
+const paletteKey = keyLabel(applePlatform ? "Meta+k" : "Control+k");
 document.querySelectorAll(".palette-key").forEach((el) => (el.textContent = paletteKey));
 let palette = null;
 const PALETTE_RECENT = "arca-palette-recent";
@@ -439,7 +448,7 @@ function paletteRowMarkup(row, index) {
   }
   const title = row.type === "folder" || row.type === "artist" || row.type === "show" || row.type === "playlist" ? row.name : row.type === "period" ? row.label : row.title || row.name;
   const subtitle = paletteSubtitle(row);
-  return `<div class="pal-row${active}" ${option} aria-label="${escape(`${PALETTE_GROUPS[row.of]?.[2] || row.type}, ${title}, ${subtitle}`)}">${paletteLead(row)}<div><strong>${escape(title)}</strong><p>${escape(subtitle)}</p></div><span class="pal-go">${escape(paletteVerb(row))}<span class="tag">↵</span></span></div>`;
+  return `<div class="pal-row${active}" ${option} aria-label="${escape(`${PALETTE_GROUPS[row.of]?.[2] || row.type}, ${title}, ${subtitle}`)}">${paletteLead(row)}<div><strong>${escape(title)}</strong><p>${escape(subtitle)}</p></div><span class="pal-go">${escape(paletteVerb(row))}${keyChip("↵")}</span></div>`;
 }
 function paintPalette(data) {
   if (!palette) return;
@@ -505,10 +514,10 @@ function paintPaletteField() {
 }
 const paletteFoot = (counted = null) =>
   (counted === null
-    ? `<span class="pal-hint"><span class="tag">↑</span><span class="tag">↓</span>Move</span><span class="pal-hint"><span class="tag">↵</span>Open</span>`
-    : `<span class="pal-hint"><span class="tag">⌫</span>Remove filter</span>`) +
-  `<span class="pal-hint"><span class="tag">${paletteKey.startsWith("⌘") ? "⌘" : "Ctrl"}</span><span class="tag">↵</span>Show in folder</span>` +
-  (counted === null ? `<span class="pal-hint"><span class="tag">esc</span>Close</span>` : "") +
+    ? `<span class="pal-hint">${keyChip("↑")}${keyChip("↓")}Move</span><span class="pal-hint">${keyChip("↵")}Open</span>`
+    : `<span class="pal-hint">${keyChip("⌫")}Remove filter</span>`) +
+  `<span class="pal-hint">${keyChip(keyLabel(applePlatform ? "Meta+Enter" : "Control+Enter"))}Show in folder</span>` +
+  (counted === null ? `<span class="pal-hint">${keyChip("esc")}Close</span>` : "") +
   `<span class="pal-end">${counted ?? `This device · ${countLabel(status.volumes.filter((v) => status.role === "hub" || v.selected).length, "folder")}`}</span>`;
 function setPalettePending(on) {
   if (!palette) return;
@@ -562,7 +571,7 @@ function openPalette() {
   const dialog = paletteDialog();
   if (isLeaving(dialog)) settleLeave(dialog);
   palette = { query: "", type: "", data: null, rows: [], active: 0, serial: 0, opener: document.activeElement };
-  dialog.innerHTML = `<div class="pal-field">${icon("search")}<input class="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-label="Search" placeholder="Search" autocomplete="off" spellcheck="false"><span class="tag">esc</span></div><div class="pal-body" id="pal-list" role="listbox"></div><div class="pal-foot">${paletteFoot()}</div>`;
+  dialog.innerHTML = `<div class="pal-field">${icon("search")}<input class="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-label="Search" placeholder="Search" autocomplete="off" spellcheck="false">${keyChip("esc")}</div><div class="pal-body" id="pal-list" role="listbox"></div><div class="pal-foot">${paletteFoot()}</div>`;
   dialog.showModal();
   icons();
   dialog.querySelector(".pal-input").focus();
@@ -792,7 +801,7 @@ async function showQuick(index) {
   const kind = previewKind(name);
   const serial = (quick.serial = (quick.serial || 0) + 1);
   const meta = [bytes(row.size || 0), (name.split(".").pop() || "").toUpperCase()].filter(Boolean).map((x) => `<span>${escape(x)}</span>`).join("");
-  dialog.innerHTML = `<div class="ql-bar"><div class="tile">${icon(fileIcon(name))}</div><div class="ql-title"><strong>${escape(name)}</strong><p>${index + 1} of ${quick.rows.length} in this folder</p></div><button type="button" class="ghost icon-button" data-ql="prev" aria-label="Previous file"${index === 0 ? " disabled" : ""}>${icon("chevron-left")}</button><button type="button" class="ghost icon-button" data-ql="next" aria-label="Next file"${index === quick.rows.length - 1 ? " disabled" : ""}>${icon("chevron-right")}</button><button type="button" class="secondary small-button" data-ql="open">Details</button><button type="button" class="ghost icon-button" data-ql="close" aria-label="Close">${icon("x")}</button></div><div class="ql-stage" aria-busy="${kind !== "audio" && kind !== "none"}"><span class="ql-icon">${icon(fileIcon(name))}</span></div><div class="ql-meta">${meta}</div><div class="ql-foot"><span class="ql-hint"><span class="tag">←</span><span class="tag">→</span>Previous and next</span><span class="ql-hint"><span class="tag">Space</span>Close</span><span class="ql-hint"><span class="tag">↵</span>Details</span></div>`;
+  dialog.innerHTML = `<div class="ql-bar"><div class="tile">${icon(fileIcon(name))}</div><div class="ql-title"><strong>${escape(name)}</strong><p>${index + 1} of ${quick.rows.length} in this folder</p></div><button type="button" class="ghost icon-button" data-ql="prev" aria-label="Previous file"${index === 0 ? " disabled" : ""}>${icon("chevron-left")}</button><button type="button" class="ghost icon-button" data-ql="next" aria-label="Next file"${index === quick.rows.length - 1 ? " disabled" : ""}>${icon("chevron-right")}</button><button type="button" class="secondary small-button" data-ql="open">Details</button><button type="button" class="ghost icon-button" data-ql="close" aria-label="Close">${icon("x")}</button></div><div class="ql-stage" aria-busy="${kind !== "audio" && kind !== "none"}"><span class="ql-icon">${icon(fileIcon(name))}</span></div><div class="ql-meta">${meta}</div><div class="ql-foot"><span class="ql-hint">${keyChip("←")}${keyChip("→")}Previous and next</span><span class="ql-hint">${keyChip("Space")}Close</span><span class="ql-hint">${keyChip("↵")}Details</span></div>`;
   dialog.setAttribute("aria-label", `Quick Look ${name}`);
   if (!dialog.open) {
     dialog.showModal();
@@ -2148,9 +2157,13 @@ function updateShell() {
         : status.phase === "idle" && !status.lastSync
           ? ["Checking sync", "id", "clock"]
           : states[status.phase]) || ["Checking sync", "id", "clock"];
-  $("#connection").innerHTML =
-    (symbol === "busy" ? busyIcon() : icon(symbol)) + escape(label);
-  $("#connection").className = color;
+  const connection = $("#connection");
+  const shown = `${color} ${symbol} ${label}`;
+  if (connection.dataset.shown !== shown) {
+    connection.innerHTML = (symbol === "busy" ? busyIcon() : icon(symbol)) + escape(label);
+    connection.className = color;
+    connection.dataset.shown = shown;
+  }
   const role = status.role === "hub" ? "Hub" : "";
   const device = $("#status-device");
   device.innerHTML = `${icon(managedGlyph())}<b id="managed-name">${escape(status.name)}</b>${role ? `<span id="managed-role" class="machine-role">${role}</span>` : ""}<span class="status-dot ${color}" aria-hidden="true"></span>`;
@@ -2216,6 +2229,7 @@ function updateShell() {
   updateSyncControls();
   refreshRelative();
   icons();
+  noteCheck("connection", $("#connection"));
 }
 function synchronizationError() {
   const errors = (status.volumes || [])
@@ -2671,6 +2685,10 @@ function scaffoldLine(size = "medium") {
 function scaffoldRow(kind = "card") {
   return `<div class="scaffold-row scaffold-${kind}" role="status" aria-label="Loading content"><span class="scaffold-mark" aria-hidden="true">${kind === "card" ? brandArch() : ""}</span><div class="scaffold-copy">${scaffoldLine("medium")}${scaffoldLine("long")}</div>${scaffoldLine("short")}</div>`;
 }
+const SKELETON_RATIOS = [1.5, 0.75, 1.33, 1.78, 1, 1.5, 0.8, 1.33, 1.5, 1.2, 0.75, 1.5, 1.33, 1.78, 1, 1.5, 0.8, 1.33, 1.5, 1.2, 0.75, 1.5, 1.33, 1];
+function photoSkeleton() {
+  return `<section class="photo-day photo-skeleton" role="status" aria-label="Loading gallery" aria-busy="true"><span class="photo-day-edge" aria-hidden="true"></span><h2 aria-hidden="true">${scaffoldLine("medium")}</h2><div class="photo-flow" aria-hidden="true">${'<div class="photo-thumb"></div>'.repeat(SKELETON_RATIOS.length)}</div></section>`;
+}
 function scaffoldInfo(item) {
   return `<div role="status" aria-label="Loading photo information"><div class="photo-info-summary"><p class="mono">${escape(item.path.split("/").pop())}</p>${scaffoldLine("long")}</div><section class="photo-info-section"><h3 class="section-label">Capture</h3>${scaffoldLine("medium")}${scaffoldLine("long")}<div class="photo-capture-stats">${Array.from({ length: 4 }, () => `<div>${scaffoldLine("short")}</div>`).join("")}</div></section><section class="photo-info-section"><h3 class="section-label">In Arca</h3>${scaffoldLine("long")}${scaffoldLine("medium")}</section></div>`;
 }
@@ -2706,10 +2724,53 @@ const reducedMotion = () =>
   Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 const motionEase = () =>
   getComputedStyle(document.documentElement).getPropertyValue("--motion-ease").trim() || "ease-out";
+const motionExitEase = () =>
+  getComputedStyle(document.documentElement).getPropertyValue("--motion-exit-ease").trim() || "ease-in-out";
 const motionSpring = () => {
   const spring = getComputedStyle(document.documentElement).getPropertyValue("--motion-spring").trim();
   return spring && window.CSS?.supports?.("animation-timing-function", spring) ? spring : motionEase();
 };
+const checkSeen = new Map();
+function drawCheck(glyph) {
+  const tick = glyph?.querySelector(":scope > path");
+  const draw = motionDuration("--motion-check-draw");
+  if (!tick || !draw || reducedMotion() || typeof tick.animate !== "function") return null;
+  const style = getComputedStyle(document.documentElement);
+  const ease = style.getPropertyValue("--motion-check-ease").trim() || motionSpring();
+  const scale = style.getPropertyValue("--motion-check-scale").trim() || "1";
+  tick.setAttribute("pathLength", "1");
+  tick.animate(
+    [
+      { strokeDasharray: "1 2", strokeDashoffset: 1 },
+      { strokeDasharray: "1 2", strokeDashoffset: 0 },
+    ],
+    { duration: draw, easing: motionSpring() },
+  );
+  return glyph.animate(
+    [
+      { transform: "scale(1)", easing: ease },
+      { transform: `scale(${scale})`, easing: ease },
+      { transform: "scale(1)" },
+    ],
+    { duration: motionDuration("--motion-check-settle"), delay: draw },
+  );
+}
+function noteCheck(place, element, scope = "") {
+  const ok = !!element?.classList.contains("ok");
+  const before = checkSeen.get(place);
+  const glyph = element?.querySelector(":scope > svg");
+  const same = ok && before?.scope === scope;
+  let drawing = null,
+    settle = null;
+  if (same && !before.ok && !document.hidden) {
+    settle = drawCheck(glyph);
+    drawing = settle && glyph;
+  } else if (same && before.drawing && before.settle?.playState === "running") {
+    if (glyph && glyph !== before.drawing && !before.drawing.isConnected) glyph.replaceWith(before.drawing);
+    if (before.drawing.isConnected) ({ drawing, settle } = before);
+  }
+  checkSeen.set(place, { ok, scope, drawing, settle });
+}
 const EXIT_ROLES = {
   popover: () => ({ duration: motionDuration("--motion-exit-fast"), frames: [{ opacity: 1 }, { opacity: 0 }] }),
   tooltip: () => ({ duration: motionDuration("--motion-exit-fast"), frames: [{ opacity: 1 }, { opacity: 0 }] }),
@@ -2740,7 +2801,7 @@ function leave(element, role, done) {
     return Promise.resolve(true);
   }
   element.inert = true;
-  const animation = element.animate(frames, { duration, easing: motionEase(), fill: "forwards" });
+  const animation = element.animate(frames, { duration, easing: motionExitEase(), fill: "forwards" });
   const entry = { animation, done };
   entry.promise = new Promise((resolve) => (entry.resolve = resolve));
   leavingSurfaces.set(element, entry);
@@ -2986,7 +3047,7 @@ function leaveRemovedRows(boxes, rows, keyOf, scroller) {
     ghost.style.setProperty("--ghost-h", `${box.height}px`);
     list.append(ghost);
     ghost
-      .animate([{ opacity: 1 }, { opacity: 0 }], { duration, easing: motionEase(), fill: "forwards" })
+      .animate([{ opacity: 1 }, { opacity: 0 }], { duration, easing: motionExitEase(), fill: "forwards" })
       .finished.then(() => ghost.remove(), () => ghost.remove());
   }
   for (const [key, row] of present) {
@@ -3041,6 +3102,7 @@ if (typeof MutationObserver === "function" && document.querySelector("#content")
       notePending = false;
       noteRows();
       noteMicro();
+      noteCheck("folder-status", $("#content .stat-status"), routeURL());
     };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
     else setTimeout(run, 16);
@@ -3992,7 +4054,7 @@ function mountGallery(volume) {
     toolbar.querySelector(".photo-selection-count").textContent =
       `${state.selection.size} selected`;
     root.classList.toggle("selecting", Boolean(state.selection.size));
-    for (const tile of root.querySelectorAll(".photo-thumb")) {
+    for (const tile of root.querySelectorAll(".photo-thumb[data-photo]")) {
       const selected = state.selection.has(
         state.items[Number(tile.dataset.photo)].path,
       );
@@ -4062,14 +4124,16 @@ function mountGallery(volume) {
       }
     updateSelection();
     layoutPhotos([...touched].filter((grid) => grid.isConnected));
-    if (!root.querySelector(".photo-thumb") && !state.next)
-      root.querySelector(".photo-days").innerHTML = empty(
-        "No photos yet",
-        "Photos added to this folder appear here.",
-        "",
-        "arca",
-      );
+    if (!root.querySelector(".photo-thumb") && state.next === null && !state.indexing) showEmpty();
   };
+  function showEmpty() {
+    root.querySelector(".photo-days").innerHTML = empty(
+      "No photos yet",
+      "Photos added to this folder appear here.",
+      "",
+      "arca",
+    );
+  }
   const tileSize = (tile) =>
     tilePreviewSize(
       parseFloat(tile.style.getPropertyValue("--photo-width")) || 0,
@@ -4165,7 +4229,30 @@ function mountGallery(volume) {
       if (!flows.has(flow)) flows.set(flow, new Set());
       flows.get(flow).add(element);
     }
-    for (const [flow, dirty] of flows) layoutFlow(flow, dirty);
+    for (const [flow, dirty] of flows)
+      if (flow.closest(".photo-skeleton")) layoutSkeleton(flow);
+      else layoutFlow(flow, dirty);
+  }
+  function layoutSkeleton(flow) {
+    const width = flow.clientWidth;
+    if (!width) return;
+    const layout = photoFlow(SKELETON_RATIOS, { width, target: rowTarget(width, galleryZoom), gap: 6 });
+    const tiles = [...flow.children];
+    layout.tiles.forEach((place, index) => {
+      const tile = tiles[index];
+      tile.hidden = place.row > 1;
+      put(tile, "--photo-left", `${place.left}px`);
+      put(tile, "--photo-top", `${place.top}px`);
+      put(tile, "--photo-width", `${place.width}px`);
+      put(tile, "--photo-height", `${place.height}px`);
+    });
+    const last = layout.rows[Math.min(1, layout.rows.length - 1)];
+    put(flow, "--flow-height", `${last.top + last.height}px`);
+  }
+  function showSkeleton() {
+    const days = root.querySelector(".photo-days");
+    if (!days.querySelector(":scope > .photo-skeleton")) days.innerHTML = photoSkeleton();
+    layoutSkeleton(days.querySelector(".photo-skeleton .photo-flow"));
   }
   function layoutFlow(flow, dirty) {
     const width = flow.clientWidth;
@@ -4247,6 +4334,7 @@ function mountGallery(volume) {
     return group;
   }
   function addItems(items) {
+    if (items.length) root.querySelector(".photo-skeleton")?.remove();
     const touched = new Set();
     for (const item of items) {
       if (state.paths.has(item.path)) continue;
@@ -4497,9 +4585,19 @@ function mountGallery(volume) {
     let waiting = false,
       failed = false;
     const more = root.querySelector(".photo-more");
-    more.innerHTML = busyIcon();
-    more.setAttribute("aria-label", "Loading photos");
-    more.setAttribute("aria-busy", "true");
+    const loading = (label) => {
+      if (!state.items.length) {
+        showSkeleton();
+        more.replaceChildren();
+        more.removeAttribute("aria-label");
+        more.removeAttribute("aria-busy");
+        return;
+      }
+      more.innerHTML = busyIcon();
+      more.setAttribute("aria-label", label);
+      more.setAttribute("aria-busy", "true");
+    };
+    loading("Loading photos");
     try {
       const data = await galleryPage(
         "/v1/gallery?" +
@@ -4515,8 +4613,7 @@ function mountGallery(volume) {
         state.indexing = true;
         updateTimeline(data);
         if (!state.items.length) addItems(data.items);
-        more.innerHTML = busyIcon();
-        more.setAttribute("aria-label", "Preparing photos");
+        loading("Preparing photos");
         waiting = true;
         state.poll = setTimeout(() => {
           state.poll = null;
@@ -4559,13 +4656,7 @@ function mountGallery(volume) {
       more.hidden = !data.next;
       more.replaceChildren();
       more.removeAttribute("aria-label");
-      if (!state.items.length)
-        root.querySelector(".photo-days").innerHTML = empty(
-          "No photos yet",
-          "Photos added to this folder appear here.",
-          "",
-          "arca",
-        );
+      if (!state.items.length) showEmpty();
     } catch (error) {
       failed = true;
       state.failures = (state.failures || 0) + 1;
@@ -4729,6 +4820,7 @@ function mountGallery(volume) {
       replaceItems(items);
       state.next = after;
       root.querySelector(".photo-more").hidden = !after;
+      if (!items.length && !after) showEmpty();
     } catch {
       /* Keep the visible gallery during temporary disconnection. */
     } finally {
@@ -4881,7 +4973,7 @@ function mountGallery(volume) {
     }
     sizeTimeline();
     const top = page.getBoundingClientRect().top;
-    const groups = [...root.querySelectorAll(".photo-day")];
+    const groups = [...root.querySelectorAll(".photo-day[data-day]")];
     const active = groups.find(
       (group) => group.getBoundingClientRect().bottom > top + 80,
     );
@@ -4912,6 +5004,10 @@ function mountGallery(volume) {
     addItems(saved.items.filter((item) => !item.deleted));
     root.querySelector(".photo-more").hidden = !state.next;
     page.scrollTop = saved.scroll;
+    if (!state.items.length) {
+      if (state.next === null) showEmpty();
+      else state.load();
+    }
   } else state.load();
   state.setZoom();
   state.showMemories();
@@ -5306,7 +5402,7 @@ async function openGalleryPhoto(index) {
       open ? frames : [...frames].reverse(),
       {
         duration: motionDuration(open ? "--motion-enter" : "--motion-exit"),
-        easing: motionEase(),
+        easing: open ? motionEase() : motionExitEase(),
       },
     );
     if (panelAnimation)
@@ -5316,7 +5412,7 @@ async function openGalleryPhoto(index) {
     else infoPanel.hidden = !open;
   };
   $(".photo-info-toggle").setAttribute("aria-keyshortcuts", "Meta+i Control+i");
-  $(".photo-info-toggle").dataset.tooltip = "Info (⌘I / Ctrl+I)";
+  $(".photo-info-toggle").dataset.tooltip = "Info";
   $(".photo-info-toggle").onclick = () => toggleInfo(!infoExpanded);
   $(".photo-info-close").onclick = () => toggleInfo(false);
   toggleInfo(false);
@@ -5502,7 +5598,7 @@ async function folderBrowser(v, recent, pending = false) {
     ],
   )}<div>${folderTab === "recent" ? button("All history", "folder-history", v.id, "ghost small-button") : ""}</div></div>`;
   if (folderTab === "gallery")
-    return `<div id="photo-selection" class="photo-selection-bar" hidden><button type="button" class="icon-button photo-selection-clear" aria-label="Clear selection">${icon("x")}</button><strong class="photo-selection-count" role="status"></strong><button type="button" class="secondary photo-selection-download" aria-label="Download">${icon("download")}<span class="photo-selection-label">Download</span></button><button type="button" class="secondary photo-selection-delete" aria-label="Delete…">${icon("trash-2")}<span class="photo-selection-label">Delete…</span></button>${galleryModeButton(v)}</div><div id="photo-gallery"><div class="photo-newer" aria-hidden="true"></div><div class="photo-memories" hidden></div><div class="photo-periods" hidden></div><div class="photo-days"></div><nav class="photo-timeline" aria-label="Photo dates"></nav><div class="photo-more" role="status" aria-label="Loading gallery" aria-busy="true">${busyIcon()}</div></div>`;
+    return `<div id="photo-selection" class="photo-selection-bar" hidden><button type="button" class="icon-button photo-selection-clear" aria-label="Clear selection">${icon("x")}</button><strong class="photo-selection-count" role="status"></strong><button type="button" class="secondary photo-selection-download" aria-label="Download">${icon("download")}<span class="photo-selection-label">Download</span></button><button type="button" class="secondary photo-selection-delete" aria-label="Delete…">${icon("trash-2")}<span class="photo-selection-label">Delete…</span></button>${galleryModeButton(v)}</div><div id="photo-gallery"><div class="photo-newer" aria-hidden="true"></div><div class="photo-memories" hidden></div><div class="photo-periods" hidden></div><div class="photo-days">${photoSkeleton()}</div><nav class="photo-timeline" aria-label="Photo dates"></nav><div class="photo-more" role="status"></div></div>`;
   if (folderTab === "recent" && !recent) return tools + scaffoldRow("history");
   if (folderTab === "recent")
     return (
@@ -10200,7 +10296,7 @@ function closeDialog(dialog = $("#dialog"), close = () => dialog.close()) {
     duration && !reducedMotion()
       ? (() => {
           try {
-            return dialog.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration, easing: motionEase(), fill: "forwards", pseudoElement: "::backdrop" });
+            return dialog.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration, easing: motionExitEase(), fill: "forwards", pseudoElement: "::backdrop" });
           } catch {
             return null;
           }
@@ -13576,6 +13672,8 @@ function installTooltips() {
       tip.className = "tooltip";
       tip.setAttribute("role", "tooltip");
       tip.textContent = target.dataset.tooltip || target.getAttribute("aria-label");
+      const shortcut = platformShortcut(target.getAttribute("aria-keyshortcuts") || "");
+      if (shortcut) tip.insertAdjacentHTML("beforeend", ` ${keyChip(keyLabel(shortcut))}`);
       (target.closest("dialog[open]") || document.body).append(tip);
       target.setAttribute(
         "aria-describedby",

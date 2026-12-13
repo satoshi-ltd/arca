@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.27 — 2026-12-13
+
+- A gallery that is still loading shows the shape of its photo rows instead of a lone spinner, and placeholder rows and lines across desktop and web carry a faint moving sheen, which stops when the system asks for reduced motion.
+- Dialogs, menus, tooltips, toasts and panels leave on their own accelerating curve, so closing reads crisper without taking longer.
+- Keyboard shortcuts look the same everywhere, as one key chip in Search, Quick Look, the sidebar, the tray menu and tooltips, and tooltips read "Info ⌘I" with only your platform's modifier.
+- Reaching Up to date draws its check, in the sidebar and on an open folder's Status, with a small settle; with reduced motion the check appears at once.
+
+Needs: desktop build · hub redeploy
+
 ## 0.10.26 — 2026-12-02
 
 - The phone finishes one large folder before starting the next instead of switching folders every ten seconds; other folders still get a quick round when something changes and at least once a minute, so small edits elsewhere land while a big download runs.

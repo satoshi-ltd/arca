@@ -213,7 +213,8 @@ test("History explains why it is empty, on desktop and on the phone", async () =
   }
   const phoneSource = (file) => fs.readFileSync(path.join(root, "apps", "mobile", "src", file), "utf8");
   assert.ok(phoneSource("FolderGallery.jsx").includes('"Photos added to this folder appear here."'));
-  assert.ok(source.split('"Photos added to this folder appear here."').length === 3, "desktop gallery empties use it twice");
+  assert.ok(source.split('"Photos added to this folder appear here."').length === 2, "desktop gallery empties share one empty state");
+  assert.ok(source.split("showEmpty()").length > 3, "every desktop gallery empty draws that shared state");
   assert.ok(phoneSource("FolderRecent.jsx").includes('text="History appears after the first sync."'));
   assert.ok(source.includes('empty("No versions yet", "History appears after the first sync.")'));
 });
