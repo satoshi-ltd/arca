@@ -1,5 +1,6 @@
 import { isHubUnreachable } from "../../desktop/src/notice-contract.js";
 import { isLanHost } from "./network-policy.js";
+import { setTimeout } from "./timers.js";
 import { embeddedStream, parseCues, subtitleRoute } from "./subtitles.js";
 import { compatibleRoute, needsCompatible } from "./video-compatible.js";
 import { MIN_POSITION, artKeys, artRoute, libraryRoute, mediaRoute, normalizeLibrary, positionBody } from "./video-library.js";

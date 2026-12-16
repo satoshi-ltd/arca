@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.30 — 2026-12-16
+
+- Android: sync no longer freezes while Arca is not on screen. The app's timers stop there (on Samsung, four seconds after leaving the app), so the first retry delay or request deadline left sync hanging under its notification until the app was opened again. Sync, the hub connection and video downloads now keep time with the phone's own clock.
+
+Needs: native build
+
 ## 0.10.29 — 2026-12-16
 
 - On a slow or unstable connection to the hub, a phone folder whose requests failed three times was left alone until the next sync, and that sync did not come while another folder kept downloading: photos could wait unsent for hours beside "Synchronization stopped". The folder now rests five minutes and is tried again in the same sync.

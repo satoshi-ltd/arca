@@ -16,6 +16,9 @@ import { files } from "./files";
 import { player } from "./music-player";
 import * as Application from "expo-application";
 import config from "../app.json";
+import { useNativeClock, setTimeout, clearTimeout } from "./timers.js";
+// iOS runs its timers from a system timer in the background and keeps them.
+if (Platform.OS === "android") useNativeClock(native);
 let finishTransferTask;
 AppRegistry.registerHeadlessTask(
   "ArcaPhotoTransfer",

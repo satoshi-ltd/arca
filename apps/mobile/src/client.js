@@ -4,6 +4,7 @@ import {
   cancellationReason,
 } from "./request-control.js";
 import { isHubUnreachable } from "../../desktop/src/notice-contract.js";
+import { setTimeout, clearTimeout } from "./timers.js";
 // Platform-independent replica client. Native persistence is injected.
 export function hubAddress(input, privateNetwork = false) {
   let url;

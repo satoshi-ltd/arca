@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from "./timers.js";
 // Share concurrent discovery reads, but recheck permission on later requests.
 const permissions = new Map();
 const PROBE_TIMEOUT = 5000;

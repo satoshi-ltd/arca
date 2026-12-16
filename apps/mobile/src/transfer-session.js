@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from "./timers.js";
 export const START_MS = 20000;
 // A foreground lease belongs to one sync run and is always released on exit.
 export class TransferSession {

@@ -1,3 +1,4 @@
+import { setTimeout } from "./timers.js";
 // A disconnected pooled connection may fail before an HTTP response arrives.
 // Replay only reads: a failed write may already have reached the hub.
 export async function requestWithRecovery(request, url, method, headers, body) {

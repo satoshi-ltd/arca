@@ -5,6 +5,7 @@ import { parseCues } from "./subtitles.js";
 import { audioTrackOf, needsCompatible } from "./video-compatible.js";
 import { mediaRoute } from "./video-library.js";
 import { isVideoFolder, refreshVideoLibrary, subtitleText } from "./video-sync.js";
+import { setTimeout, clearTimeout } from "./timers.js";
 
 export const DOWNLOAD_CHUNK = 1024 * 1024;
 export const QUICK_PART = 4 * 1024 * 1024;

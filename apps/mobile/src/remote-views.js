@@ -1,5 +1,6 @@
 import { abortRequest } from "./request-control.js";
 import { isHubUnreachable } from "../../desktop/src/notice-contract.js";
+import { setTimeout, clearTimeout } from "./timers.js";
 
 function key(route) {
   const [pathname, search = ""] = route.split("?");

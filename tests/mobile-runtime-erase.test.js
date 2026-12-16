@@ -112,6 +112,9 @@ async function fixture(t, { platform = "android" } = {}) {
         return timer;
       },
       clearTimeout: (id) => state.timers.delete(id),
+      useNativeClock: (clock) => {
+        state.clock = clock;
+      },
     });
     return vm.runInContext(
       `${source}\n({runtime, destroyReplica, publishConditions, receivedResponse, subscribeNotificationResponse, noticeState, response: () => pendingResponse})`,
@@ -132,6 +135,13 @@ async function fixture(t, { platform = "android" } = {}) {
   assert.equal(state.timers.size, 1);
   return { root, local, outside, state, create, api, replica };
 }
+
+test("the runtime gives its timers the native clock on Android and leaves iOS its own", async (t) => {
+  const android = await fixture(t);
+  assert.equal(typeof android.state.clock?.startTransfer, "function", "the native module is the clock");
+  const ios = await fixture(t, { platform: "ios" });
+  assert.equal(ios.state.clock, undefined);
+});
 
 for (const failure of [
   "query",

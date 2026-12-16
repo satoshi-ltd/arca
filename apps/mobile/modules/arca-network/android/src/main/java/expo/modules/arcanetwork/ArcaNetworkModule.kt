@@ -15,8 +15,11 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Coroutine
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ArcaNetworkModule : Module() {
   private class RequestState {
@@ -24,6 +27,9 @@ class ArcaNetworkModule : Module() {
     @Volatile var connection: HttpURLConnection? = null
   }
   private val requests = java.util.concurrent.ConcurrentHashMap<String, RequestState>()
+  private val waits = java.util.concurrent.ConcurrentHashMap<Int, CompletableDeferred<Unit>>()
+  // Its own scope: a blocking call on the shared module thread, a name lookup or a directory export, must not hold the clock.
+  private val clock = CoroutineScope(Dispatchers.Default)
   private var music: MusicRemote? = null
   private fun music(): MusicRemote =
     music ?: MusicRemote(appContext.reactContext ?: error("App is unavailable")) { sendEvent("musicState", it) }.also { music = it }
@@ -73,6 +79,7 @@ class ArcaNetworkModule : Module() {
     Events("transferStopped", "musicState")
     OnCreate { TransferService.onStopped = { reason -> sendEvent("transferStopped", mapOf("reason" to reason)) } }
     OnDestroy {
+      clock.cancel()
       TransferService.onStopped = null
       music?.release()
       music = null
@@ -132,6 +139,17 @@ class ArcaNetworkModule : Module() {
     AsyncFunction("transferProgress") { text: String, done: Double, total: Double ->
       TransferService.instance?.progress(text, done.toLong(), total.toLong())
     }
+    // React Native fires JavaScript timers from display frames, which Android withholds from an app in the background.
+    AsyncFunction("wait").Coroutine { id: Int, ms: Double ->
+      val ended = CompletableDeferred<Unit>()
+      waits[id] = ended
+      try {
+        withTimeoutOrNull(ms.toLong()) { ended.await() } == null
+      } finally {
+        waits.remove(id)
+      }
+    }.runOnQueue(clock)
+    Function("endWait") { id: Int -> waits.remove(id)?.complete(Unit) }
     AsyncFunction("hashFile") Coroutine { uri: String ->
       withContext(Dispatchers.IO) {
       val context = appContext.reactContext ?: error("App is unavailable")

@@ -5,6 +5,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { toByteArray } from "base64-js";
 import { validPath, CHUNK } from "./replica";
 import { DOWNLOAD_NAME } from "./video-downloads.js";
+import { setTimeout } from "./timers.js";
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 function id(value) {
   if (typeof value !== "string" || !/^[a-zA-Z0-9-]+$/.test(value))
