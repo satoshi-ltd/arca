@@ -1,6 +1,7 @@
 import * as MediaLibrary from "expo-media-library/legacy";
 import { Linking, Platform } from "react-native";
 import { native } from "./private-network";
+import { PAGE, offsetPage } from "./library-pages.js";
 
 export const mediaLibrary = {
   permission(videos, request = false) {
@@ -15,13 +16,16 @@ export const mediaLibrary = {
       : Linking.openSettings(),
   changes: (listener) => MediaLibrary.addListener(listener),
   page(source) {
-    return MediaLibrary.getAssetsAsync({
-      first: 100,
-      ...(source.after ? { after: source.after } : {}),
-      ...(source.albumId ? { album: source.albumId } : {}),
-      mediaType: source.videos ? ["photo", "video"] : ["photo"],
-      sortBy: [[source.recent ? "modificationTime" : "creationTime", false]],
-    });
+    const query = (after, first) =>
+      MediaLibrary.getAssetsAsync({
+        first,
+        ...(after ? { after } : {}),
+        ...(source.albumId ? { album: source.albumId } : {}),
+        mediaType: source.videos ? ["photo", "video"] : ["photo"],
+        sortBy: [[source.recent ? "modificationTime" : "creationTime", false]],
+      });
+    // iOS pages by asset, so a library that changes under a scan keeps its place there.
+    return Platform.OS === "android" ? offsetPage(query, source.after) : query(source.after, PAGE);
   },
   async preview(id) {
     // Never fetch a cloud original just to render the gallery screen.

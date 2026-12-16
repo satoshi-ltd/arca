@@ -1427,8 +1427,9 @@ async function galleryFixture(
 ) {
   const f = await fixture(t);
   const { replica: r, files, store } = f;
+  // A directory's uri ends in a slash on a device.
   files.galleryStage = (s, v, a) =>
-    path.join(f.root, "mobile", s, "gallery-stage", a ? `${v}-${a}` : v);
+    path.join(f.root, "mobile", s, "gallery-stage", a ? `${v}-${a}` : v) + "/";
   files.galleryStaged = (s, v) => {
     const parent = path.dirname(files.galleryStage(s, v));
     return fs.existsSync(parent)
@@ -1511,6 +1512,140 @@ test("the phone reports its folders before it links an album, so the hub accepts
   await f.enable();
   assert.ok(order.includes("link"), "the album was linked on the hub");
   assert.equal(order[order.indexOf("link") - 1], "report");
+});
+
+const albumAssets = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: String(1000 + index),
+    filename: `IMG_${1000 + index}.jpg`,
+    creationTime: 1750000000000 + index * 1000,
+    modificationTime: 1750000000000 + index * 1000,
+  }));
+
+test("an album pass sends queued photos for its whole turn, not three a cycle", async (t) => {
+  const f = await galleryFixture(t, albumAssets(8)),
+    { replica: r, volume, store } = f;
+  let cycles = 0;
+  const cycle = r.cycle.bind(r);
+  r.cycle = async () => {
+    cycles++;
+    return cycle();
+  };
+  await f.enable();
+  cycles = 0;
+  await sync(f);
+  const summary = await store.gallerySummary(r.scope, volume.id);
+  assert.equal(cycles, 1, "one cycle");
+  assert.deepEqual([summary.accepted, summary.pending], [8, 0], "a folder waiting behind another's download no longer sends three photos a round");
+  assert.equal(r.moreGalleryWork, false);
+});
+
+test("an album pass that sends nothing still stops when its turn is over", async (t) => {
+  const f = await galleryFixture(t, albumAssets(8)),
+    { replica: r, volume, store } = f;
+  f.media.export = async () => {
+    throw new Error("The original is in the cloud.");
+  };
+  r.turnMs = 0;
+  await f.enable();
+  await r.sync();
+  const summary = await store.gallerySummary(r.scope, volume.id);
+  assert.equal(summary.failed, 3, "one batch of three, then the turn is over");
+  assert.equal(summary.pending, 8);
+  assert.equal(r.moreGalleryWork, true, "the rest is owed to the next cycle");
+});
+
+test("the phone places the original it just uploaded instead of downloading it back", async (t) => {
+  const f = await galleryFixture(t, albumAssets(4)),
+    { replica: r, volume, store, files } = f;
+  for (const asset of f.assets) f.data.set(asset.id, crypto.randomBytes(CHUNK + 17));
+  await f.enable();
+  f.requests.length = 0;
+  await sync(f);
+  const rows = [];
+  for (const asset of f.assets) rows.push((await store.galleryAsset(r.scope, volume.id, asset.id)).resources[0]);
+  for (const [index, resource] of rows.entries()) {
+    assert.deepEqual(
+      fs.readFileSync(files.work(r.scope, volume.id, resource.path)),
+      f.data.get(f.assets[index].id),
+      "the working copy holds the photo",
+    );
+    assert.deepEqual(fs.readFileSync(path.join(volume.path, resource.path)), f.data.get(f.assets[index].id));
+    assert.equal(f.requests.includes(`/v1/blobs/${resource.hash}`), false, "nothing the phone sent was fetched again");
+    assert.equal(fs.existsSync(files.object(r.scope, resource.hash)), false, "the original moved into the folder, no copy stays behind");
+  }
+  assert.equal(f.staging(), false, "staging is cleared");
+  assert.equal(r.uploaded.size, 0, "nothing is owed once the folder's cursor is past the uploads");
+  const edit = path.join(volume.path, rows[0].path);
+  fs.writeFileSync(edit, "edited on the hub");
+  await f.daemon.engine.cycle();
+  await sync(f);
+  assert.equal(fs.readFileSync(files.work(r.scope, volume.id, rows[0].path), "utf8"), "edited on the hub", "later changes still download");
+});
+
+test("the phone waits for a proposal's answer in proportion to the file, which the hub verifies and copies first", async (t) => {
+  const f = await galleryFixture(t, albumAssets(1)),
+    { replica: r, volume, client, files } = f;
+  const video = 8 * 1024 * 1024 + 1;
+  f.data.set("1000", crypto.randomBytes(video));
+  await f.enable();
+  fs.writeFileSync(files.work(r.scope, volume.id, "note.txt"), "a small local file");
+  const api = client.api;
+  const waits = new Map();
+  client.api = (route, body, options) => {
+    if (route === "/v1/propose") waits.set(body.size, options?.timeout);
+    return api(route, body, options);
+  };
+  await sync(f);
+  assert.equal(waits.get(video), 17000, "a second for every 8 MiB over the fifteen any request gets");
+  assert.equal(waits.get("a small local file".length), 16000, "ordinary files as well as album photos");
+  assert.ok(waits.size >= 2);
+});
+
+test("only Arca's own copy of an uploaded photo is ever moved", async (t) => {
+  const f = await galleryFixture(t, albumAssets(1)),
+    { replica: r, volume, store, files } = f;
+  // An exporter that answered with a path outside the photo's staging: it is uploaded, and it stays where it is.
+  const outside = path.join(f.root, "library", "IMG_1000.jpg");
+  f.media.export = async () => {
+    fs.mkdirSync(path.dirname(outside), { recursive: true });
+    fs.writeFileSync(outside, "the library's own file");
+    return [{ key: "original", name: "IMG_1000.jpg", uri: outside }];
+  };
+  await f.enable();
+  f.requests.length = 0;
+  await sync(f);
+  const [resource] = (await store.galleryAsset(r.scope, volume.id, "1000")).resources;
+  assert.equal(resource.accepted, true);
+  assert.equal(fs.readFileSync(outside, "utf8"), "the library's own file", "a file outside staging is never moved");
+  assert.equal(fs.readFileSync(files.work(r.scope, volume.id, resource.path), "utf8"), "the library's own file");
+  assert.ok(f.requests.includes(`/v1/blobs/${resource.hash}`), "the working copy came from the hub instead");
+});
+
+test("an uploaded original waits for the pull that places it and leaves once the folder's cursor is past it", async (t) => {
+  const f = await galleryFixture(t, albumAssets(1)),
+    { replica: r, volume, store, files } = f;
+  const cursor = Number((await store.folder(r.scope, volume.id)).cursor) || 0;
+  const keep = async (name, rev) => {
+    const hash = crypto.createHash("sha256").update(name).digest("hex");
+    const staged = path.join(f.root, name);
+    fs.writeFileSync(staged, name);
+    await r.keepUploaded(volume.id, { hash, rev }, staged);
+    assert.equal(fs.existsSync(staged), false, "the original is moved, never copied");
+    return files.object(r.scope, hash);
+  };
+  const owed = await keep("owed", cursor + 1);
+  const delivered = await keep("delivered", cursor);
+  const stray = files.object(r.scope, "a".repeat(64));
+  fs.writeFileSync(stray, "stray");
+  await r.cleanTransferObjects(r.scope);
+  assert.equal(fs.readFileSync(owed, "utf8"), "owed", "a cycle that did not reach the row keeps the original for the next pull");
+  assert.equal(fs.existsSync(delivered), false, "a row the feed already delivered is not waited for");
+  assert.equal(fs.existsSync(stray), false, "other leftovers are still cleaned");
+  await r.unselect(volume.id);
+  await r.cleanTransferObjects(r.scope);
+  assert.equal(fs.existsSync(owed), false, "a folder that left the phone owes nothing");
+  assert.equal(r.uploaded.size, 0);
 });
 
 test("linked album uploads originals and keeps the complete shared folder locally", async (t) => {
@@ -2165,11 +2300,11 @@ test("album uploads get their turn before the download and a yield there still l
 test("a Photos upload cut off by its turn resumes from the same export without exporting or hashing the original again", async (t) => {
   const f = await galleryFixture(t),
     { replica: r, files, store, volume } = f;
-  const stage = files.galleryStage(r.scope, volume.id);
+  const stage = path.dirname(files.galleryStage(r.scope, volume.id));
   const hash = files.hash.bind(files);
   let stagedHashes = 0;
   files.hash = async (uri) => {
-    if (uri.startsWith(stage)) stagedHashes++;
+    if (uri.startsWith(stage + path.sep)) stagedHashes++;
     return hash(uri);
   };
   const check = r.checkTransferTurn.bind(r);
@@ -2292,6 +2427,9 @@ test("gallery pagination remains bounded, counts only accepted items and survive
   }));
   const f = await galleryFixture(t, assets),
     { replica: r, volume, store } = f;
+  // One batch a cycle: the album's turn is over at once and its transfers never yield, so each run is one cycle.
+  r.turnMs = 0;
+  r.checkTransferTurn = () => r.check();
   await f.enable();
   await sync(f);
   let summary = await store.gallerySummary(r.scope, volume.id);
@@ -2368,6 +2506,42 @@ test("gallery recovers a lost conflict receipt after the hub deletes that confli
   assert.equal(f.exports.length, 1);
 });
 
+test("a retried photo looks for its conflict copy only in what the hub changed since it was first sent", async (t) => {
+  const f = await galleryFixture(t),
+    { replica: r, volume, client, store } = f;
+  for (const name of ["a.txt", "b.txt", "c.txt"])
+    fs.writeFileSync(path.join(volume.path, name), `hub ${name}`);
+  await f.daemon.engine.cycle();
+  await sync(f);
+  const known = Number((await store.folder(r.scope, volume.id)).cursor);
+  assert.ok(known > 0, "the folder has history before the photo is sent");
+  await f.enable();
+  const api = client.api;
+  let lost = false;
+  client.api = async (route, body) => {
+    if (route === "/v1/propose" && body.hash && !lost) {
+      lost = true;
+      throw new Error("proposal never arrived");
+    }
+    return api(route, body);
+  };
+  await r.sync();
+  const resource = await f.uploaded();
+  assert.equal(resource.attempted, true);
+  assert.equal(resource.since, known);
+  const walked = [];
+  client.api = (route, ...rest) => {
+    if (route.startsWith("/v1/changes?"))
+      walked.push(Number(new URLSearchParams(route.slice(route.indexOf("?") + 1)).get("after")));
+    return api(route, ...rest);
+  };
+  await r.sync(true);
+  assert.equal(r.error, null);
+  assert.equal((await store.gallerySummary(r.scope, volume.id)).accepted, 1);
+  assert.ok(walked.length > 0);
+  assert.deepEqual(walked.filter((after) => after < known), [], "no request reads the feed from before the upload");
+});
+
 test("gallery conflict receipt recovery keeps a paused first-download lease", async (t) => {
   const f = await galleryFixture(t),
     { replica: r, volume, client, store } = f;
@@ -2423,6 +2597,7 @@ test("gallery conflict receipt recovery keeps a paused first-download lease", as
   };
   assert.equal(await r.gallery.acknowledged(volume.id, resource), true);
   assert.equal(resource.path, conflictPath);
+  assert.equal(resource.rev, f.daemon.engine.store.current(volume.id, conflictPath).rev, "the receipt carries the conflict copy's revision");
   assert.equal(calls.filter((route) => route.startsWith("/v1/snapshot?")).length, 0);
 
   calls.length = 0;
@@ -2787,6 +2962,11 @@ test("a multi-album pass interrupted mid-album finishes after another album disa
     return { assets: list.slice(after, after + 100), hasNextPage: after + 100 < list.length, endCursor: String(after + 100) };
   };
   await r.gallery.configure(volume.id, { albums: [{ id: "small", title: "Small" }, { id: "big", title: "Big" }], videos: false }, true);
+  // Nothing uploads and the turn is over at once, so the run ends after one cycle's four pages.
+  f.media.export = async () => {
+    throw new Error("The original is in the cloud.");
+  };
+  r.turnMs = 0;
   await r.sync(true).catch(() => {});
   const mid = await store.gallery(r.scope, volume.id);
   assert.equal(mid.cursors.small, null, "the small album finished");
@@ -5591,7 +5771,7 @@ function syncService(replica, options = {}) {
   });
   state.background = () => {
     state.visible = false;
-    if (shouldStopSync('background', replica.transfer.active || !!replica.transfer.starting)) replica.stop();
+    if (shouldStopSync('background', replica.transfer.active || replica.transfer.pending)) replica.stop();
   };
   return state;
 }
@@ -7215,7 +7395,113 @@ test("a small change in a third folder lands within one quick round while a larg
   assert.deepEqual(fs.readFileSync(f.files.work(f.replica.scope, large.id, "big.bin")), big);
 });
 
-test("album uploads of a waiting folder go before the focus's download, and its own download waits behind it", async (t) => {
+// A focus and waiting folders, each with one large file to download; `first` names waiting folders still on their first download.
+const focusAndWaiting = async (t, sizes, { onBlock: setup = () => {}, before = () => {}, first = [] } = {}) => {
+  const f = await fixture(t);
+  const s = f.daemon.engine.store;
+  const names = ["Zulu", "Yankee"];
+  const volumes = [f.volume, ...sizes.slice(1).map((_, index) => s.addVolume(names[index]))];
+  const contents = sizes.map((blocks, index) => crypto.randomBytes(CHUNK * blocks + index + 1));
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  const later = volumes.filter((_, index) => first.includes("FAB"[index]));
+  for (const volume of f.client.state().catalog.volumes)
+    if (!later.includes(volumes.find((known) => known.id === volume.id))) await f.replica.select(volume);
+  await sync(f);
+  for (const [index, volume] of volumes.entries()) fs.writeFileSync(path.join(volume.path, "large.bin"), contents[index]);
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of later) await f.replica.select(f.client.state().catalog.volumes.find((known) => known.id === volume.id));
+  const [focus, ...waiting] = volumes;
+  await before(f, { focus, waiting });
+  f.replica.focus = focus.id;
+  f.replica.waiting = new Set(waiting.map((volume) => volume.id));
+  const tick = skewClock(t);
+  const letters = new Map(volumes.map((volume, index) => [volume.id, "FAB"[index]]));
+  const seq = [];
+  watchBlocks(f, () => {
+    tick(2000);
+    seq.push(letters.get(f.replica.syncingVolume));
+    setup(f.replica);
+  });
+  await sync(f);
+  for (const [index, volume] of volumes.entries())
+    assert.deepEqual(fs.readFileSync(f.files.work(f.replica.scope, volume.id, "large.bin")), contents[index]);
+  assert.equal(f.replica.focus, null);
+  assert.equal(f.replica.waiting.size, 0);
+  // The stretches of blocks, as ["A", 5], ["F", 25], … in the order they ran.
+  return seq.join("").match(/(.)\1*/g).map((run) => [run[0], run.length]);
+};
+
+test("a folder waiting behind the focus downloads for one turn a minute and the focus keeps the rest", async (t) => {
+  for (const asked of [false, true]) {
+    const runs = await focusAndWaiting(t, [40, 12], {
+      // Hub events ask for a round at every block: the waiting folder's turn still comes once a minute.
+      onBlock: (r) => {
+        if (asked) r.roundAsked = true;
+      },
+    });
+    const focusEnds = runs.findLastIndex(([letter]) => letter === "F");
+    const turns = runs.slice(0, focusEnds).filter(([letter]) => letter === "A");
+    assert.ok(turns.length >= 2, `the waiting folder downloaded while the focus was not done: ${runs.join(" ")}`);
+    for (const [, blocks] of turns) assert.ok(blocks <= 6, `one ten-second turn at a time: ${runs.join(" ")}`);
+    const first = runs.findIndex(([letter]) => letter === "A");
+    const last = runs.findLastIndex(([letter], index) => letter === "A" && index < focusEnds);
+    for (const [letter, blocks] of runs.slice(first + 1, last))
+      if (letter === "F") assert.ok(blocks >= 20, `the focus keeps the rest of the minute: ${runs.join(" ")}`);
+  }
+});
+
+test("waiting folders take the minute's download turn one after another, and one that finishes stops waiting", async (t) => {
+  const runs = await focusAndWaiting(t, [60, 8, 3], {
+    onBlock: (r) => {
+      r.roundMs = 20000;
+    },
+  });
+  const order = runs.filter(([letter]) => letter !== "F").map(([letter]) => letter);
+  assert.deepEqual(order.slice(0, 3), ["A", "B", "A"], `the one that has waited longest goes first: ${runs.join(" ")}`);
+  assert.equal(order.filter((letter) => letter === "B").length, 1, "a folder whose download finished in its turn is not waiting any more");
+  const again = runs.findIndex(([letter], index) => letter === "A" && runs.slice(0, index).some(([earlier]) => earlier === "B"));
+  assert.ok(again < runs.findLastIndex(([letter]) => letter === "F"), `and leaves the turn to the one still waiting: ${runs.join(" ")}`);
+  for (const [index, [letter]] of runs.entries())
+    if (letter !== "F" && runs[index + 1] && runs[index - 1])
+      assert.ok(runs[index + 1][0] === "F" || runs[index - 1][0] === "F", `never two waiting folders in one round: ${runs.join(" ")}`);
+});
+
+test("a waiting folder whose turn never reaches its download leaves the next minute to another", async (t) => {
+  const runs = await focusAndWaiting(t, [60, 8, 8], {
+    onBlock: (r) => {
+      r.roundMs = 20000;
+    },
+    // Its uploads outlast their turn for as long as the focus lasts.
+    before: (f, { focus, waiting: [busy] }) => {
+      const push = f.replica.push.bind(f.replica);
+      f.replica.push = async (folder) => {
+        if (folder.id === busy.id && f.replica.focus === focus.id)
+          throw Object.assign(new Error("Continuing next turn"), { code: "SYNC_YIELD" });
+        return push(folder);
+      };
+    },
+  });
+  const focusEnds = runs.findLastIndex(([letter]) => letter === "F");
+  const others = runs.slice(0, focusEnds).filter(([letter]) => letter !== "F").map(([letter]) => letter);
+  assert.ok(others.length >= 2 && others.every((letter) => letter === "B"), `the other waiting folder had the turns: ${runs.join(" ")}`);
+});
+
+test("a folder still on its first download waits for the focus and takes no minute turn", async (t) => {
+  const runs = await focusAndWaiting(t, [40, 12, 6], {
+    onBlock: (r) => {
+      r.roundMs = 20000;
+    },
+    first: ["A"],
+  });
+  const focusEnds = runs.findLastIndex(([letter]) => letter === "F");
+  const whileFocused = runs.slice(0, focusEnds).map(([letter]) => letter);
+  assert.equal(whileFocused.includes("A"), false, `first downloads still finish one after another: ${runs.join(" ")}`);
+  assert.ok(whileFocused.includes("B"), `the synced folder behind it has its turn: ${runs.join(" ")}`);
+});
+
+test("album uploads of a waiting folder go before the focus's download, and between its minute turns its own download waits behind it", async (t) => {
   const f = await galleryFixture(t),
     { replica: r } = f;
   await f.enable();
@@ -7229,6 +7515,7 @@ test("album uploads of a waiting folder go before the focus's download, and its 
   await r.select(f.client.state().catalog.volumes.find((v) => v.id === focus.id));
   r.focus = focus.id;
   r.waiting = new Set([f.volume.id]);
+  r.relievedAt = Date.now();
   const order = [];
   const cycle = r.gallery.cycle.bind(r.gallery);
   r.gallery.cycle = async (folder) => {
@@ -7375,6 +7662,8 @@ const focusWithWaiting = async (t) => {
   };
   f.replica.focus = f.volume.id;
   f.replica.waiting = new Set([waiting.id]);
+  // The waiting folder has just had its download turn of the minute.
+  f.replica.relievedAt = Date.now();
   return { f, failing, waiting, log };
 };
 

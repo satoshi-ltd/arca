@@ -152,14 +152,61 @@ test("a downloaded image opens offline without consulting the native library or 
   );
 });
 
-test("pending uploads are rows with a thumbnail, a one-line state and one action: Retry for failed, Dismiss for lost, none while uploading", () => {
+test("pending uploads are one strip that opens a sheet of rows: a thumbnail, a one-line state and one action, Retry for failed, Dismiss for lost, none while uploading", () => {
   const read = (file) =>
     fs.readFileSync(new URL(`../apps/mobile/src/${file}`, import.meta.url), "utf8");
   const gallery = read("FolderGallery.jsx");
   assert.match(
     gallery,
-    /pendingUploadLabel\(pendingItems, uploads\?\.summary\)[\s\S]{0,200}pendingItems\.map\(\(item\) => \(\s+<PendingRow[\s\S]{0,260}onRetry=\{uploads\?\.retry\}\s+onDismiss=\{uploads\?\.dismissLost\}/,
+    /\{!!pendingItems\.length && \(\s+<PendingStrip\s+items=\{pendingPhotos\}\s+total=\{uploads\?\.summary\?\.pending\}\s+parts=\{pendingParts\}\s+onPress=\{openQueue\}\s+\/>/,
+    "the card is the strip alone, whatever the queue holds",
   );
+  assert.match(
+    gallery,
+    /<Sheet\s+title="Pending uploads"\s+subtitle=\{counted\(pendingParts\) \? <PendingCounts parts=\{pendingParts\} \/> : undefined\}\s+icon="upload"\s+closing=\{queue === "closing"\}\s+onClose=\{closeQueue\}\s+onExited=\{leftQueue\}\s+onEndReached=\{morePending\}\s+>\s+<View style=\{s\.group\}>\s+\{pendingItems\.map\(\(item, index\) => \(\s+<PendingRow[\s\S]{0,160}onOpen=\{openPending\}\s+onRetry=\{uploads\?\.retry && retryPending\}\s+onDismiss=\{uploads\?\.dismissLost && dismissPending\}/,
+    "the rows live in the sheet, on one grouped surface, with no footer",
+  );
+  assert.match(
+    gallery,
+    /<Pressable\s+accessibilityRole="button"\s+accessibilityLabel=\{\["Pending uploads", parts\.remaining, parts\.attention\]\.filter\(Boolean\)\.join\(", "\)\}[\s\S]{0,120}onPress=\{onPress\}\s+style=\{\(\{ pressed \}\) => \[s\.pendingUploads, pressed && s\.pressedFade\]\}/,
+    "the whole card is one target named with its counts",
+  );
+  assert.match(gallery, /pendingStrip\(items, total, width, \{ min: g\.touchHeight \}\)/, "tiles are never smaller than the 44 dp lead slot");
+  assert.match(gallery, /\{needsAttention\(item\) && <View style=\{s\.pendingDot\} \/>\}/, "only a photo that needs attention carries the dot");
+  assert.match(gallery, /<View style=\{s\.pendingMore\}>\s+<Text style=\{s\.pendingMoreText\}>\{strip\.more\.label\}<\/Text>/, "the last tile counts the rest over the scrim");
+  assert.match(gallery, /\{!!parts\.attention && <Text style=\{s\.errorText\}>\{parts\.attention\}<\/Text>\}/, "only the part that needs attention takes the danger ink");
+  assert.match(gallery, /attentionFirst\(mergeTimeline\(\{ uploads: pending \}\)\)/);
+  assert.match(gallery, /galleryPreview\(scope, volume, false, PENDING_PAGE, page \* PENDING_PAGE\)/, "the sheet pages the queue");
+  assert.match(gallery, /if \(loaded\.more && loaded\.pages === pages\) setPendingPages\(pages \+ 1\);/, "one more page per reach, never two at once");
+  assert.match(gallery, /if \(queue === "open" && !pendingItems\.length\) setQueue\("closing"\);/, "the sheet leaves with the queue");
+  assert.match(gallery, /\{counted\(parts\) && \(\s+<Text style=\{s\.caption\}>\s+<PendingCounts parts=\{parts\} \/>/, "a queue of lost photos alone draws no counts line");
+  assert.match(
+    gallery,
+    /const openPending = useRef\(\(item\) => \{\s+pendingOpen\.current = item;\s+setQueue\("closing"\);\s+\}\)\.current;/,
+    "a thumbnail only asks the sheet to leave",
+  );
+  assert.match(
+    gallery,
+    /const leftQueue = useRef\(\(\) => \{\s+const item = pendingOpen\.current;\s+pendingOpen\.current = null;\s+setQueue\(null\);[\s\S]{0,140}requestAnimationFrame\(\(\) => \{\s+if \(item\) actions\.current\.open\(item\);\s+setPendingPages\(1\);\s+\}\);/,
+    "the viewer opens once the sheet has left, never while its modal is still presented",
+  );
+  assert.match(
+    gallery,
+    /if \(!pendingPreviews\.has\(row\.id\)\) pendingPreviews\.set\(row\.id, await uploads\.media\.preview\(row\.id\)\);/,
+    "an accepted upload reloads the queue without asking the library for every row again",
+  );
+  assert.match(gallery, /if \(active\) setPendingLoaded\(\{ pages: pendingPages, more: true \}\);/, "a failed page can be asked for again");
+  assert.match(gallery, /if \(\(await queueRef\.current\.uploads\?\.\[name\]\?\.\(id\)\) !== true\) setQueue\("closing"\);/, "a refused action closes the sheet so the folder's notice shows");
+  assert.match(read("App.jsx"), /await work\(\);\s+if \(options\.success\) setSuccess\(options\.success\);\s+return true;/, "run tells its caller the action went through");
+  assert.match(
+    read("components.jsx"),
+    /if \(contentOffset\.y \+ layoutMeasurement\.height >= contentSize\.height - SHEET_END_REACH\)\s+onEndReached\(\);/,
+  );
+  const theme = read("theme.js");
+  assert.match(theme, /pendingDot: \{[^}]*width: 12,\s+height: 12,[^}]*borderWidth: 2,\s+borderColor: c\.surface,\s+backgroundColor: c\.dangerFill,/, "an 8 dp danger dot inside a 2 dp surface ring");
+  assert.match(theme, /pendingMore: \{[^}]*backgroundColor: c\.mediaScrim,/);
+  assert.match(theme, /pendingMoreText: \{[^}]*fontSize: g\.pillFont,[^}]*fontVariant: \["tabular-nums"\],/);
+  assert.match(theme, /pendingTile: \{\s+borderRadius: r\.small,/);
   assert.match(gallery, /lost \? "No longer on this phone" : failed \? item\.reason : "Uploading"/);
   assert.match(gallery, /lost && onDismiss \? \["Dismiss", onDismiss\] : failed && onRetry \? \["Retry", onRetry\] : null/);
   assert.match(gallery, /\[s\.caption, failed && s\.errorText\]/, "only a failed state is red");

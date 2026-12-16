@@ -57,6 +57,8 @@ const missingRoot = () =>
 export const reverifyAfter = (hash) =>
   WEEK + ((parseInt(String(hash).slice(0, 8), 16) || 0) % WEEK);
 const blockTimeout = (length) => 15000 + Math.ceil(length / 32768) * 1000;
+// The hub verifies and copies a file before it answers its proposal: a second for every 8 MiB, five minutes at most.
+const proposeTimeout = (size) => Math.min(300000, 15000 + Math.ceil((size || 0) / (8 * 1024 * 1024)) * 1000);
 const rememberAlias = (aliases, path) => {
   const key = path.toLowerCase();
   const paths = aliases.get(key) || [];
@@ -95,8 +97,8 @@ export class Replica {
       state: () => client.state(),
       raw: (route, options = {}) =>
         client.raw(route, { ...options, signal: this.syncAbort?.signal }),
-      api: (route, body) =>
-        client.api(route, body, { signal: this.syncAbort?.signal }),
+      api: (route, body, options = {}) =>
+        client.api(route, body, { ...options, signal: this.syncAbort?.signal }),
       refresh: () => client.refresh({ signal: this.syncAbort?.signal }),
     };
     // OS notification delivery must never prevent durable sync acknowledgement.
@@ -135,11 +137,13 @@ export class Replica {
     this.roundMs = ROUND_MS;
     this.roundAt = 0;
     this.roundAsked = false;
+    this.relievedAt = 0;
     this.focus = null;
     this.waiting = new Set();
     this.unsent = new Set();
     this.aliasIndexes = new Map();
     this.swept = new Set();
+    this.uploaded = new Map();
   }
   inventoryKey(folderId) {
     return `inventory:${this.scope}:${folderId}`;
@@ -300,6 +304,7 @@ export class Replica {
     this.focus = this.savedFocus = null;
     this.waiting = new Set();
     this.unsent = new Set();
+    this.uploaded = new Map();
     this.aliasIndexes = new Map();
   }
   async destroy(confirmed = false) {
@@ -629,10 +634,25 @@ export class Replica {
       this.changed();
     }
   }
+  // The pull places an original this phone just uploaded instead of downloading it back.
+  async keepUploaded(volume, resource, uri) {
+    const object = this.files.object(this.scope, resource.hash);
+    try {
+      if (await this.files.exists(object)) return;
+      await this.files.mkdir(this.files.parent(object));
+      await this.files.move(uri, object);
+      this.uploaded.set(resource.hash, { volume, rev: resource.rev });
+    } catch {
+      /* The pull downloads it like any other file. */
+    }
+  }
   // Working copies hold every file once; objects exist only while a transfer still needs them.
   async cleanTransferObjects(scope) {
+    const cursors = new Map((await this.store.folders(scope)).map((folder) => [folder.id, Number(folder.cursor) || 0]));
+    // An uploaded original waits for the pull that places it; once the folder's cursor is past its revision, none will.
+    for (const [hash, { volume, rev }] of this.uploaded) if (!(cursors.get(volume) < rev)) this.uploaded.delete(hash);
     const retained = {
-      object: new Set(await this.store.transferHashes(scope)),
+      object: new Set([...(await this.store.transferHashes(scope)), ...this.uploaded.keys()]),
       partial: new Set(await this.store.applyingHashes(scope)),
     };
     for (const location of ["object", "partial"]) {
@@ -650,6 +670,9 @@ export class Replica {
         }
       }
     }
+  }
+  propose(op) {
+    return this.client.api("/v1/propose", op, { timeout: proposeTimeout(op.size) });
   }
   async beginTransfer() {
     try {
@@ -1141,7 +1164,7 @@ export class Replica {
             this.verified.delete(this.files.object(this.scope, op.hash));
           throw error;
         });
-      const result = await this.client.api("/v1/propose", op);
+      const result = await this.propose(op);
       // Indexing a row the hub has not written would let a hub-side save replace this edit without a conflict copy; the next scan proposes it again.
       if (result.unpublished) {
         await this.store.dequeue(this.scope, folder.id, op.path);
@@ -1895,6 +1918,7 @@ export class Replica {
       if (this.scope !== connection.hubId) {
         await this.dropFocus();
         this.unsent.clear();
+        this.uploaded.clear();
         this.scope = connection.hubId;
         await this.store.set("scope", this.scope);
         await this.loadFocus();
@@ -1951,6 +1975,17 @@ export class Replica {
       }
       const focused = folders.find((f) => f.id === this.focus);
       const visits = round ? [...folders.filter((f) => f !== focused), ...(focused ? [focused] : [])] : [focused];
+      // Once a minute the synced folder that has waited longest downloads for a turn; a first download waits for the focus.
+      const relieved =
+        round && Date.now() >= this.relievedAt + this.roundMs
+          ? ([...this.waiting].find((id) => folders.find((f) => f.id === id)?.initialized) ?? null)
+          : null;
+      if (relieved) {
+        this.relievedAt = Date.now();
+        // It goes behind the others whether or not its turn reaches the download.
+        this.waiting.delete(relieved);
+        this.waiting.add(relieved);
+      }
       await this.saveFocus();
       const headsAt = Date.now();
       const heads = new Map(
@@ -2044,7 +2079,7 @@ export class Replica {
                 else galleryError = error;
               }
             }
-            if (this.waiting.has(folder.id)) {
+            if (this.waiting.has(folder.id) && folder.id !== relieved) {
               this.moreFolderWork = true;
               if (galleryError) await this.store.issue(this.scope, folder.id, galleryError.message);
               return;
@@ -2077,6 +2112,7 @@ export class Replica {
               this.journalCut.set(folder.id, prepared.journal.at(-1).seq);
             else await this.forgetLocal(folder.id, prepared.journal.at(-1).seq);
           if (this.focus === folder.id) this.focus = null;
+          this.waiting.delete(folder.id);
           const failed = this.rowIssues.get(folder.id);
           if (failed?.length)
             throw new Error(

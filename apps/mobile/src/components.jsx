@@ -967,6 +967,8 @@ export function Breadcrumbs({ name, directory, onChange }) {
 
 const AnimatedSafeArea = Animated.createAnimatedComponent(SafeAreaView);
 const SheetSlot = createContext(null);
+// A list in a sheet asks for its next page this far before its end.
+const SHEET_END_REACH = 240;
 export function SheetFooter({ children }) {
   const place = useContext(SheetSlot);
   useLayoutEffect(() => {
@@ -990,6 +992,7 @@ export function Sheet({
   closing = false,
   onExited,
   onBack,
+  onEndReached,
 }) {
   const { s, c, wide } = useDesign();
   const { duration, easing, enterEasing } = useMotion();
@@ -1158,6 +1161,13 @@ export function Sheet({
               style={s.sheetScroll}
               contentContainerStyle={menu ? s.sheetMenu : s.content}
               keyboardShouldPersistTaps="handled"
+              onScroll={
+                onEndReached &&
+                (({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
+                  if (contentOffset.y + layoutMeasurement.height >= contentSize.height - SHEET_END_REACH)
+                    onEndReached();
+                })
+              }
             >
               {!!notice && <View style={menu ? s.sheetNotice : undefined}>{notice}</View>}
               <SheetAction.Provider value={action}>

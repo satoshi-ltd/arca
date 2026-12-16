@@ -972,6 +972,19 @@
 .m-cols-8 {
   --columns: 8;
 }
+.m-cols-12 {
+  --columns: 12;
+}
+.m-photo-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--m-danger-fill);
+  box-shadow: 0 0 0 2px var(--m-surface);
+}
 .m-level-pill {
   position: absolute;
   top: 12px;
@@ -1222,6 +1235,18 @@
   align-items: center;
   gap: 4px 8px;
   min-height: 24px;
+}
+.m-photo-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--m-media-scrim);
+  color: var(--m-on-media);
+  font-size: var(--m-pill-font);
+  line-height: var(--m-pill-line);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .m-preview {
   display: grid;

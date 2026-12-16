@@ -77,6 +77,88 @@ test("ending during native startup releases the acquired service", async () => {
   assert.equal(session.active, false);
 });
 
+test("a native start Android never answers stops holding transfers, and its late answer is released", async () => {
+  let starts = 0,
+    stops = 0,
+    told = 0,
+    release;
+  const session = new TransferSession({
+    visible: () => true,
+    unanswered: () => told++,
+    startMs: 20,
+    start: () => {
+      starts++;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+    stop: async () => {
+      stops++;
+    },
+    update: async () => {},
+  });
+  assert.equal(session.pending, false);
+  const first = session.begin();
+  assert.equal(session.pending, true, "a start in flight keeps the run alive in the background");
+  assert.equal(await first, false, "the transfer goes on without the lease instead of waiting for ever");
+  assert.equal(session.pending, false, "an unanswered start no longer counts as a lease");
+  assert.equal(told, 1, "and the runtime is told, so a run that already left the app stops");
+  assert.equal(await session.begin(), false, "later transfers do not wait again");
+  assert.equal(starts, 1, "and no second start queues behind the first");
+  await session.end();
+  assert.equal(stops, 0, "ending a run never waits for the unanswered start");
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(stops, 1, "a service that starts after its run ended is released at once");
+  assert.equal(session.active, false);
+  const again = session.begin();
+  assert.equal(starts, 2, "the next run starts afresh");
+  release();
+  assert.equal(await again, true);
+  await session.end();
+  assert.equal(stops, 2);
+});
+
+test("a late native start is adopted by the run that is still waiting for it", async () => {
+  let release,
+    stops = 0;
+  const session = new TransferSession({
+    visible: () => true,
+    startMs: 20,
+    start: () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    stop: async () => {
+      stops++;
+    },
+    update: async () => {},
+  });
+  assert.equal(await session.begin(), false);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(session.active, true, "the run holds the lease from then on");
+  assert.equal(await session.begin(), true);
+  await session.end();
+  assert.equal(stops, 1);
+});
+
+test("the transfer session asks for the notification permission only while it is unanswered", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const runtime = await readFile(new URL("../apps/mobile/src/runtime.js", import.meta.url), "utf8");
+  assert.match(
+    runtime,
+    /const permission = await Notifications\.getPermissionsAsync\(\);\s+if \(!permission\.granted && permission\.canAskAgain\) await Notifications\.requestPermissionsAsync\(\);\s+await native\.startTransfer\(\);/,
+    "a granted or refused permission never goes through the Activity again",
+  );
+  assert.match(runtime, /export const canContinueInBackground = \(\) => transfer\.active \|\| transfer\.pending;/);
+  assert.match(
+    runtime,
+    /unanswered: \(\) => \{\s+if \(AppState\.currentState !== "active"\) currentReplica\?\.suspend\(\);\s+\},/,
+    "a run in the background with no session is suspended like any other",
+  );
+});
+
 test("sync stops only when the app is backgrounded without a transfer lease", () => {
   assert.equal(shouldStopSync("inactive", false), false);
   assert.equal(shouldStopSync("active", false), false);

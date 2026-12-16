@@ -470,7 +470,7 @@ export class ReplicaStore {
   async galleryPreview(scope, volume, accepted, limit = 12, offset = 0) {
     const rows = await this.db.getAllAsync(
       `SELECT row FROM gallery_assets WHERE scope=? AND volume=? AND ${accepted ? "state='accepted'" : "state NOT IN ('accepted','removed','unavailable')"}
-       ORDER BY ${accepted ? "COALESCE(json_extract(row, '$.acceptedAt'), json_extract(row, '$.creationTime'),0) DESC, asset" : "CASE state WHEN 'failed' THEN 0 WHEN 'uploading' THEN 1 ELSE 2 END, asset"} LIMIT ? OFFSET ?`,
+       ORDER BY ${accepted ? "COALESCE(json_extract(row, '$.acceptedAt'), json_extract(row, '$.creationTime'),0) DESC, asset" : "CASE WHEN state='failed' AND COALESCE(json_extract(row, '$.lost'),0)=0 THEN 0 ELSE 1 END, COALESCE(json_extract(row, '$.creationTime'),0) DESC, asset"} LIMIT ? OFFSET ?`,
       scope,
       volume,
       Math.min(24, Math.max(1, limit)),
@@ -483,6 +483,7 @@ export class ReplicaStore {
       `SELECT COUNT(*) AS discovered,
       COALESCE(SUM(state='accepted'),0) AS accepted,
       COALESCE(SUM(state='failed'),0) AS failed,
+      COALESCE(SUM(state='failed' AND COALESCE(json_extract(row, '$.lost'),0)=1),0) AS lost,
       COALESCE(SUM(state NOT IN ('accepted','removed','unavailable')),0) AS pending,
       (SELECT COALESCE(SUM(size),0) FROM (
         SELECT DISTINCT json_extract(resource.value, '$.path') AS path,

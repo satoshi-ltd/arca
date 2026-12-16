@@ -620,6 +620,7 @@ export default function App() {
       if (!options.destroy) await engine.current?.requireActiveReplica();
       await work();
       if (options.success) setSuccess(options.success);
+      return true;
     } catch (e) {
       if (isPickerCancelled(e)) return;
       if (options.place && !(options.place === "pair" && client.state().connection)) {

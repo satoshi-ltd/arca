@@ -67,7 +67,7 @@ export function mergeTimeline({ index = [], entries = [], uploads = [] }) {
       uri: upload.uri || null,
       size: 0,
       upload: upload.lost ? "lost" : upload.state,
-      name: upload.filename,
+      name: upload.name,
       ...(upload.state === "failed" && !upload.lost ? { reason: uploadReason(upload.issue) } : {}),
     }));
   return pending.concat(photos);
@@ -88,8 +88,10 @@ export function monthLabel(month) {
     year: "numeric",
   });
 }
-export function pendingUploadLabel(items, summary = {}) {
-  const lost = items.filter((item) => item.upload === "lost").length;
+// The counts line in two parts, so the part that needs attention can take the danger ink.
+export function pendingUploadParts(items, summary = {}) {
+  // The summary counts the lost photos no page has loaded yet.
+  const lost = Math.max(items.filter((item) => item.upload === "lost").length, summary.lost || 0);
   const failed = Math.max(
     items.filter((item) => item.upload === "failed").length,
     (summary.failed || 0) - lost,
@@ -98,12 +100,33 @@ export function pendingUploadLabel(items, summary = {}) {
     items.filter((item) => !["failed", "lost"].includes(item.upload)).length,
     (summary.pending || 0) - (summary.failed || 0),
   );
-  return [
-    waiting ? `${waiting} remaining` : "",
-    failed ? `${failed.toLocaleString("en")} ${failed === 1 ? "needs" : "need"} attention` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return {
+    remaining: waiting ? `${waiting.toLocaleString("en")} remaining` : "",
+    attention: failed ? `${failed.toLocaleString("en")} ${failed === 1 ? "needs" : "need"} attention` : "",
+  };
+}
+// A lost photo is dismissed, not retried: like the counts, the mark and the lead leave it out.
+export const needsAttention = (item) => item.upload === "failed";
+// The store pages the queue in this order (galleryPreview), so a later page always lands after the rows already shown.
+export const attentionFirst = (items) => [
+  ...items.filter(needsAttention),
+  ...items.filter((item) => !needsAttention(item)),
+];
+export const PENDING_PAGE = 24;
+// As many square tiles as fit the card at the minimum size, stretched to fill it; past that, the last tile counts the rest.
+export function pendingStrip(items, total, width, { min = 44, gap = 4 } = {}) {
+  const columns = Math.max(1, Math.floor((width + gap) / (min + gap)));
+  const count = Math.max(total || 0, items.length);
+  const over = count > columns;
+  const tiles = items.slice(0, over ? columns - 1 : columns);
+  return {
+    columns,
+    size: (width - gap * (columns - 1)) / columns,
+    tiles,
+    more: over
+      ? { item: items[tiles.length] || null, label: `+${(count - tiles.length).toLocaleString("en")}` }
+      : null,
+  };
 }
 export const railMonthLabel = (month) =>
   datedMonth(month)

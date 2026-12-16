@@ -1,6 +1,6 @@
 # Arca roadmap
 
-Updated 2026-12-02 · Phase 1 release.
+Updated 2026-12-16 · Phase 1 release.
 
 This is the task pool. [SPEC.md](SPEC.md) owns current state, contracts, operations and the design system; [CHANGELOG.md](CHANGELOG.md) records what each version shipped; [AGENTS.md](AGENTS.md) defines the autonomous workflow that consumes this file.
 
@@ -27,7 +27,9 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-_None._
+- **MOB-SYNC-TRACE** — The phone keeps a trace of why each sync ended
+  `bug · agent · high`
+  Reported 2026-12-16: on the Fold, sync stays idle for long stretches, and with photos pending upload it turns erratic after a photo is deleted in the system gallery. Nothing on the phone records why a cycle ended, so the cause cannot be read from the device or from the code alone. Accept: `replica.js` and `gallery.js` append one line per cycle end (how it ended: complete, more work, yielded, suspended, watchdog, hub unreachable, error), per folder turn that failed or yielded, per photo-library scan page (sort, offset, assets, changed) and per photo that failed, was released or went back to pending, each with the time, the folder ID, the error code and message and no file contents, credential or photo bytes; the trace is a bounded ring in app storage that a development build also mirrors to the console, so `adb logcat` shows it; tests cover the bound, what is left out and one line per exit path.
 
 ## In progress
 

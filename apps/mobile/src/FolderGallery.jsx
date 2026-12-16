@@ -29,15 +29,20 @@ import {
   Icon,
   MediaPlaceholder,
   Scaffold,
+  Sheet,
   useDesign,
 } from "./components";
 import { Pop, useMotion } from "./motion";
 import { geometry as g, motion } from "./design-tokens.js";
 import {
+  PENDING_PAGE,
+  attentionFirst,
   mergeTimeline,
   monthLabel,
   datedMonth,
-  pendingUploadLabel,
+  needsAttention,
+  pendingStrip,
+  pendingUploadParts,
   previewCandidates,
   railMonthLabel,
   timelineItem,
@@ -113,14 +118,85 @@ import { count } from "./format";
 import { tileLabel } from "./browse";
 import { SELECTION_LIMIT, toggleSelection } from "./photo-selection.js";
 
-const PendingRow = memo(function PendingRow({ item, onOpen, onRetry, onDismiss }) {
+// The counts line: what remains in the caption ink, what needs attention in the danger ink.
+function PendingCounts({ parts }) {
+  const { s } = useDesign();
+  return (
+    <>
+      {parts.remaining}
+      {!!parts.remaining && !!parts.attention && " · "}
+      {!!parts.attention && <Text style={s.errorText}>{parts.attention}</Text>}
+    </>
+  );
+}
+const counted = (parts) => !!(parts.remaining || parts.attention);
+
+function PendingTile({ item, size, children }) {
+  const { s } = useDesign();
+  const source = item && item.upload !== "lost" ? item.preview || item.poster : null;
+  return (
+    <View style={[s.pendingTile, { width: size, height: size }]}>
+      {source ? (
+        <Image source={{ uri: source }} style={s.rowThumbImage} resizeMode="cover" resizeMethod="resize" />
+      ) : (
+        <MediaPlaceholder size={size} video={item?.kind === "video"} />
+      )}
+      {children}
+    </View>
+  );
+}
+
+// One target for the whole queue: a row of thumbnails as wide as the card, the rest counted on its last tile.
+const PendingStrip = memo(function PendingStrip({ items, total, parts, onPress }) {
+  const { s, c } = useDesign();
+  const [width, setWidth] = useState(0);
+  const strip = pendingStrip(items, total, width, { min: g.touchHeight });
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={["Pending uploads", parts.remaining, parts.attention].filter(Boolean).join(", ")}
+      accessibilityHint="Shows every pending photo"
+      onPress={onPress}
+      style={({ pressed }) => [s.pendingUploads, pressed && s.pressedFade]}
+    >
+      <View style={s.pendingHeader}>
+        <View style={[s.stack, s.flex]}>
+          <Text numberOfLines={1} style={s.heading}>Pending uploads</Text>
+          {counted(parts) && (
+            <Text style={s.caption}>
+              <PendingCounts parts={parts} />
+            </Text>
+          )}
+        </View>
+        <Icon name="chevron" color={c.mute} />
+      </View>
+      <View style={s.pendingStrip} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+        {width > 0 &&
+          strip.tiles.map((item) => (
+            <PendingTile key={item.path} item={item} size={strip.size}>
+              {needsAttention(item) && <View style={s.pendingDot} />}
+            </PendingTile>
+          ))}
+        {width > 0 && !!strip.more && (
+          <PendingTile item={strip.more.item} size={strip.size}>
+            <View style={s.pendingMore}>
+              <Text style={s.pendingMoreText}>{strip.more.label}</Text>
+            </View>
+          </PendingTile>
+        )}
+      </View>
+    </Pressable>
+  );
+});
+
+const PendingRow = memo(function PendingRow({ item, divider, onOpen, onRetry, onDismiss }) {
   const { s } = useDesign();
   const lost = item.upload === "lost";
   const failed = item.upload === "failed";
   const state = lost ? "No longer on this phone" : failed ? item.reason : "Uploading";
   const action = lost && onDismiss ? ["Dismiss", onDismiss] : failed && onRetry ? ["Retry", onRetry] : null;
   return (
-    <View style={s.pendingRow}>
+    <View style={[s.pendingRow, divider && s.separator]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${item.name || "Photo"} · ${state}`}
@@ -420,6 +496,13 @@ export function FolderGallery({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState([]);
+  // The Pending uploads sheet: "open", "closing" while it animates out, or null; it loads a page more as it scrolls.
+  const [queue, setQueue] = useState(null);
+  const [pendingPages, setPendingPages] = useState(1);
+  const [pendingLoaded, setPendingLoaded] = useState({ pages: 0, more: false });
+  // Every accepted upload reloads the queue; a row's library lookup is kept until a refresh.
+  const pendingPreviews = useRef(new Map()).current;
+  useEffect(() => () => pendingPreviews.clear(), [refreshKey]);
   const [thumbnails, setThumbnails] = useState({});
   const thumbnailProgress = useRef(null);
   const [attempt, setAttempt] = useState(0);
@@ -497,18 +580,31 @@ export function FolderGallery({
     }
     let active = true;
     (async () => {
-      const rows = await uploads.store.galleryPreview(scope, volume, false, 24);
+      const rows = new Map();
+      let more = true;
+      for (let page = 0; more && page < pendingPages; page++) {
+        const next = await uploads.store.galleryPreview(scope, volume, false, PENDING_PAGE, page * PENDING_PAGE);
+        for (const row of next) rows.set(row.id, row);
+        more = next.length === PENDING_PAGE;
+      }
       const resolved = await Promise.all(
-        rows.map(async (row) => {
+        [...rows.values()].map(async (row) => {
           try {
-            return { ...row, ...(await uploads.media.preview(row.id)) };
+            if (!pendingPreviews.has(row.id)) pendingPreviews.set(row.id, await uploads.media.preview(row.id));
+            return { ...row, ...pendingPreviews.get(row.id) };
           } catch {
             return row;
           }
         }),
       );
-      if (active) setPending(resolved);
-    })().catch(() => {});
+      if (!active) return;
+      for (const id of pendingPreviews.keys()) if (!rows.has(id)) pendingPreviews.delete(id);
+      setPending(resolved);
+      setPendingLoaded({ pages: pendingPages, more });
+    })().catch(() => {
+      // The next reach of the list's end asks for the page again.
+      if (active) setPendingLoaded({ pages: pendingPages, more: true });
+    });
     return () => {
       active = false;
     };
@@ -521,6 +617,7 @@ export function FolderGallery({
     uploads?.summary?.failed,
     uploads?.scannedAt,
     refreshKey,
+    pendingPages,
   ]);
   const entryByPath = useMemo(
     () =>
@@ -1030,8 +1127,9 @@ export function FolderGallery({
         : pendingDownloads(
             loaded,
             (path) => builtinExcluded(path) || !!ignored?.(path),
+            known,
           ),
-    [source.local, loaded, ignored],
+    [source.local, loaded, ignored, known],
   );
   const retryPreviews = () => {
     thumbnailFiles.retry();
@@ -1320,7 +1418,7 @@ export function FolderGallery({
   }, []);
   useEffect(() => () => positionRef.current?.setGestureActive(false), []);
   const pendingItems = useMemo(
-    () => mergeTimeline({ uploads: pending }),
+    () => attentionFirst(mergeTimeline({ uploads: pending })),
     [pending],
   );
   const thumb = (item) =>
@@ -1410,6 +1508,43 @@ export function FolderGallery({
     press: (item, rect) => actions.current.press(item, rect),
     select: (item) => actions.current.select(item),
   }).current;
+  const pendingParts = useMemo(
+    () => pendingUploadParts(pendingItems, uploads?.summary),
+    [pendingItems, uploads?.summary?.pending, uploads?.summary?.failed, uploads?.summary?.lost],
+  );
+  const pendingPhotos = useMemo(() => pendingItems.map(shownPhoto), [pendingItems, thumbnails]);
+  const queueRef = useRef({});
+  queueRef.current = { uploads, pendingPages, pendingLoaded };
+  const openQueue = useRef(() => setQueue("open")).current;
+  const closeQueue = useRef(() => setQueue("closing")).current;
+  const pendingOpen = useRef(null);
+  const leftQueue = useRef(() => {
+    const item = pendingOpen.current;
+    pendingOpen.current = null;
+    setQueue(null);
+    // iOS refuses a second modal while the sheet is still presented; the pages stay loaded until the viewer has its row.
+    requestAnimationFrame(() => {
+      if (item) actions.current.open(item);
+      setPendingPages(1);
+    });
+  }).current;
+  const morePending = useRef(() => {
+    const { pendingPages: pages, pendingLoaded: loaded } = queueRef.current;
+    if (loaded.more && loaded.pages === pages) setPendingPages(pages + 1);
+  }).current;
+  const openPending = useRef((item) => {
+    pendingOpen.current = item;
+    setQueue("closing");
+  }).current;
+  // A refused Retry or Dismiss reports in the folder's notice, which the sheet would cover.
+  const actPending = (name) => async (id) => {
+    if ((await queueRef.current.uploads?.[name]?.(id)) !== true) setQueue("closing");
+  };
+  const retryPending = useRef(actPending("retry")).current;
+  const dismissPending = useRef(actPending("dismissLost")).current;
+  useEffect(() => {
+    if (queue === "open" && !pendingItems.length) setQueue("closing");
+  }, [queue, pendingItems.length]);
   const leave = (action) => (item) => {
     setViewer(null);
     action(item);
@@ -1552,23 +1687,36 @@ export function FolderGallery({
       )}
 
       {!!pendingItems.length && (
-        <View style={s.pendingUploads}>
-          <View style={[s.timelineStatus, s.pendingHeader]}>
-            <Text style={[s.timelineMonth, s.pendingTitle]}>Pending uploads</Text>
-            <Text style={s.caption}>
-              {pendingUploadLabel(pendingItems, uploads?.summary)}
-            </Text>
+        <PendingStrip
+          items={pendingPhotos}
+          total={uploads?.summary?.pending}
+          parts={pendingParts}
+          onPress={openQueue}
+        />
+      )}
+      {!!queue && (
+        <Sheet
+          title="Pending uploads"
+          subtitle={counted(pendingParts) ? <PendingCounts parts={pendingParts} /> : undefined}
+          icon="upload"
+          closing={queue === "closing"}
+          onClose={closeQueue}
+          onExited={leftQueue}
+          onEndReached={morePending}
+        >
+          <View style={s.group}>
+            {pendingItems.map((item, index) => (
+              <PendingRow
+                key={item.path}
+                item={item}
+                divider={index > 0}
+                onOpen={openPending}
+                onRetry={uploads?.retry && retryPending}
+                onDismiss={uploads?.dismissLost && dismissPending}
+              />
+            ))}
           </View>
-          {pendingItems.map((item) => (
-            <PendingRow
-              key={item.path}
-              item={item}
-              onOpen={handlers.open}
-              onRetry={uploads?.retry}
-              onDismiss={uploads?.dismissLost}
-            />
-          ))}
-        </View>
+        </Sheet>
       )}
       {!!candidates.length &&
         density !== "years" &&

@@ -12,6 +12,12 @@ import { DatabaseSync } from "node:sqlite";
 export const VIDEO_VERSIONS = ".arca-versions";
 export const TRANSFER_TEMP =
   /^\.arca-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// A temporary that cannot be removed now is swept later; its removal never replaces the result of the work.
+const discard = (file) => {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {}
+};
 const sweepTemp = (file, olderThan) => {
   try {
     if (olderThan <= 0) return fs.unlinkSync(file);
@@ -418,6 +424,7 @@ export class Store {
     this.objects = path.join(this.home, "objects");
     this.uploads = path.join(this.home, "uploads");
     this.verifiedVersions = new Set();
+    this.prepared = new Map();
     fs.mkdirSync(this.objects, { recursive: true });
     fs.mkdirSync(this.uploads, { recursive: true });
     this.db = new DatabaseSync(path.join(this.home, "index.sqlite"));
@@ -1873,6 +1880,48 @@ export class Store {
       if (entry.isFile() && TRANSFER_TEMP.test(entry.name))
         sweepTemp(path.join(directory, entry.name), olderThan);
   }
+  // A proposed file is copied beside its destination and verified off the event loop; whatever stops that is left to the commit.
+  async prepare(volume, name, hash) {
+    let tmp;
+    try {
+      const v = this.volume(volume);
+      if (this.streamOnly(volume) && fs.existsSync(this.versionFile(volume, hash))) return;
+      // The nearest directory that exists, never above the folder itself.
+      let directory = path.dirname(this.filePath(v, name));
+      for (let above = validPath(name).split("/").length - 1; above > 0 && !fs.existsSync(directory); above--)
+        directory = path.dirname(directory);
+      const source = this.contentFile(hash);
+      requireSpace(directory, fs.statSync(source).size);
+      tmp = path.join(directory, `.arca-${crypto.randomUUID()}`);
+      await fs.promises.copyFile(source, tmp);
+      await fs.promises.chmod(tmp, (await fs.promises.stat(tmp)).mode | 0o200);
+      const handle = await fs.promises.open(tmp, "r+");
+      try {
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      const signature = fileSignature(tmp);
+      if (!(await this.holds(volume, tmp, hash)) || fileSignature(tmp) !== signature)
+        throw new Error("The copy differs from its object");
+      this.unprepare(volume, hash);
+      this.prepared.set(`${volume}\0${hash}`, { tmp, signature });
+    } catch {
+      if (tmp) discard(tmp);
+    }
+  }
+  unprepare(volume, hash) {
+    const key = `${volume}\0${hash}`;
+    const ready = this.prepared.get(key);
+    if (!ready) return;
+    this.prepared.delete(key);
+    discard(ready.tmp);
+  }
+  // The prepared copy of a row's content, still exactly as it was verified.
+  preparedCopy(row) {
+    const ready = this.prepared.get(`${row.volume}\0${row.hash}`);
+    return ready && fileSignature(ready.tmp) === ready.signature ? ready.tmp : null;
+  }
   materialize(row, expected = null) {
     try {
       return this.materializeRow(row, expected);
@@ -1980,9 +2029,11 @@ export class Store {
       const retired = !row.deleted && this.streamOnly(row.volume) ? this.versionFile(row.volume, row.hash) : null;
       const version = !!retired && fs.existsSync(retired);
       const source = row.deleted ? null : version ? retired : this.contentFile(row.hash);
-      if (!row.deleted && !version) requireSpace(path.dirname(file), row.size);
+      const ready = source && !version ? this.preparedCopy(row) : null;
+      if (!row.deleted && !version && !ready) requireSpace(path.dirname(file), row.size);
       if (
         source &&
+        !ready &&
         this.contentHash(row.volume, source) !== row.hash &&
         !(version && this.verifiedVersions.has(source)) &&
         (version || hashFile(source) !== row.hash)
@@ -2012,18 +2063,22 @@ export class Store {
         if (side) keep(this.settle(side, known, row.volume));
       } else {
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        const tmp = path.join(
-          path.dirname(file),
-          `.arca-${crypto.randomUUID()}`,
-        );
+        const tmp =
+          ready ||
+          path.join(
+            path.dirname(file),
+            `.arca-${crypto.randomUUID()}`,
+          );
         try {
-          fs.copyFileSync(source, tmp);
-          fs.chmodSync(tmp, fs.statSync(tmp).mode | 0o200);
-          const fd = fs.openSync(tmp, "r+");
-          try {
-            fs.fsyncSync(fd);
-          } finally {
-            fs.closeSync(fd);
+          if (!ready) {
+            fs.copyFileSync(source, tmp);
+            fs.chmodSync(tmp, fs.statSync(tmp).mode | 0o200);
+            const fd = fs.openSync(tmp, "r+");
+            try {
+              fs.fsyncSync(fd);
+            } finally {
+              fs.closeSync(fd);
+            }
           }
           const side = fs.existsSync(file) ? this.displace(file, row) : null;
           try {

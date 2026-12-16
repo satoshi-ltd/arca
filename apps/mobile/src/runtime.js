@@ -32,13 +32,19 @@ const transfer = new TransferSession({
     backgroundAllowed &&
     AppState.currentState === "active",
   start: async () => {
-    await Notifications.requestPermissionsAsync();
+    // Asking goes through the Activity even when the answer is known, and a request Android never answers holds every later one.
+    const permission = await Notifications.getPermissionsAsync();
+    if (!permission.granted && permission.canAskAgain) await Notifications.requestPermissionsAsync();
     await native.startTransfer();
   },
   stop: async () => {
     finishTransferTask?.();
     finishTransferTask = null;
     await native.stopTransfer();
+  },
+  // A run that left the app counting on this start has no session to keep it going.
+  unanswered: () => {
+    if (AppState.currentState !== "active") currentReplica?.suspend();
   },
   update: (progress) =>
     native.transferProgress(
@@ -51,8 +57,7 @@ const transfer = new TransferSession({
       progress?.bytesTotal || 0,
     ),
 });
-export const canContinueInBackground = () =>
-  transfer.active || !!transfer.starting;
+export const canContinueInBackground = () => transfer.active || transfer.pending;
 if (Platform.OS === "android")
   native.addListener("transferStopped", ({ reason }) => {
     finishTransferTask?.();

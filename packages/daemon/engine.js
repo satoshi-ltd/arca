@@ -685,7 +685,12 @@ export class Engine {
     syncDirectory(this.store.objects);
   }
   async propose(body, device, { unpublished = false } = {}) {
-    const result = await this.proposal(body, device);
+    let result;
+    try {
+      result = await this.proposal(body, device);
+    } finally {
+      if (typeof body.hash === "string") this.store.unprepare(body.volume, body.hash);
+    }
     const row = result.row;
     const waiting =
       !result.conflict &&
@@ -760,6 +765,15 @@ export class Engine {
     const op = digest(
       JSON.stringify([device.id, volume, name, base, hash, directory]),
     );
+    // Content this path does not hold is about to be written, unless the proposal was already answered or accepted.
+    if (
+      hash &&
+      v.selected &&
+      (s.unwritten(volume, name) ?? s.pathHead(volume, name))?.hash !== hash &&
+      !s.db.prepare("SELECT 1 FROM proposals WHERE id=?").get(op) &&
+      !s.db.prepare("SELECT 1 FROM accepted_proposals WHERE id=?").get(op)
+    )
+      await s.prepare(volume, name, hash);
     const cached = s.db
       .prepare("SELECT response FROM proposals WHERE id=?")
       .get(op);

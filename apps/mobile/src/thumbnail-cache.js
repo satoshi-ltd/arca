@@ -310,14 +310,26 @@ export function previewProgress(candidates, saved, failed) {
   };
 }
 
-export function pendingDownloads(items, excluded = () => false) {
+// A cached hub row the phone's own index already holds as deleted at a newer revision
+// (deleted, renamed or moved since the month was read) will never download.
+const superseded = (item, known) => {
+  const row = known?.get(item.path);
+  return !!row?.deleted && Number(row.rev) > Number(item.rev);
+};
+
+export function pendingDownloads(items, excluded = () => false, known = null) {
   return items.filter(
-    (item) => item.hash && !item.uri && !item.upload && !excluded(item.path),
+    (item) =>
+      item.hash &&
+      !item.uri &&
+      !item.upload &&
+      !excluded(item.path) &&
+      !superseded(item, known),
   );
 }
 
-export function stillDownloading(items, excluded = () => false) {
-  return pendingDownloads(items, excluded).length;
+export function stillDownloading(items, excluded = () => false, known = null) {
+  return pendingDownloads(items, excluded, known).length;
 }
 
 export function pruneSaved(saved, keep) {

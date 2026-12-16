@@ -15,6 +15,7 @@ import { isHubUnreachable } from "../../desktop/src/notice-contract.js";
 
 const digest = (value) => bytesToHex(sha256(new TextEncoder().encode(value)));
 const stageName = (item) => digest(item.id).slice(0, 32);
+const GALLERY_BATCH = 3;
 const RETRY_MS = 60000;
 const RETRY_MAX_MS = 3600000;
 function retryLater(item) {
@@ -421,7 +422,8 @@ export class Gallery {
     } while (before);
     if (resource.attempted && recoverConflict) {
       // The change feed takes no lease; a new snapshot would replace this phone's paused first-download lease.
-      let after = resource.base || 0,
+      // A conflict copy of this upload is newer than the folder revision the phone had when it first sent it.
+      let after = Math.max(resource.base || 0, resource.since || 0),
         through;
       do {
         r.check();
@@ -434,15 +436,13 @@ export class Gallery {
         through = page.through;
         for (const row of page.files) {
           validRow(row, volume);
+          const copy = { ...resource, path: row.path };
           if (
             row.path.startsWith(resource.path + ".conflict-") &&
-            (await this.acknowledged(
-              volume,
-              { ...resource, path: row.path },
-              false,
-            ))
+            (await this.acknowledged(volume, copy, false))
           ) {
             resource.path = row.path;
+            resource.rev = copy.rev;
             return true;
           }
         }
@@ -722,6 +722,10 @@ export class Gallery {
         exported: staged,
       });
       if (await this.register(folder, item)) return;
+      // Only Arca's own copy is ever moved: the picked file, or one inside this photo's staging.
+      const staging = `/${stage.replace(/\/+$/, "").split("/").slice(-2).join("/")}/`;
+      const own = (uri) => (item.picked ? uri === r.files.picked(r.scope, folder.id, item.id) : uri.includes(staging));
+      const sent = [];
       for (const resource of resources) {
         r.check();
         if (resource.accepted) continue;
@@ -730,9 +734,10 @@ export class Gallery {
         const uri = exported.find((e) => e.key === resource.key).uri;
         await r.upload({ hash: resource.hash, size: resource.size }, uri, true);
         r.check();
+        if (!resource.attempted) resource.since = Number(folder.cursor) || 0;
         resource.attempted = true;
         await save();
-        const result = await r.client.api("/v1/propose", {
+        const result = await r.propose({
           volume: folder.id,
           path: resource.path,
           base: resource.base || 0,
@@ -753,7 +758,9 @@ export class Gallery {
           );
         resource.accepted = true;
         await save();
+        if (own(uri)) sent.push([resource, uri]);
       }
+      for (const [resource, uri] of sent) await r.keepUploaded(folder.id, resource, uri);
       item.state = "accepted";
       if (item.previousResources) item.acceptedAt = Date.now();
       delete item.previousResources;
@@ -1079,41 +1086,43 @@ export class Gallery {
       let storageBlocked = false;
       const previousMoreWork = r.moreGalleryWork;
       r.moreGalleryWork ||= scanning();
-      for (const item of await r.store.galleryWork(
-        r.scope,
-        folder.id,
-        Date.now(),
-      )) {
-        r.check();
-        try {
-          await this.send(folder, item, policy);
-        } catch (error) {
-          if (r.syncAbort?.signal.aborted) r.check();
-          if (
-            ["SYNC_INTERRUPTED", "SYNC_YIELD", "TRANSFER_REFUSED"].includes(
-              error.code,
-            ) ||
-            isHubUnreachable(error)
-          )
-            throw error;
-          if (await this.releaseMissing(folder, source, item, error, permission))
-            continue;
-          item.state = "failed";
-          item.issue = error.message;
-          retryLater(item);
-          if (error.code === "PICKED_LOST") item.lost = true;
-          await r.store.putGalleryAsset(r.scope, folder.id, item);
-          failure = `${item.name || "Photo"}: ${error.message}`;
-          if (
-            /not enough storage|no space left on device|\bENOSPC\b/i.test(
-              error.message,
+      // Three at a time for one turn: an upload that outlasts it yields at its next block, and work that sends nothing stops here.
+      const passEnds = Date.now() + r.turnMs;
+      let batch;
+      do {
+        batch = await r.store.galleryWork(r.scope, folder.id, Date.now(), GALLERY_BATCH);
+        for (const item of batch) {
+          r.check();
+          try {
+            await this.send(folder, item, policy);
+          } catch (error) {
+            if (r.syncAbort?.signal.aborted) r.check();
+            if (
+              ["SYNC_INTERRUPTED", "SYNC_YIELD", "TRANSFER_REFUSED"].includes(
+                error.code,
+              ) ||
+              isHubUnreachable(error)
             )
-          ) {
-            storageBlocked = true;
-            break;
+              throw error;
+            if (await this.releaseMissing(folder, source, item, error, permission))
+              continue;
+            item.state = "failed";
+            item.issue = error.message;
+            retryLater(item);
+            if (error.code === "PICKED_LOST") item.lost = true;
+            await r.store.putGalleryAsset(r.scope, folder.id, item);
+            failure = `${item.name || "Photo"}: ${error.message}`;
+            if (
+              /not enough storage|no space left on device|\bENOSPC\b/i.test(
+                error.message,
+              )
+            ) {
+              storageBlocked = true;
+              break;
+            }
           }
         }
-      }
+      } while (batch.length === GALLERY_BATCH && !storageBlocked && Date.now() < passEnds);
       source.summary = await r.store.gallerySummary(r.scope, folder.id);
       if (storageBlocked) r.moreGalleryWork = previousMoreWork;
       else

@@ -16,6 +16,7 @@ import {
   pruneSaved,
   savedThumbnail,
   stillDownloading,
+  pendingDownloads,
 } from "../apps/mobile/src/thumbnail-cache.js";
 import { previewCandidates } from "../apps/mobile/src/gallery-timeline.js";
 import { rememberFailures } from "../apps/mobile/src/video-playback.js";
@@ -457,6 +458,31 @@ test("photos the hub holds that have not reached the phone are counted apart fro
   ];
   assert.equal(stillDownloading(items), 3);
   assert.equal(stillDownloading(items, (path) => path.startsWith("private/")), 2);
+  const stale = [
+    { path: "gone.jpg", hash: "a", rev: 4 },
+    { path: "moved.mp4", hash: "b", rev: 7 },
+    { path: "back.jpg", hash: "c", rev: 12 },
+    { path: "coming.jpg", hash: "d", rev: 9 },
+    { path: "unknown.jpg", hash: "e", rev: 3 },
+  ];
+  const known = new Map([
+    ["gone.jpg", { rev: 10, deleted: true }],
+    ["moved.mp4", { rev: 11, deleted: true }],
+    ["back.jpg", { rev: 10, deleted: true }],
+    ["coming.jpg", { rev: 5, deleted: false }],
+  ]);
+  assert.equal(stillDownloading(stale), 5, "without the phone's index every row counts");
+  assert.deepEqual(
+    pendingDownloads(stale, () => false, known).map((item) => item.path),
+    ["back.jpg", "coming.jpg", "unknown.jpg"],
+    "a cached row the phone already holds as deleted at a newer revision is not a download; one recreated since still is",
+  );
+  assert.equal(stillDownloading(stale, () => false, known), 3);
+  assert.match(
+    fs.readFileSync(new URL("../apps/mobile/src/FolderGallery.jsx", import.meta.url), "utf8"),
+    /pendingDownloads\(\s+loaded,\s+\(path\) => builtinExcluded\(path\) \|\| !!ignored\?\.\(path\),\s+known,\s+\),\s+\[source\.local, loaded, ignored, known\],/,
+    "the gallery's row asks the phone's index",
+  );
 });
 
 test("a tile picks the smallest preview that covers its device pixels", () => {

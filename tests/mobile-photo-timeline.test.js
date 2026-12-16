@@ -94,7 +94,7 @@ test("timeline orders newest first from hub dates, fills local copies and leads 
       state: "uploading",
       uri: "file:///u1.jpg",
       creationTime: 1,
-      filename: "one.jpg",
+      name: "one.jpg",
     },
     { id: "u2", state: "failed", uri: null, creationTime: 2, video: true },
     { id: "u3", state: "accepted", uri: "file:///u3.jpg", creationTime: 3 },
@@ -1161,7 +1161,11 @@ test("the gallery pinch is wired to the grid root and to a synchronous native sc
 });
 
 test("pending uploads separate waiting photos from failed ones", async () => {
-  const { pendingUploadLabel } = await import("../apps/mobile/src/gallery-timeline.js");
+  const { pendingUploadParts } = await import("../apps/mobile/src/gallery-timeline.js");
+  const pendingUploadLabel = (items, summary) => {
+    const { remaining, attention } = pendingUploadParts(items, summary);
+    return [remaining, attention].filter(Boolean).join(" · ");
+  };
   assert.equal(pendingUploadLabel([{ upload: "failed" }], { pending: 1, failed: 1 }), "1 needs attention");
   assert.equal(pendingUploadLabel([{ upload: "pending" }], { pending: 3, failed: 0 }), "3 remaining");
   assert.equal(
@@ -1177,15 +1181,131 @@ test("pending uploads separate waiting photos from failed ones", async () => {
     pendingUploadLabel([{ upload: "lost" }, { upload: "failed" }], { pending: 2, failed: 2 }),
     "1 needs attention",
   );
+  assert.deepEqual(
+    pendingUploadParts([{ upload: "lost" }], { pending: 1, failed: 1 }),
+    { remaining: "", attention: "" },
+    "a queue of lost photos has no counts line",
+  );
+  assert.equal(pendingUploadParts([], { pending: 4209, failed: 0 }).remaining, "4,209 remaining", "thousands are grouped");
+  assert.equal(
+    pendingUploadLabel([{ upload: "pending" }], { pending: 30, failed: 1, lost: 1 }),
+    "29 remaining",
+    "a lost photo no page has loaded yet is left out as well",
+  );
+});
+
+test("the pending strip fills one row with tiles of at least 44 dp and counts the rest on its last tile", async () => {
+  const { pendingStrip } = await import("../apps/mobile/src/gallery-timeline.js");
+  const items = Array.from({ length: 24 }, (_, index) => ({ path: `upload:${index}` }));
+  const phone = pendingStrip(items, 25, 316);
+  assert.equal(phone.columns, 6, "six 44 dp tiles and five 4 dp gaps fit 316 dp");
+  assert.equal(phone.tiles.length, 5);
+  assert.deepEqual(phone.more, { item: items[5], label: "+20" }, "the thumbnails and the count add up to the total");
+  assert.ok(Math.abs(phone.size * 6 + 4 * 5 - 316) < 1e-9, "the tiles stretch to fill the row");
+  assert.ok(phone.size >= 44);
+  const fold = pendingStrip(items, 5412, 616);
+  assert.equal(fold.columns, 12);
+  assert.equal(fold.tiles.length, 11);
+  assert.equal(fold.more.label, "+5,401", "thousands are grouped");
+  const few = pendingStrip(items.slice(0, 3), 3, 316);
+  assert.equal(few.tiles.length, 3);
+  assert.equal(few.more, null, "no tile counts when every photo fits");
+  assert.equal(few.size, phone.size, "fewer tiles keep their size");
+  const exact = pendingStrip(items.slice(0, 6), 6, 316);
+  assert.equal(exact.tiles.length, 6);
+  assert.equal(exact.more, null, "a queue that fits exactly shows every photo");
+  const stale = pendingStrip(items.slice(0, 8), 2, 316);
+  assert.equal(stale.more.label, "+3", "a summary behind the loaded rows never counts below them");
+  const wide = pendingStrip(items, 5000, 1500);
+  assert.equal(wide.tiles.length, 24, "a row wider than the loaded page shows what is loaded");
+  assert.deepEqual(wide.more, { item: null, label: "+4,976" });
+  const narrow = pendingStrip(items, 25, 30);
+  assert.equal(narrow.columns, 1);
+  assert.deepEqual(narrow.tiles, []);
+  assert.equal(narrow.more.label, "+25");
+  assert.deepEqual(pendingStrip([], 0, 0).tiles, [], "an unmeasured row draws nothing");
+});
+
+test("photos that need attention lead the pending queue and the counts line splits in two", async () => {
+  const { attentionFirst, mergeTimeline, needsAttention, pendingUploadParts } = await import(
+    "../apps/mobile/src/gallery-timeline.js"
+  );
+  const items = attentionFirst(
+    mergeTimeline({
+      uploads: [
+        { id: "a", state: "pending", creationTime: 4, name: "newest.jpg" },
+        { id: "b", state: "failed", creationTime: 3, issue: "x", name: "failed.jpg" },
+        { id: "c", state: "uploading", creationTime: 2, name: "going.jpg" },
+        { id: "d", state: "failed", lost: true, creationTime: 1, name: "lost.jpg" },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    items.map((item) => item.name),
+    ["failed.jpg", "newest.jpg", "going.jpg", "lost.jpg"],
+    "what can be retried first, then newest first, and a stored asset's own name is shown",
+  );
+  assert.deepEqual(items.map(needsAttention), [true, false, false, false], "a lost photo is dismissed, not marked");
+  assert.deepEqual(pendingUploadParts(items, { pending: 25, failed: 2 }), {
+    remaining: "23 remaining",
+    attention: "1 needs attention",
+  });
+  assert.deepEqual(pendingUploadParts([{ upload: "pending" }], { pending: 3, failed: 0 }), { remaining: "3 remaining", attention: "" });
+});
+
+test("the pending queue pages in the order the sheet shows it, so a later page lands after the rows already shown", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { ReplicaStore } = await import("../apps/mobile/src/replica-store.js");
+  const { attentionFirst, mergeTimeline, PENDING_PAGE } = await import("../apps/mobile/src/gallery-timeline.js");
+  const db = new DatabaseSync(":memory:");
+  const store = new ReplicaStore({
+    execAsync: async (sql) => db.exec(sql),
+    runAsync: async (sql, ...values) => db.prepare(sql).run(...values),
+    getFirstAsync: async (sql, ...values) => db.prepare(sql).get(...values),
+    getAllAsync: async (sql, ...values) => db.prepare(sql).all(...values),
+  });
+  await store.init();
+  // MediaStore ids grow with time: paging by id alone would bring newer photos on every later page.
+  for (let index = 0; index < 60; index++)
+    await store.putGalleryAsset("hub", "album", {
+      id: String(1000 + index),
+      name: `IMG_${1000 + index}.jpg`,
+      creationTime: 1750000000000 + index * 1000,
+      state: index === 7 || index === 40 ? "failed" : index === 3 ? "uploading" : "pending",
+      ...(index === 40 ? { lost: true } : {}),
+    });
+  const shown = (rows) => attentionFirst(mergeTimeline({ uploads: rows })).map((item) => item.id);
+  const first = await store.galleryPreview("hub", "album", false, PENDING_PAGE, 0);
+  const second = await store.galleryPreview("hub", "album", false, PENDING_PAGE, PENDING_PAGE);
+  const third = await store.galleryPreview("hub", "album", false, PENDING_PAGE, 2 * PENDING_PAGE);
+  assert.equal(first.length, PENDING_PAGE, "the store serves a whole page");
+  assert.equal(third.length, 60 - 2 * PENDING_PAGE);
+  assert.equal(first[0].id, "1007", "the photo to retry leads the first page");
+  assert.deepEqual(shown([...first, ...second]).slice(0, PENDING_PAGE), shown(first), "page two adds nothing above page one");
+  assert.deepEqual(
+    shown([...first, ...second, ...third]),
+    [...first, ...second, ...third].map((row) => row.id),
+    "the sheet shows the rows in the order the pages bring them",
+  );
+  assert.equal(shown([...first, ...second, ...third]).indexOf("1040"), 1 + (59 - 40) - 0, "a lost photo keeps its place by date");
+  // A picked photo has no capture date, so a lost one is on the last page: the summary counts it before that page loads.
+  await store.putGalleryAsset("hub", "album", { id: "picked-1", name: "picked.jpg", state: "failed", lost: true });
+  const summary = await store.gallerySummary("hub", "album");
+  assert.deepEqual([summary.pending, summary.failed, summary.lost], [61, 3, 2]);
+  const { pendingUploadParts } = await import("../apps/mobile/src/gallery-timeline.js");
+  const loaded = mergeTimeline({ uploads: await store.galleryPreview("hub", "album", false, PENDING_PAGE, 0) });
+  assert.deepEqual(loaded.filter((item) => item.upload === "lost").map((item) => item.id), ["1040"], "the lost pick is not on the first page");
+  assert.deepEqual(pendingUploadParts(loaded, summary), { remaining: "58 remaining", attention: "1 needs attention" });
+  db.close();
 });
 
 test("a pending upload whose saved copy is gone is marked lost for the strip", async () => {
   const { mergeTimeline } = await import("../apps/mobile/src/gallery-timeline.js");
   const items = mergeTimeline({
     uploads: [
-      { id: "a", state: "failed", lost: true, filename: "lost.jpg" },
-      { id: "b", state: "failed", filename: "refused.jpg" },
-      { id: "c", state: "uploading", filename: "going.jpg" },
+      { id: "a", state: "failed", lost: true, name: "lost.jpg" },
+      { id: "b", state: "failed", name: "refused.jpg" },
+      { id: "c", state: "uploading", name: "going.jpg" },
     ],
   });
   assert.deepEqual(
@@ -1214,9 +1334,9 @@ test("a failed upload names its reason from the real error paths and never inven
   for (const [issue, reason] of cases) assert.equal(uploadReason(issue), reason, String(issue));
   const items = mergeTimeline({
     uploads: [
-      { id: "a", state: "failed", lost: true, filename: "lost.jpg", issue: "The picked photo is no longer available." },
-      { id: "b", state: "failed", filename: "big.jpg", issue: "Not enough storage. Free space to continue." },
-      { id: "c", state: "uploading", filename: "going.jpg" },
+      { id: "a", state: "failed", lost: true, name: "lost.jpg", issue: "The picked photo is no longer available." },
+      { id: "b", state: "failed", name: "big.jpg", issue: "Not enough storage. Free space to continue." },
+      { id: "c", state: "uploading", name: "going.jpg" },
     ],
   });
   const byName = Object.fromEntries(items.map((item) => [item.name, item]));

@@ -1189,6 +1189,116 @@ test("a finished upload is verified from the bytes the hub stored, after a resta
   assert.equal(fs.existsSync(hub.engine.store.blob(expected)), false);
 });
 
+async function proposer(t) {
+  const { hub, volume, connect } = await setup(t);
+  const replica = await connect("proposer");
+  const store = hub.engine.store;
+  const folder = store.volume(volume.id).path;
+  const upload = async (data) => {
+    const hash = digest(data);
+    const r = await fetch(`http://127.0.0.1:${hub.port}/v1/uploads/${hash}?offset=0&size=${data.length}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${replica.invite.token}` },
+      body: data,
+    });
+    assert.equal((await r.json()).complete, true);
+    return hash;
+  };
+  const propose = (name, data, base = 0) =>
+    hub.api("/v1/propose", { volume: volume.id, path: name, base, hash: digest(data), size: data.length }, replica.invite.token);
+  // What stops every other request: reading or copying an object with the synchronous calls.
+  const blocking = [];
+  const { copyFileSync, openSync } = fs;
+  const inObjects = (file) => typeof file === "string" && path.dirname(file) === store.objects;
+  fs.copyFileSync = (source, ...rest) => {
+    if (inObjects(source)) blocking.push("copy");
+    return copyFileSync(source, ...rest);
+  };
+  fs.openSync = (file, ...rest) => {
+    if (inObjects(file)) blocking.push("read");
+    return openSync(file, ...rest);
+  };
+  t.after(() => Object.assign(fs, { copyFileSync, openSync }));
+  const temporaries = () =>
+    fs.readdirSync(folder, { recursive: true }).filter((name) => path.basename(String(name)).startsWith(".arca-") && path.basename(String(name)) !== ".arca-volume");
+  return { hub, volume, replica, store, folder, upload, propose, blocking, temporaries };
+}
+
+test("the hub accepts a proposed file without reading or copying it on the event loop", async (t) => {
+  const f = await proposer(t);
+  const data = crypto.randomBytes(300000);
+  await f.upload(data);
+  const accepted = await f.propose("clips/long.mp4", data);
+  assert.equal(accepted.conflict, false);
+  assert.deepEqual(f.blocking, [], "the object is copied and verified before the commit, which only renames the copy");
+  assert.deepEqual(fs.readFileSync(path.join(f.folder, "clips", "long.mp4")), data);
+  assert.deepEqual(f.temporaries(), []);
+  assert.equal(f.store.prepared.size, 0);
+
+  const copyFile = fs.promises.copyFile;
+  let copies = 0;
+  fs.promises.copyFile = (...args) => {
+    copies++;
+    return copyFile(...args);
+  };
+  t.after(() => (fs.promises.copyFile = copyFile));
+  assert.equal((await f.propose("clips/long.mp4", data)).row.rev, accepted.row.rev);
+  assert.equal(copies, 0, "a repeat the hub already holds copies nothing");
+
+  const edit = crypto.randomBytes(200000);
+  await f.upload(edit);
+  const edited = await f.propose("clips/long.mp4", edit, accepted.row.rev);
+  assert.equal(edited.conflict, false);
+  assert.equal(copies, 1);
+  assert.deepEqual(f.blocking, []);
+  assert.deepEqual(fs.readFileSync(path.join(f.folder, "clips", "long.mp4")), edit);
+  assert.deepEqual(f.temporaries(), []);
+
+  const rival = crypto.randomBytes(100000);
+  await f.upload(rival);
+  fs.writeFileSync(path.join(f.folder, "clips", "long.mp4"), "saved on the hub meanwhile");
+  const conflict = await f.propose("clips/long.mp4", rival, edited.row.rev);
+  assert.ok(conflict.conflictPath, "a proposal behind a hub-side save is kept as a conflict copy");
+  assert.equal(copies, 2);
+  assert.deepEqual(fs.readFileSync(path.join(f.folder, ...conflict.conflictPath.split("/"))), rival);
+  assert.equal(fs.readFileSync(path.join(f.folder, "clips", "long.mp4"), "utf8"), "saved on the hub meanwhile");
+  assert.equal((await f.propose("clips/long.mp4", rival, edited.row.rev)).conflictPath, conflict.conflictPath);
+  assert.equal(copies, 2, "the repeat of a proposal already answered copies nothing, whatever its answer was");
+  assert.deepEqual(f.blocking, []);
+  assert.deepEqual(f.temporaries(), []);
+});
+
+test("a proposed file whose copy cannot be prepared is still written by the commit", async (t) => {
+  const f = await proposer(t);
+  const copyFile = fs.promises.copyFile;
+  fs.promises.copyFile = async () => {
+    throw new Error("the disk refused");
+  };
+  t.after(() => (fs.promises.copyFile = copyFile));
+  const data = crypto.randomBytes(50000);
+  await f.upload(data);
+  assert.equal((await f.propose("notes.bin", data)).conflict, false);
+  assert.deepEqual(fs.readFileSync(path.join(f.folder, "notes.bin")), data);
+  assert.ok(f.blocking.includes("copy"), "the commit copied it itself");
+  assert.deepEqual(f.temporaries(), []);
+  assert.equal(f.store.prepared.size, 0);
+});
+
+test("a prepared copy that changed after it was verified is never written", async (t) => {
+  const f = await proposer(t);
+  const data = crypto.randomBytes(50000);
+  const hash = await f.upload(data);
+  await f.store.prepare(f.volume.id, "kept.bin", hash);
+  const [{ tmp }] = [...f.store.prepared.values()];
+  assert.deepEqual(fs.readFileSync(tmp), data);
+  fs.appendFileSync(tmp, "tampered");
+  f.store.commit(f.volume.id, "kept.bin", { hash, size: data.length }, f.replica.invite.id, true);
+  assert.deepEqual(fs.readFileSync(path.join(f.folder, "kept.bin")), data);
+  f.store.unprepare(f.volume.id, hash);
+  assert.deepEqual(f.temporaries(), []);
+  assert.equal(f.store.prepared.size, 0);
+});
+
 test("an event wait refused by a LAN policy change answers 412 like other LAN requests", async (t) => {
   const { hub, volume } = await setup(t);
   hub.engine.config.network = { allowLanHttp: true };

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.28 — 2026-12-16
+
+- On the phone and the Fold, Pending uploads is one card the same height whatever is waiting: a row of thumbnails, failed photos first with a red dot, and the rest counted on the last tile ("+20"), instead of one row per photo that pushed the gallery off the screen. Tapping it opens a sheet with every waiting photo under its file name, why a failed one failed, and Retry or Dismiss per photo.
+- A phone with many photos to upload sends them for its folder's whole ten-second turn instead of three per cycle, which was about three photos a minute while another folder downloaded something large. An already synced folder waiting behind that download now also downloads for ten seconds every minute instead of nothing until the other one finished.
+- The phone no longer downloads back each photo and video it has just uploaded: it keeps the original it sent and places it in the folder, so an album upload moves half the data. A photo folder also stops saying that photos are "still downloading" after they were deleted, renamed or moved from another device.
+- The hub keeps answering while it accepts a large file. It verified and copied each accepted file in one blocking step, 2.5 seconds per gigabyte on a fast disk, long enough with a long video for phones and desktops to read the hub as unreachable; the phone also waits for that answer in proportion to the file instead of fifteen seconds.
+- On Android, a transfer session that Android never confirms no longer freezes sync until the app restarts, and a photo deleted or taken while Arca reads the library no longer makes the scan skip another. A photo whose upload is retried no longer reads the folder's whole change feed.
+
+Needs: native build · hub redeploy
+
 ## 0.10.27 — 2026-12-13
 
 - A gallery that is still loading shows the shape of its photo rows instead of a lone spinner, and placeholder rows and lines across desktop and web carry a faint moving sheen, which stops when the system asks for reduced motion.
