@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import crypto from "node:crypto";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 
 const source = fs
   .readFileSync(new URL("../apps/mobile/src/files.js", import.meta.url), "utf8")
@@ -11,6 +14,8 @@ const source = fs
 const expoSegment = (segment) =>
   segment.replace(/%/g, "%25").replace(/\\/g, "%5C").replace(/ /g, "%20").replace(/\?/g, "%3F").replace(/#/g, "%23");
 const made = [];
+const native = {};
+let Paths;
 const files = vm.runInNewContext(source + "\nfiles;", {
   Directory: class {
     constructor(...parts) {
@@ -26,9 +31,25 @@ const files = vm.runInNewContext(source + "\nfiles;", {
     async copy(target) {
       throw Object.assign(new Error("stop"), { staged: target.uri });
     }
+    open() {
+      const bytes = new TextEncoder().encode("photo");
+      return {
+        offset: 0,
+        size: bytes.length,
+        readBytes(length) {
+          const read = bytes.subarray(this.offset, this.offset + length);
+          this.offset += read.length;
+          return read;
+        },
+        close() {},
+      };
+    }
   },
-  native: {},
-  Paths: {
+  native,
+  sha256,
+  bytesToHex,
+  CHUNK: 1048576,
+  Paths: (Paths = {
     document: { uri: "file:///data/user/0/com.satoshilimited.arca/files" },
     join(first, ...rest) {
       const url = new URL(first);
@@ -40,7 +61,7 @@ const files = vm.runInNewContext(source + "\nfiles;", {
       url.pathname = path.posix.dirname(decodeURIComponent(url.pathname)).split("/").map(expoSegment).join("/");
       return url.toString();
     },
-  },
+  }),
   validPath: (value) => value,
   DOWNLOAD_NAME: /^$/,
   setTimeout,
@@ -84,4 +105,32 @@ test("a child of a listed folder and the staging file of a copy into a bracketed
   await assert.rejects(files.copy("file:///source.mp3", files.work("s", "v", "Live [2019]/01 Intro.mp3")), /stop/);
   const staged = made.find((uri) => uri.includes(".arca-copy-"));
   assert.match(staged, javaLegal, staged);
+});
+
+test("the Android exporter returns the staged original under the address it was given, which the phone hashes natively", async (t) => {
+  const exporter = fs.readFileSync(
+    new URL("../apps/mobile/modules/arca-network/android/src/main/java/expo/modules/arcanetwork/GalleryExport.kt", import.meta.url),
+    "utf8",
+  );
+  assert.match(exporter, /val root = File\(java\.net\.URI\(destination\)\)\.canonicalFile/);
+  assert.match(exporter, /val target = File\(root, "original"\)/);
+  assert.match(exporter, /"uri" to destination\.trimEnd\('\/'\) \+ "\/original"\)\)/);
+  assert.doesNotMatch(exporter, /"uri" to target/);
+  const document = Paths.document;
+  Paths.document = { uri: "file:///data/user/0/com.satoshilimited.arca/files/" };
+  Paths.cache = { uri: "file:///data/user/0/com.satoshilimited.arca/cache/" };
+  const hashed = [];
+  native.hashFile = async (file) => (hashed.push(file), "native");
+  t.after(() => {
+    Paths.document = document;
+    delete Paths.cache;
+    delete native.hashFile;
+  });
+  const staged = "arca/e21c3851-2366-43d4-a9ba-db410dea31d7/gallery-stage/0123456789abcdef0123456789abcdef/original";
+  const given = `file:///data/user/0/com.satoshilimited.arca/files/${staged}`;
+  assert.equal(await files.hash(given), "native");
+  // What Java's File.toURI() gives the canonical file: neither address, so it is hashed in JavaScript.
+  const canonical = `file:/data/data/com.satoshilimited.arca/files/${staged}`;
+  assert.equal(await files.hash(canonical), crypto.createHash("sha256").update("photo").digest("hex"));
+  assert.deepEqual(hashed, [given]);
 });

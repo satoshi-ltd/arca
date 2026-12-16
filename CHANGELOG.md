@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.32 — 2026-12-16
+
+- Android: a photo or video from the library is ready to upload at once. The phone was checking each one the slow way first, about half a megabyte a second: four minutes for a 150 MB video and several seconds for every photo, with nothing else synchronizing meanwhile.
+
+Needs: native build
+
 ## 0.10.31 — 2026-12-16
 
 - Phone: photos waiting to upload no longer crawl behind a long download. Uploads had ten seconds of every minute, about half a photo on a slow connection, so a queue of photos took hours while another folder, or the album itself, was downloading. Uploads and the download now take a minute each in turn, with Arca on screen or not.

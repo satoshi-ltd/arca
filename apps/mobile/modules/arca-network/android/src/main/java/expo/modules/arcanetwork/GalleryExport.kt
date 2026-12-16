@@ -50,6 +50,7 @@ internal fun exportGalleryAsset(context: Context, id: String, destination: Strin
     resolver.query(uri, projection, null, null, null)?.use { cursor ->
       check(cursor.moveToFirst() && cursor.getLong(2) == modified && cursor.getLong(3) == expectedSize) { "Original changed while reading. Retry the photo upload." }
     } ?: error("Photo became unavailable during export")
-    return listOf(mapOf("key" to "original", "name" to name, "uri" to target.toURI().toString()))
+    // The address the app asked for, not the canonical one: the app hashes natively only what it recognises as its own storage.
+    return listOf(mapOf("key" to "original", "name" to name, "uri" to destination.trimEnd('/') + "/original"))
   } catch (error: Throwable) { target.delete(); throw error }
 }
