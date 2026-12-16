@@ -1086,10 +1086,12 @@ export class Gallery {
       let storageBlocked = false;
       const previousMoreWork = r.moreGalleryWork;
       r.moreGalleryWork ||= scanning();
-      // Three at a time for one turn: an upload that outlasts it yields at its next block, and work that sends nothing stops here.
+      // Three at a time for the shared minute while batches send, an upload yielding at its next block; one that sends nothing ends at the turn.
       const passEnds = Date.now() + r.turnMs;
       let batch;
+      let sent;
       do {
+        sent = r.blocks;
         batch = await r.store.galleryWork(r.scope, folder.id, Date.now(), GALLERY_BATCH);
         for (const item of batch) {
           r.check();
@@ -1122,7 +1124,7 @@ export class Gallery {
             }
           }
         }
-      } while (batch.length === GALLERY_BATCH && !storageBlocked && Date.now() < passEnds);
+      } while (batch.length === GALLERY_BATCH && !storageBlocked && Date.now() < (r.blocks > sent ? Math.max(passEnds, r.shareEnds) : passEnds));
       source.summary = await r.store.gallerySummary(r.scope, folder.id);
       if (storageBlocked) r.moreGalleryWork = previousMoreWork;
       else

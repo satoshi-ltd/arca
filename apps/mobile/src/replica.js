@@ -141,6 +141,10 @@ export class Replica {
     this.roundMs = ROUND_MS;
     this.roundAt = 0;
     this.roundAsked = false;
+    this.sharedUntil = 0;
+    this.turnShare = false;
+    this.focusFloor = TURN_MS;
+    this.blocks = 0;
     this.relievedAt = 0;
     this.focus = null;
     this.waiting = new Set();
@@ -393,9 +397,14 @@ export class Replica {
       .api("/v1/snapshot-release", { session }, { timeout: 3000 })
       .catch(() => {});
   }
-  startTurn() {
+  startTurn(share = false) {
     this.turnDeadline = Date.now() + this.turnMs;
+    this.turnShare = share;
     this.turnTransferred = false;
+  }
+  // Album uploads, and any uploads behind another folder's focus, share a minute of the cycle counted from their first block.
+  get shareEnds() {
+    return this.turnShare ? this.sharedUntil : 0;
   }
   markTurn(id = this.syncingVolume) {
     if (!this.rotating || !id || this.syncTurn === id) return;
@@ -406,18 +415,20 @@ export class Replica {
     this.check();
     const first = !this.turnTransferred;
     this.turnTransferred = true;
+    this.blocks++;
     if (first) this.markTurn();
     if (!this.turnDeadline) return;
+    if (this.turnShare) this.sharedUntil ||= Date.now() + this.roundMs;
     // Slow local preparation must not consume the next network transfer's turn.
     if (first) {
       this.turnDeadline = Date.now() + this.turnMs;
       this.focusSince = Date.now();
       return;
     }
-    if (this.focusTurn) {
-      if (Date.now() < this.focusSince + this.turnMs) return;
+    if (this.focusTurn && !this.turnShare) {
+      if (Date.now() < this.focusSince + this.focusFloor) return;
       if (!this.roundAsked && Date.now() < this.roundAt + this.roundMs) return;
-    } else if (Date.now() < this.turnDeadline) return;
+    } else if (Date.now() < Math.max(this.turnDeadline, this.shareEnds)) return;
     else if (this.downTurn && !this.focus && !this.waiting.size) {
       this.focus = this.syncingVolume;
       this.focusTurn = true;
@@ -1977,6 +1988,7 @@ export class Replica {
         this.roundAsked = false;
         this.roundAt = Date.now();
       }
+      this.sharedUntil = 0;
       const focused = folders.find((f) => f.id === this.focus);
       const visits = round ? [...folders.filter((f) => f !== focused), ...(focused ? [focused] : [])] : [focused];
       // Once a minute the synced folder that has waited longest downloads for a turn; a first download waits for the focus.
@@ -2007,14 +2019,18 @@ export class Replica {
         if (this.focus === folder.id) this.focus = null;
       };
       this.rotating = folders.length > 1;
+      let owed = false;
       const turn = async (folder, down) => {
         this.focusTurn = folder.id === this.focus;
         this.focusSince = Date.now();
+        // After uploads that outlasted their time the focus has a minute of its own, whatever rounds those uploads raised.
+        this.focusFloor = owed ? this.roundMs : this.turnMs;
         this.downTurn = down;
         this.syncingVolume = folder.id;
         if (!down) this.rowIssues.delete(folder.id);
         this.changed();
         let galleryError = null;
+        let pushing = false;
         try {
           if (!down) {
             this.startTurn();
@@ -2063,11 +2079,16 @@ export class Replica {
               this.lastInventory.set(folder.id, Date.now());
               await this.store.set(this.inventoryKey(folder.id), Date.now());
             }
+            // A turn is too short to send files behind another folder's focus: there uploads last up to a minute.
             this.turnDeadline = Date.now() + this.turnMs;
+            this.turnShare = !!this.focus && this.focus !== folder.id;
+            pushing = true;
             await this.push(folder);
-            // Album uploads run before any download so a large download cannot starve them.
+            pushing = false;
+            // Album uploads run before any download so a large download cannot starve them, and photos take the minute too.
             if (galleryConfig(folder)) {
-              this.startTurn();
+              this.startTurn(true);
+              const before = this.blocks;
               try {
                 await this.gallery.cycle(folder);
               } catch (error) {
@@ -2082,6 +2103,8 @@ export class Replica {
                   throw error;
                 else galleryError = error;
               }
+              // Cut inside a photo or ended between two, a pass that sent and has photos still due is owed.
+              owed ||= this.blocks > before && !!(await this.store.galleryWork(this.scope, folder.id, Date.now(), 1)).length;
             }
             if (this.waiting.has(folder.id) && folder.id !== relieved) {
               this.moreFolderWork = true;
@@ -2126,6 +2149,7 @@ export class Replica {
           this.folderOutages.delete(folder.id);
         } catch (e) {
           if (e.code === "SYNC_YIELD") {
+            if (pushing) owed = true;
             this.moreFolderWork = true;
             this.folderOutages.delete(folder.id);
             if (galleryError)
@@ -2170,7 +2194,7 @@ export class Replica {
           errors.push(`${folder.name}: ${message}`);
         } finally {
           this.turnDeadline = null;
-          this.focusTurn = this.downTurn = false;
+          this.focusTurn = this.downTurn = this.turnShare = false;
           this.syncingVolume = null;
           this.changed();
         }

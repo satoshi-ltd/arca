@@ -7356,12 +7356,14 @@ test("a phone's mass deletion held by the hub comes back to the phone, and stays
   assert.equal(daemon.engine.status().volumes.find((v) => v.id === volume.id).sync.held, undefined);
 });
 
+const realNow = Date.now;
 const skewClock = (t) => {
-  const real = Date.now;
+  const before = Date.now;
   let skew = 0;
-  Date.now = () => real() + skew;
+  Date.now = () => before() + skew;
+  // The real clock, not the one before: a test that skews twice must not leave the first skew behind.
   t.after(() => {
-    Date.now = real;
+    Date.now = realNow;
   });
   return (ms) => {
     skew += ms;
@@ -7572,6 +7574,174 @@ test("album uploads of a waiting folder go before the focus's download, and betw
   await sync(f);
   assert.deepEqual(order, [`uploads ${f.volume.id}`, `download ${focus.id}`, `uploads ${f.volume.id}`, `download ${f.volume.id}`]);
   assert.deepEqual(fs.readFileSync(f.files.work(r.scope, focus.id, "film.bin")), big);
+});
+
+// Uploads at five seconds a block and downloads at two, as the stretches they ran in: ["U", 12], ["D", 30], …
+const stretches = (t, r, onUpload = () => {}) => {
+  const tick = skewClock(t);
+  const seq = [];
+  const raw = r.client.raw;
+  r.client.raw = async (route, options) => {
+    if (route.startsWith("/v1/uploads/")) {
+      tick(5000);
+      seq.push("U");
+      onUpload();
+    } else if (route.startsWith("/v1/blobs/")) {
+      tick(2000);
+      seq.push("D");
+    }
+    return raw(route, options);
+  };
+  return () => seq.join("").match(/(.)\1*/g).map((run) => [run[0], run.length]);
+};
+// Uploads take about a minute at a time (twelve blocks) and every download stretch between two of them about a minute too (thirty).
+const assertAlternates = (runs, blocks) => {
+  const sent = runs.filter(([letter]) => letter === "U");
+  assert.equal(sent.reduce((n, [, count]) => n + count, 0), blocks, runs.join(" "));
+  assert.ok(sent.length >= 2, runs.join(" "));
+  for (const [, count] of sent.slice(0, -1))
+    assert.ok(count >= 10 && count <= 13, `a minute of uploads, not one ten-second turn: ${runs.join(" ")}`);
+  for (const [letter, count] of runs.slice(runs.indexOf(sent[0]) + 1, runs.indexOf(sent.at(-1))))
+    if (letter === "D") assert.ok(count >= 26 && count <= 36, `the download keeps about a minute between them: ${runs.join(" ")}`);
+};
+
+test("photos queued behind another folder's long download upload for a minute of each round, and the download has a minute of its own", async (t) => {
+  // On screen every photo the phone sends comes back as a hub event asking for a round.
+  for (const events of [false, true]) {
+    const f = await galleryFixture(t, albumAssets(24)),
+      { replica: r, volume, store } = f;
+    const focus = f.daemon.engine.store.addVolume(events ? "Bravo" : "Alpha");
+    const film = crypto.randomBytes(CHUNK * 80 + 1);
+    fs.writeFileSync(path.join(focus.path, "film.bin"), film);
+    await f.daemon.engine.cycle();
+    await f.client.refresh();
+    await r.select(f.client.state().catalog.volumes.find((v) => v.id === focus.id));
+    await f.enable();
+    r.focus = focus.id;
+    const runs = stretches(t, r, () => {
+      if (events) r.roundAsked = true;
+    });
+    await sync(f);
+    assertAlternates(runs(), 24);
+    assert.equal((await store.gallerySummary(r.scope, volume.id)).pending, 0);
+    assert.deepEqual(fs.readFileSync(f.files.work(r.scope, focus.id, "film.bin")), film);
+  }
+});
+
+test("a photo cut by the end of its minute behind a download resumes from the same export, and the download still has its minute", async (t) => {
+  const f = await galleryFixture(t, albumAssets(10)),
+    { replica: r, volume, store } = f;
+  for (const asset of f.assets) f.data.set(asset.id, crypto.randomBytes(CHUNK * 4 + Number(asset.id)));
+  const focus = f.daemon.engine.store.addVolume("Alpha");
+  const film = crypto.randomBytes(CHUNK * 150 + 1);
+  fs.writeFileSync(path.join(focus.path, "film.bin"), film);
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  await r.select(f.client.state().catalog.volumes.find((v) => v.id === focus.id));
+  await f.enable();
+  r.focus = focus.id;
+  const runs = stretches(t, r);
+  await sync(f);
+  assertAlternates(runs(), 50);
+  assert.equal(f.exports.length, 10, "no photo was exported again after its upload was cut");
+  assert.equal((await store.gallerySummary(r.scope, volume.id)).pending, 0);
+});
+
+test("a folder's own files queued behind another folder's long download upload for a minute of each round too", async (t) => {
+  const f = await fixture(t),
+    { replica: r } = f;
+  const plain = f.daemon.engine.store.addVolume("Bravo");
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  for (const volume of f.client.state().catalog.volumes) await r.select(volume);
+  await sync(f);
+  const film = crypto.randomBytes(CHUNK * 80 + 1);
+  fs.writeFileSync(path.join(f.volume.path, "film.bin"), film);
+  await f.daemon.engine.cycle();
+  for (let i = 0; i < 24; i++) fs.writeFileSync(f.files.work(r.scope, plain.id, `note-${i}.bin`), crypto.randomBytes(1000 + i));
+  r.focus = f.volume.id;
+  const runs = stretches(t, r);
+  await sync(f);
+  assertAlternates(runs(), 24);
+  assert.deepEqual(await f.store.pending(r.scope, plain.id), []);
+  assert.deepEqual(fs.readFileSync(f.files.work(r.scope, f.volume.id, "film.bin")), film);
+});
+
+test("an album pass that sent a photo does not spend the rest of its minute on photos that cannot be sent", async (t) => {
+  const f = await galleryFixture(t, albumAssets(40)),
+    { replica: r, volume, store } = f;
+  const tick = skewClock(t);
+  const exported = f.media.export;
+  f.media.export = async (id, destination) => {
+    if (id !== f.assets[0].id) {
+      tick(2000);
+      throw new Error("The original is in the cloud.");
+    }
+    tick(5000);
+    return exported(id, destination);
+  };
+  await f.enable();
+  await r.sync();
+  const summary = await store.gallerySummary(r.scope, volume.id);
+  assert.equal(summary.accepted, 1);
+  assert.ok(summary.failed >= 2 && summary.failed <= 8, `the pass stops a turn after its last sending batch, not a minute later: ${summary.failed} failed`);
+  assert.equal(r.moreGalleryWork, true, "the rest is owed to the next cycle");
+});
+
+test("an album with photos queued and uploads turned off leaves the focus its ordinary turn when a round is asked", async (t) => {
+  const f = await galleryFixture(t, albumAssets(12)),
+    { replica: r, volume, store } = f;
+  f.media.export = async () => {
+    throw new Error("The original is in the cloud.");
+  };
+  const turnMs = r.turnMs;
+  r.turnMs = 0;
+  await f.enable();
+  await r.sync();
+  r.turnMs = turnMs;
+  await r.gallery.setEnabled(volume.id, false);
+  assert.ok((await store.gallerySummary(r.scope, volume.id)).pending > 0, "photos stay queued while uploads are off");
+  const focus = f.daemon.engine.store.addVolume("Alpha");
+  fs.writeFileSync(path.join(focus.path, "film.bin"), crypto.randomBytes(CHUNK * 40 + 1));
+  await f.daemon.engine.cycle();
+  await f.client.refresh();
+  await r.select(f.client.state().catalog.volumes.find((v) => v.id === focus.id));
+  r.focus = focus.id;
+  const cycles = [];
+  const cycle = r.cycle.bind(r);
+  r.cycle = async () => {
+    cycles.push(0);
+    return cycle();
+  };
+  const tick = skewClock(t);
+  watchBlocks(f, () => {
+    tick(2000);
+    cycles[cycles.length - 1]++;
+    // A hub event or an action on the phone at every block.
+    r.roundAsked = true;
+  });
+  await r.sync();
+  const downloading = cycles.filter((blocks) => blocks > 0);
+  assert.ok(downloading.length >= 4 && Math.max(...downloading) <= 8, `the asked rounds come a turn apart, not a minute: ${downloading.join(" ")}`);
+});
+
+test("an album that is the focus alternates a minute of its uploads with a minute of its own download", async (t) => {
+  for (const events of [false, true]) {
+    const f = await galleryFixture(t, albumAssets(30)),
+      { replica: r, volume, store } = f;
+    const film = crypto.randomBytes(CHUNK * 70 + 1);
+    fs.writeFileSync(path.join(volume.path, "from-another-device.bin"), film);
+    await f.daemon.engine.cycle();
+    await f.enable();
+    r.focus = volume.id;
+    const runs = stretches(t, r, () => {
+      if (events) r.roundAsked = true;
+    });
+    await sync(f);
+    assertAlternates(runs(), 30);
+    assert.equal((await store.gallerySummary(r.scope, volume.id)).pending, 0);
+    assert.deepEqual(fs.readFileSync(f.files.work(r.scope, volume.id, "from-another-device.bin")), film);
+  }
 });
 
 test("the focus survives a new run and goes with pause, Stop syncing and a lost link", async (t) => {

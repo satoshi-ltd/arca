@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.31 — 2026-12-16
+
+- Phone: photos waiting to upload no longer crawl behind a long download. Uploads had ten seconds of every minute, about half a photo on a slow connection, so a queue of photos took hours while another folder, or the album itself, was downloading. Uploads and the download now take a minute each in turn, with Arca on screen or not.
+
+Needs: native build
+
 ## 0.10.30 — 2026-12-16
 
 - Android: sync no longer freezes while Arca is not on screen. The app's timers stop there (on Samsung, four seconds after leaving the app), so the first retry delay or request deadline left sync hanging under its notification until the app was opened again. Sync, the hub connection and video downloads now keep time with the phone's own clock.
