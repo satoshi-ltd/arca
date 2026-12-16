@@ -46,6 +46,7 @@ const IGNORE_HEAD_MS = 5000;
 export const TURN_MS = 10000;
 export const ROUND_MS = 60000;
 const FOLDER_OUTAGE_RETRIES = 3;
+const FOLDER_OUTAGE_REST_MS = 5 * 60 * 1000;
 const QUIET_MS = 15000;
 export const SYNC_FINISHING = "Arca is still finishing the current sync. Try again in a moment.";
 const WEEK = 7 * 86400000;
@@ -131,6 +132,8 @@ export class Replica {
     this.progressAt = 0;
     this.rowIssues = new Map();
     this.folderOutages = new Map();
+    this.outageAt = new Map();
+    this.outageRestMs = FOLDER_OUTAGE_REST_MS;
     this.quietMs = QUIET_MS;
     this.syncTurn = null;
     this.turnMs = TURN_MS;
@@ -1994,7 +1997,7 @@ export class Replica {
           this.ignoreHead(folder.id).catch((error) => ({ error })),
         ]),
       );
-      const outageIssue = "The hub did not complete this folder's requests. Arca retries it on the next sync.";
+      const outageIssue = "The hub did not complete this folder's requests. Arca retries it shortly.";
       const ready = new Map();
       const settle = (folder) => {
         settled.add(folder.id);
@@ -2142,6 +2145,7 @@ export class Replica {
             }
             const outages = (this.folderOutages.get(folder.id) || 0) + 1;
             this.folderOutages.set(folder.id, outages);
+            this.outageAt.set(folder.id, Date.now());
             if (this.focus === folder.id) {
               this.focus = null;
               this.roundAsked = true;
@@ -2188,9 +2192,13 @@ export class Replica {
             continue;
           }
           if (this.folderOutages.get(folder.id) >= FOLDER_OUTAGE_RETRIES) {
-            settle(folder);
-            errors.push(`${folder.name}: ${folder.issue || outageIssue}`);
-            continue;
+            // A sync lasts as long as another folder's transfer, so the folder rests and is tried again in it.
+            if (Date.now() - this.outageAt.get(folder.id) < this.outageRestMs) {
+              settle(folder);
+              errors.push(`${folder.name}: ${folder.issue || outageIssue}`);
+              continue;
+            }
+            this.folderOutages.delete(folder.id);
           }
           await turn(folder, false);
         }

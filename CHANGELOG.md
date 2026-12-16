@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.29 — 2026-12-16
+
+- On a slow or unstable connection to the hub, a phone folder whose requests failed three times was left alone until the next sync, and that sync did not come while another folder kept downloading: photos could wait unsent for hours beside "Synchronization stopped". The folder now rests five minutes and is tried again in the same sync.
+
+Needs: native build
+
 ## 0.10.28 — 2026-12-16
 
 - On the phone and the Fold, Pending uploads is one card the same height whatever is waiting: a row of thumbnails, failed photos first with a red dot, and the rest counted on the last tile ("+20"), instead of one row per photo that pushed the gallery off the screen. Tapping it opens a sheet with every waiting photo under its file name, why a failed one failed, and Retry or Dismiss per photo.

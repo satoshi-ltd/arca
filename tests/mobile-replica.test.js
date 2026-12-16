@@ -4919,6 +4919,50 @@ test("a Tailscale route failure is an outage with saved views, and a lost chunk 
   f.stall(null);
 });
 
+test("a folder left alone after three failed tries is tried again in the same sync while another folder is still downloading", async (t) => {
+  const f = await fixture(t),
+    s = f.daemon.engine.store;
+  const long = s.addVolume("Zeta");
+  await f.replica.select(f.volume);
+  await f.replica.select(long);
+  await sync(f);
+  fs.writeFileSync(path.join(f.volume.path, "stuck.txt"), "arrives after a rest");
+  fs.writeFileSync(path.join(long.path, "large.bin"), crypto.randomBytes(CHUNK * 36 + 1));
+  await f.daemon.engine.cycle();
+  const base = `http://127.0.0.1:${f.daemon.port}`;
+  const stuck = s.current(f.volume.id, "stuck.txt").hash;
+  const tick = skewClock(t);
+  let refused = 0;
+  let blocks = 0;
+  let arrivedAt = null;
+  f.stall((url, options) => {
+    if (url.includes(stuck) && refused < 3) {
+      refused++;
+      throw Object.assign(new Error("The connection to the hub was interrupted. Check the connection and try again."), { code: "CONNECTION_LOST" });
+    }
+    if (url.includes("/v1/blobs/") && !url.includes(stuck)) {
+      // Ten seconds a block: the other folder's download lasts six minutes, in turns of a minute.
+      blocks++;
+      tick(10000);
+      if (arrivedAt === null && fs.existsSync(f.files.work(f.replica.scope, f.volume.id, "stuck.txt"))) arrivedAt = blocks;
+    }
+    return fetch(url.replace("https://fixture.invalid", base), options);
+  });
+  f.replica.retryDelay = () => 1;
+  f.replica.outageRestMs = 90000;
+  let runs = 0;
+  const clear = f.replica.folderOutages.clear.bind(f.replica.folderOutages);
+  f.replica.folderOutages.clear = () => (runs++, clear());
+  await f.replica.sync();
+  f.stall(null);
+  assert.equal(runs, 1, "one sync");
+  assert.equal(refused, 3, "three tries, then the folder was left alone");
+  assert.equal(fs.readFileSync(f.files.work(f.replica.scope, f.volume.id, "stuck.txt"), "utf8"), "arrives after a rest");
+  assert.ok(arrivedAt !== null && arrivedAt > 21 && arrivedAt < 37, `it arrived after its rest, while the other folder was still downloading (block ${arrivedAt})`);
+  assert.equal((await f.store.folder(f.replica.scope, f.volume.id)).issue, null);
+  assert.equal(f.replica.error, null);
+});
+
 test("a folder whose requests keep failing while the hub answers never stops the folders after it", async (t) => {
   const f = await fixture(t),
     s = f.daemon.engine.store;
