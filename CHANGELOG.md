@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.34 — 2026-12-17
+
+- Android: the music and podcast player fits a phone held upright without scrolling. The cover took its size from the width alone and pushed the controls off the bottom; now it takes the height that is left.
+
+Needs: native build
+
 ## 0.10.33 — 2026-12-17
 
 - Phone: a folder waiting for another to finish downloading no longer looks up to date. It reads "Waiting · 6.2 GB to download", with what is left instead of the folder's whole size.

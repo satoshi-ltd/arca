@@ -1311,3 +1311,50 @@ body.kit {
     animation: none;
   }
 }
+.kit-peek {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+.kit-peek > * {
+  width: calc(var(--detail-tile) - var(--space-3));
+  flex: none;
+  border-radius: var(--r-small);
+}
+.kit-peek.kit-peek-large > * {
+  width: var(--detail-tile);
+}
+.history-row > .kit-burst {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.browser-file-row.kit-file-columns {
+  grid-template-columns: var(--row-icon) minmax(0, 1fr) 120px 72px var(--row-icon);
+  min-height: var(--row-height-compact);
+  padding-block: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.kit-file-columns > span:not([data-icon]) {
+  color: var(--soft);
+}
+.kit-file-columns > :nth-child(4) {
+  text-align: right;
+}
+.browser-file-row.kit-file-head {
+  font-weight: 600;
+  cursor: default;
+}
+.m-stats.kit-m-glance {
+  flex-wrap: nowrap;
+}
+.m-stats.kit-m-glance > .m-stat {
+  flex: 1;
+  width: auto;
+  gap: var(--space-1);
+}
+.kit-m-burst > .m-grid {
+  padding: 0 var(--space-4) var(--space-4);
+}

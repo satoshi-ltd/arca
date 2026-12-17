@@ -205,9 +205,11 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
     <EmptyState icon="music" title="Nothing playing" text="Pick a track in a music folder to play it here." />
   ) : (
     <View style={s.nowPage}>
-      <Animated.View ref={flight.frame} style={flight.style}>
-        <Cover uri={cover(track?.cover, "large")} size={twoPane ? 320 : Math.min(width - 64, 320)} icon={podcast ? "podcast" : "album"} />
-      </Animated.View>
+      <View style={[s.nowCoverSlot, { maxHeight: twoPane ? 320 : Math.min(width - 64, 320) }]}>
+        <Animated.View ref={flight.frame} style={[s.nowCover, flight.style]}>
+          <Cover uri={cover(track?.cover, "large")} icon={podcast ? "podcast" : "album"} />
+        </Animated.View>
+      </View>
       <View style={[s.stack, s.nowPlayingText]}>
         <Text numberOfLines={2} style={[s.title, s.centerText]}>
           {track?.title || state.title || (podcast ? "Unknown episode" : "Unknown track")}

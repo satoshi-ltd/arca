@@ -273,9 +273,21 @@ test("the kit's mini player and Now playing follow the app's structure", async (
   for (const link of links) assert.match(link, /^<div class="m-np-links">(<span class="m-np-link">[^<]+<\/span>){1,2}<\/div>$/);
   assert.match(read("NowPlayingPage.jsx"), /<View style=\{\[s\.stack, s\.nowPlayingText\]\}>\s+<Text numberOfLines=\{2\} style=\{\[s\.title, s\.centerText\]\}>/);
   assert.equal(raw(".m-np-meta", "text-align"), "center");
-  const cover = read("NowPlayingPage.jsx").match(/size=\{twoPane \? (\d+) : Math\.min\(width - (\d+), (\d+)\)\}/);
+  const cover = read("NowPlayingPage.jsx").match(/maxHeight: twoPane \? (\d+) : Math\.min\(width - (\d+), (\d+)\)/);
   assert.equal(cover[1], cover[3]);
-  assert.equal(raw(".m-np-cover", "width"), `min(100% - ${Number(cover[2]) - 2 * s.nowPage.paddingHorizontal}px, ${cover[3]}px)`);
+  assert.equal(raw(".m-np-cover", "width"), `min(100cqw - ${Number(cover[2]) - 2 * s.nowPage.paddingHorizontal}px, 100cqh, ${cover[3]}px)`);
+});
+
+test("the Now playing cover gives up its height before the page scrolls", async () => {
+  const { s } = await phoneStyles();
+  const { raw } = await kitRules();
+  const page = read("NowPlayingPage.jsx");
+  assert.match(page, /<View style=\{\[s\.nowCoverSlot, \{ maxHeight: [^}]+\}\]\}>\s+<Animated\.View ref=\{flight\.frame\} style=\{\[s\.nowCover, flight\.style\]\}>\s+<Cover uri=\{cover\(track\?\.cover, "large"\)\} icon=/, "the cover takes its size from the slot, never a fixed one");
+  assert.equal(s.nowScroll.flexGrow, 1);
+  assert.equal(s.nowPage.flexGrow, 1, "the page is at least as tall as the screen, so the slot has a height to share");
+  assert.deepEqual([s.nowCoverSlot.flexGrow, s.nowCoverSlot.minHeight, s.nowCoverSlot.alignItems], [1, 160, "center"]);
+  assert.deepEqual([s.nowCover.position, s.nowCover.height, s.nowCover.aspectRatio], ["absolute", "100%", 1], "out of the flow, or its own width would set the slot's height");
+  assert.equal(raw(".m-np-stage", "min-height"), `calc(${s.nowCoverSlot.minHeight}px + ${s.nowPage.paddingTop}px)`);
 });
 
 test("small icons in pills, tags and chips leave whole-pixel insets", async () => {
