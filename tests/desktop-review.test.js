@@ -231,8 +231,82 @@ test("Files rows carry the time of the last change, folders keep their count and
   await until(() => ui.q(".browser-file-row"));
   const lines = ui.qa(".browser-file-row p").map((el) => el.textContent);
   assert.deepEqual(lines, ["6 files · 48.0 KB", "12.0 KB · 2 h ago", "100 B"]);
-  assert.equal(ui.qa(".browser-file-row p")[1].dataset.relative, created);
+  assert.deepEqual(ui.qa(".browser-file-note").map((el) => [el.textContent, el.dataset.relative]), [["6 files", undefined], ["2 h ago", created]]);
+  assert.deepEqual(ui.qa(".browser-file-size").map((el) => el.textContent), ["48.0 KB", "12.0 KB", "100 B"]);
+  const head = ui.q(".folder-explorer > .browser-file-head");
+  assert.deepEqual([...head.children].map((el) => el.textContent), ["Name", "Modified", "Size"]);
+  assert.equal(head.getAttribute("aria-hidden"), "true", "each row already reads as one button");
+  assert.ok(head.nextElementSibling.matches(".browser-file-row"));
   assert.equal(ui.q(".folder-explorer + .hint").textContent, "Space to preview");
+});
+
+const blockAt = (css, from) => {
+  const start = css.indexOf(from);
+  assert.ok(start >= 0, from);
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}" && --depth === 0) return css.slice(start, i + 1);
+  }
+};
+
+test("Files lays its rows out in columns only where they fit, and in one line of the compact height", () => {
+  const css = fs.readFileSync(new URL("../apps/desktop/src/style.css", import.meta.url), "utf8");
+  assert.match(css, /\n\.browser-file-head \{\s*display: none;\s*\}/, "a narrow list has no head row");
+  assert.match(css, /\n\.folder-explorer \{\s*container: folder-list \/ inline-size;/, "the list's own width decides, with or without the copy panel beside it");
+  const wide = blockAt(css, "@media not all and (max-width: 760px) {\n  @container folder-list (min-width: 560px) {");
+  assert.match(wide, /\.browser-file-head,\s*\.browser-file-row \{[^}]*min-height: var\(--row-height-compact\);\s*padding: 0 var\(--row-padding-x\);/);
+  assert.match(wide, /\.browser-file-size,\s*\.browser-file-head > :last-child \{[^}]*text-align: right;\s*font-variant-numeric: tabular-nums;/);
+  assert.match(wide, /\.browser-file-row > \.row-preview \{\s*width: var\(--space-7\);\s*height: var\(--space-7\);/, "a thumbnail fits the one-line row");
+  assert.doesNotMatch(css.replace(wide, ""), /\.browser-file-row > div,\s*\.browser-file-row p \{\s*display: contents;/, "elsewhere the facts stay under the name");
+});
+
+test("every kind of folder opens under the same trail and header, and Folders in it goes back", async (t) => {
+  const kinds = { docs: {}, pics: { gallery: true }, songs: { music: true }, films: { video: true } };
+  const ui = await boot(t, hub(Object.entries(kinds).map(([id, kind]) => ({ ...base, id, name: id, ...kind }))), {
+    answers: { "/v1/browse": () => ({ entries: [], next: null }), "/v1/gallery": () => ({ items: [], timeline: [], next: null }) },
+    hash: "#/folders",
+  });
+  const glyphs = new Set();
+  for (const id of Object.keys(kinds)) {
+    await until(() => ui.q(`.folder-card[data-id="${id}"]`));
+    ui.q(`.folder-card[data-id="${id}"]`).click();
+    await until(() => ui.q(".detail-head h1")?.textContent === id);
+    const head = ui.q("#content > .detail-head");
+    assert.deepEqual([...head.children].map((el) => el.className.split(" ")[0]), ["folder-breadcrumb", "heading"], `${id}: the trail, then the name`);
+    assert.deepEqual([...head.querySelectorAll(".music-trail > :not(svg, [data-icon])")].map((el) => el.textContent), ["Folders", id]);
+    assert.equal(head.querySelector(".music-trail [aria-current]").textContent, id);
+    assert.equal(head.querySelector(".back"), null);
+    const tile = head.querySelector(".heading > .detail-title > .tile.large");
+    assert.ok(tile, `${id} shows its type tile`);
+    glyphs.add(tile.innerHTML);
+    head.querySelector('.music-trail [data-action="back-folders"]').click();
+  }
+  assert.equal(glyphs.size, 4, "each kind has its own icon");
+  await until(() => ui.q(".folder-card"));
+});
+
+test("Folders and Devices leave out a first label that repeats the title, and keep it under anything else", async (t) => {
+  const css = fs.readFileSync(new URL("../apps/desktop/src/style.css", import.meta.url), "utf8");
+  assert.match(css, /\n\.heading \{[^}]*min-height: calc\(var\(--space-6\) \+ var\(--header-row-height\) \+ var\(--header-bottom-gap\)\);/, "a page without a button keeps its title and first card at the same height");
+  assert.match(css, /\n\.detail-head > \.heading \{[^}]*min-height: 0;/);
+  const docs = [{ ...base, id: "docs", name: "docs" }];
+  const labels = (ui) => ui.qa("#content .section-label").map((el) => el.textContent.trim());
+  const answers = { "/v1/remote": () => ({ name: "casa", volumes: docs }) };
+  const linked = await boot(t, replica(docs), { hash: "#/folders", answers });
+  await until(() => linked.q(".folder-card"));
+  assert.ok(!labels(linked).includes("Folders"));
+  assert.equal(linked.q("#content .page > section").getAttribute("aria-label"), "Folders");
+  linked.q('[data-view="devices"]').click();
+  await until(() => linked.q("#devices-list .device-list"));
+  assert.ok(!labels(linked).includes("Devices"));
+  assert.equal(linked.q("#devices-list > section").getAttribute("aria-label"), "Devices");
+  const alone = await boot(t, replica(docs, { hub: null, hubId: null }), { hash: "#/folders", answers });
+  await until(() => alone.q(".folder-card"));
+  assert.ok(labels(alone).includes("Folders"), "the hub connection card comes first, so the group says its name");
+  alone.q('[data-view="devices"]').click();
+  await until(() => alone.q("#devices-list"));
+  assert.ok(labels(alone).includes("Devices"));
 });
 
 test("a folder not yet counted reads Not counted yet, sizes reach TB and dates beyond this year carry it", async (t) => {

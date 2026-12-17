@@ -196,7 +196,7 @@ test("an open folder's Status draws its check when it turns Up to date, not when
   await until(() => ui.$("#content .stat-status.ok > svg > path") && ui.running(ui.$("#content .stat-status.ok > svg > path")).length);
   assert.equal(ui.running(ui.$("#content .stat-status > svg > path"))[0].options.duration, 300);
   await ui.finishAll();
-  ui.$(".detail-head .back").click();
+  ui.$('.detail-head [data-action="back-folders"]').click();
   await until(() => ui.$('.folder-card[data-id="notes"]') && ui.idle());
   await wait(40);
   ui.$('.folder-card[data-id="notes"]').click();

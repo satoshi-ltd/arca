@@ -1881,7 +1881,7 @@ test("a replica synced before the hub sent added dates learns them once, then wa
   try {
     const db = replica.engine.store.db;
     const stamp = () => db.prepare("SELECT dates FROM sync_state WHERE volume=?").get(f.v.id).dates;
-    assert.equal(stamp(), 1, "a replica that walked the feed with added dates is stamped");
+    assert.equal(stamp(), 2, "a replica that walked the feed with its dates is stamped");
     db.prepare("DELETE FROM added_dates WHERE hash=?").run(hash);
     db.prepare("UPDATE sync_state SET dates=0 WHERE volume=?").run(f.v.id);
     await f.photo("other.jpg", undefined, "blue");
@@ -1890,13 +1890,86 @@ test("a replica synced before the hub sent added dates learns them once, then wa
     const item = (await call(f.route)).items.find((row) => row.path === "plain.jpg");
     assert.equal(item.dateSource, "date added");
     assert.ok(item.date);
-    assert.equal(stamp(), 1);
+    assert.equal(stamp(), 2);
     db.prepare("DELETE FROM added_dates WHERE hash=?").run(hash);
     await f.photo("third.jpg", undefined, "green");
     await replica.engine.cycle({ incremental: true });
     await replica.engine.gallery.background;
     const again = (await call(f.route)).items.find((row) => row.path === "plain.jpg");
     assert.equal(again.dateSource, null, "the backfill ran once and is not repeated");
+  } finally {
+    await replica.close();
+  }
+});
+
+test("a replica knows when each file last changed, and one synced before the hub said so learns it once", async (t) => {
+  const f = await fixture(t);
+  fs.writeFileSync(path.join(f.v.path, "note.txt"), "one");
+  await f.daemon.engine.cycle();
+  const { replica, call } = await syncedReplica(f, "replica-changed");
+  const route = `/v1/browse?volume=${encodeURIComponent(f.v.id)}`;
+  const onHub = async () => (await f.api(route)).entries.find((row) => row.path === "note.txt").created;
+  const here = async () => (await call(route)).entries.find((row) => row.path === "note.txt").created;
+  try {
+    assert.ok(await onHub());
+    assert.equal(await here(), await onHub(), "the first copy brings the date");
+
+    const first = await onHub();
+    await pause(30);
+    fs.writeFileSync(path.join(replica.engine.store.volume(f.v.id).path, "note.txt"), "two, written here");
+    await replica.engine.cycle();
+    assert.notEqual(await onHub(), first);
+    assert.equal(await here(), await onHub(), "a change made on the replica itself gets its date too");
+
+    const db = replica.engine.store.db;
+    db.prepare("UPDATE files SET created=NULL WHERE volume=?").run(f.v.id);
+    db.prepare("UPDATE sync_state SET dates=1 WHERE volume=?").run(f.v.id);
+    await replica.engine.cycle({ incremental: true });
+    assert.equal(await here(), await onHub(), "a folder synced by an older version is read once more");
+    db.prepare("UPDATE files SET created=NULL WHERE volume=?").run(f.v.id);
+    await replica.engine.cycle({ incremental: true });
+    assert.equal(await here(), undefined, "and only once");
+  } finally {
+    await replica.close();
+  }
+});
+
+test("a file the replica cannot read does not repeat the walk for dates in every cycle", async (t) => {
+  const f = await fixture(t);
+  for (const name of ["note.txt", "locked.txt"]) fs.writeFileSync(path.join(f.v.path, name), name);
+  await f.daemon.engine.cycle();
+  const { replica, call } = await syncedReplica(f, "replica-locked");
+  try {
+    const db = replica.engine.store.db;
+    const state = () => db.prepare("SELECT dates,cursor FROM sync_state WHERE volume=?").get(f.v.id);
+    const saved = state().cursor;
+    assert.ok(saved > 0);
+    db.prepare("UPDATE files SET created=NULL WHERE volume=?").run(f.v.id);
+    db.prepare("UPDATE sync_state SET dates=1 WHERE volume=?").run(f.v.id);
+    const scan = replica.engine.scanner.scan.bind(replica.engine.scanner);
+    const scans = [];
+    replica.engine.scanner.scan = async (v, paths, ...rest) => {
+      scans.push(paths);
+      const disk = await scan(v, paths, ...rest);
+      if (disk.delete("locked.txt")) (disk.unreadable ||= new Map()).set("locked.txt", "EACCES");
+      return disk;
+    };
+    const walked = [];
+    const request = replica.engine.metadata.bind(replica.engine);
+    replica.engine.metadata = (route, ...args) => {
+      if (route.startsWith("/v1/changes")) walked.push(new URL(route, "http://hub").searchParams.get("after"));
+      return request(route, ...args);
+    };
+    const round = () => assert.rejects(replica.engine.cycle({ incremental: true }), /Could not read 1 file/);
+    await round();
+    assert.deepEqual(walked, ["0"], "the walk reads the feed from the start once");
+    assert.deepEqual({ ...state() }, { dates: 2, cursor: saved }, "it is stamped, and the saved place in the feed is kept");
+    const dated = Object.fromEntries((await call(`/v1/browse?volume=${encodeURIComponent(f.v.id)}`)).entries.map((row) => [row.name, !!row.created]));
+    assert.deepEqual(dated, { "locked.txt": false, "note.txt": true });
+    walked.length = scans.length = 0;
+    await round();
+    assert.deepEqual(walked, [String(saved)]);
+    assert.ok(scans.every((paths) => paths !== null), "no full scan");
   } finally {
     await replica.close();
   }
@@ -1914,7 +1987,7 @@ test("a replica paired with a hub that does not announce added dates never re-wa
     replica.engine.json = async (route, ...args) => {
       if (route.startsWith("/v1/changes") || route.startsWith("/v1/snapshot")) walked.push(route);
       const result = await request(route, ...args);
-      return route === "/v1/catalog" ? { ...result, addedDates: undefined } : result;
+      return route === "/v1/catalog" ? { ...result, addedDates: undefined, changedDates: undefined } : result;
     };
     replica.engine.metadata = replica.engine.json;
     db.prepare("UPDATE sync_state SET dates=0 WHERE volume=?").run(f.v.id);

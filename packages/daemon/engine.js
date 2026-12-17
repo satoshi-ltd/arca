@@ -39,7 +39,7 @@ import {
   applyFolderRetention,
   releaseReplicaObjects,
 } from "./maintenance.js";
-import { ADDED_DATES_FEED, FolderBackoff, SyncWork, covers, within } from "./sync-work.js";
+import { datesFeed, FolderBackoff, SyncWork, covers, within } from "./sync-work.js";
 import { Scanner } from "./scanner.js";
 import { moveToTrash } from "./trash.js";
 import { fileHeld } from "./open-files.js";
@@ -1285,7 +1285,7 @@ export class Engine {
           fail(ACCESS_LOST, 401);
         }
         this.hubListsRetained = catalog.retainedRevisions === true;
-        this.hubSendsAdded = catalog.addedDates === true;
+        this.hubDates = datesFeed(catalog);
         this.hubUnavailable = false;
         this.hubVerified = hubIdentity(this.config.hub);
         this.phase = "syncing";
@@ -1437,13 +1437,10 @@ export class Engine {
               this.work.mark(v.id);
               this.work.cursor(v.id, 0);
             }
-            const backfillDates =
-              this.hubSendsAdded === true &&
-              this.work.state(v.id).dates < ADDED_DATES_FEED;
-            if (backfillDates) {
-              this.work.mark(v.id);
-              this.work.cursor(v.id, 0);
-            }
+            const datesSent = this.hubDates || 0;
+            const backfillDates = this.work.state(v.id).dates < datesSent;
+            // A marked folder reads the feed from the start; its saved cursor stays, so a file that is skipped never repeats the walk.
+            if (backfillDates) this.work.mark(v.id);
             const plan = this.work.plan(v, incremental);
             const disk =
               plan.paths?.length === 0
@@ -1821,7 +1818,8 @@ export class Engine {
                       indexed.hash !== row.hash ||
                       indexed.deleted !== row.deleted ||
                       indexed.size !== row.size ||
-                      indexed.directory !== row.directory
+                      indexed.directory !== row.directory ||
+                      (row.created && indexed.created !== row.created)
                     )
                       s.setFile(row);
                   } else {
@@ -1857,8 +1855,7 @@ export class Engine {
             }
             if (!skipped && (useChanges ? through : snapshotThrough) !== undefined)
               this.work.cursor(v.id, useChanges ? through : snapshotThrough);
-            if (backfillDates && !skipped)
-              this.work.dates(v.id, ADDED_DATES_FEED);
+            if (backfillDates) this.work.dates(v.id, datesSent);
             this.work.complete(v, plan);
             if (hubHistory) this.work.epoch(v.id, hubHistory.epoch);
             if (plan.acknowledge) s.clearLocal(v.id, plan.paths);

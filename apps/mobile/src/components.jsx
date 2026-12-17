@@ -343,9 +343,28 @@ export function Eyebrow({ children, style }) {
     </Text>
   );
 }
-export function Section({ children }) {
+// A section the page's title already names keeps its label for screen readers only.
+export function Section({ label, titled = false, children }) {
   const { s } = useDesign();
-  return <View style={s.section}>{children}</View>;
+  return (
+    <View style={s.section}>
+      {!!label && <Eyebrow style={titled && s.spokenOnly}>{label}</Eyebrow>}
+      {children}
+    </View>
+  );
+}
+export function FolderGlance({ cells, label }) {
+  const { s } = useDesign();
+  return (
+    <View accessible accessibilityLabel={label} style={[s.group, s.statsGrid]}>
+      {cells.map(([name, value]) => (
+        <View key={name} style={s.statCellGlance}>
+          <Text style={s.caption}>{name}</Text>
+          <Text style={s.statValue}>{value}</Text>
+        </View>
+      ))}
+    </View>
+  );
 }
 export function ScreenTitle({
   children,

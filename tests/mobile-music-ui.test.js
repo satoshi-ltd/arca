@@ -15,7 +15,7 @@ test("a music folder opens on its library, keeps View files in the folder menu a
   const content = app.slice(app.indexOf(") : musicView ? ("), app.indexOf("<View style={s.detailGrid}>"));
   assert.match(content, /<MusicLibrary/);
   assert.match(content, /canPlay=\{playerAvailable\}/);
-  assert.match(app, /!photoFolder &&\s+!musicView && \(\s+<View style=\{\[s\.group, s\.statsGrid\]\}>/, "the files stats stay out of the library");
+  assert.match(app, /!photoFolder &&\s+!musicView && \(glance \? <FolderGlance \{\.\.\.glance\} \/> : \(\s+<View style=\{\[s\.group, s\.statsGrid\]\}>/, "the files stats stay out of the library");
   const actions = app.slice(app.indexOf('shownSheet.kind === "folder-actions" &&'), app.indexOf('label="View history"'));
   assert.match(actions, /label=\{musicView \? "View files" : "View library"\}/);
   assert.match(actions, /\{writable && !musicFolder && !videoFolder && \(\s+<ActionRow\s+label="Add photos…"/);

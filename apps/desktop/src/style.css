@@ -445,6 +445,7 @@ main {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-6) var(--space-6) var(--header-bottom-gap);
+  min-height: calc(var(--space-6) + var(--header-row-height) + var(--header-bottom-gap));
   gap: var(--space-3);
 }
 .heading p {
@@ -817,6 +818,7 @@ main {
 }
 .detail-head > .heading {
   padding: 0;
+  min-height: 0;
 }
 .stats {
   flex: none;
@@ -3541,6 +3543,67 @@ summary {
 }
 .browser-file-row > .icon:last-child {
   color: var(--mute);
+}
+.browser-file-head {
+  display: none;
+}
+.folder-explorer {
+  container: folder-list / inline-size;
+}
+@media not all and (max-width: 760px) {
+  @container folder-list (min-width: 560px) {
+    .browser-file-head,
+    .browser-file-row {
+      display: grid;
+      grid-template-columns: var(--list-media-width, var(--row-icon)) minmax(0, 1fr) 128px 72px var(--row-icon);
+      align-items: center;
+      gap: var(--space-3);
+      min-height: var(--row-height-compact);
+      padding: 0 var(--row-padding-x);
+    }
+    .folder-explorer:has(.row-preview) > :is(.browser-file-head, .browser-file-row) {
+      --list-media-width: var(--space-7);
+    }
+    .browser-file-row > .row-preview {
+      width: var(--space-7);
+      height: var(--space-7);
+      flex-basis: var(--space-7);
+    }
+    .browser-file-head {
+      color: var(--mute);
+      font-size: var(--text-body);
+      font-weight: 600;
+    }
+    .browser-file-head + .browser-file-row {
+      border-top: 1px solid var(--div);
+    }
+    .browser-file-row > div,
+    .browser-file-row p {
+      display: contents;
+    }
+    .browser-file-row strong,
+    .browser-file-head > :first-child {
+      grid-area: 1 / 2;
+    }
+    .browser-file-note,
+    .browser-file-head > :nth-child(2) {
+      grid-area: 1 / 3;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .browser-file-size,
+    .browser-file-head > :last-child {
+      grid-area: 1 / 4;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .browser-file-row > .icon:last-child {
+      grid-area: 1 / 5;
+    }
+    .browser-file-dot {
+      display: none;
+    }
+  }
 }
 
 /* Embedded explorer feedback shares the list surface, never a drop target. */

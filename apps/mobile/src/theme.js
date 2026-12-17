@@ -1555,6 +1555,8 @@ export function styles(
     statCell: { width: wide ? "25%" : "50%", padding: sp[3], gap: sp[2] },
     statCellThird: { width: wide ? "33.333%" : "50%", padding: sp[3], gap: sp[2] },
     statCellWide: { width: "100%" },
+    // Room for "59 min ago": when three do not fit, the cells wrap to two columns, never to one.
+    statCellGlance: { flexGrow: 1, flexBasis: "30%", minWidth: Math.min(140, Math.ceil(84 * fontScale * textScale) + sp[3] * 2), padding: sp[3], gap: sp[1] },
     detailGrid: { flexDirection: wide && !compact ? "row" : "column", gap: sp[4] },
     detailMain: { flex: wide && !compact ? 1 : undefined, minWidth: 0, gap: sp[3] },
     stickySideScroll: { flexGrow: 0 },
@@ -1748,6 +1750,7 @@ export function styles(
     flex: { flex: 1, minWidth: 0 },
     stack: { gap: sp[1] },
     section: { gap: g.sectionLabelGap },
+    spokenOnly: { position: "absolute", width: 1, height: 1, overflow: "hidden", color: "transparent" },
     group: {
       backgroundColor: c.surface,
       borderWidth: 1,

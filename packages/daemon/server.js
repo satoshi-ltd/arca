@@ -1440,6 +1440,7 @@ export async function start(home, options = {}) {
           changes: true,
           retainedRevisions: true,
           addedDates: true,
+          changedDates: true,
           changeEvents: true,
           conflictResolution: true,
           blobRanges: true,

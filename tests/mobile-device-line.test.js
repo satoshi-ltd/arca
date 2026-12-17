@@ -61,7 +61,7 @@ test("phone and Fold device rows end in their role chip after the row's action a
   assert.match(theme, /roleTagJoined: \{ borderTopRightRadius: 0, borderBottomRightRadius: 0 \}/);
   assert.match(theme, /backupTag: \{ borderLeftWidth: 0, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 \}/);
   const app = read("App.jsx");
-  const devices = app.slice(app.indexOf("<Eyebrow>Devices</Eyebrow>"), app.indexOf('{screen === "History" && ('));
+  const devices = app.slice(app.indexOf('<Section label="Devices"'), app.indexOf('{screen === "History" && ('));
   assert.doesNotMatch(devices, /"Linked"|"Up to date"|"Syncing"|totals=|lastAddress/);
   assert.match(devices, /hubVersion: machines\?\.find\(\(m\) => m\.isHub\)\?\.version/);
   assert.match(devices, /state=\{m\.revoked \? "Removed" : ""\}/);

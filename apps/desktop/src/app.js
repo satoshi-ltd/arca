@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.34";
+const APP_VERSION = "0.10.35";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -1163,6 +1163,17 @@ function openDropdown(root, last = false) {
       options[0]
   )?.focus();
 }
+const trailNav = (crumbs) =>
+  `<nav class="folder-breadcrumb music-trail" aria-label="Folder location">${crumbs
+    .map(([label, action, id], index) =>
+      (index ? icon("chevron-right") : "") +
+      (index === crumbs.length - 1 ? `<span aria-current="location">${escape(label)}</span>` : button(escape(label), action, id, "ghost small-button")),
+    )
+    .join("")}</nav>`;
+const folderTrail = (v) => trailNav([["Folders", "back-folders", ""], [v.name]]);
+function folderHeading(v, summary, actions, away = false) {
+  return `<div class="heading"><div class="detail-title"><div class="tile large${away ? " id" : ""}">${icon(folderSymbol(v))}</div><div><h1>${escape(v.name)}</h1><p>${summary}</p></div></div><div class="heading-actions">${actions}</div></div>`;
+}
 function title(heading, description = "", actions = "") {
   return `<div class="heading"><div><h1>${heading}</h1>${description ? `<p>${description}</p>` : ""}</div><div class="heading-actions">${actions}</div></div>`;
 }
@@ -1189,6 +1200,8 @@ function empty(heading, text, control = "", symbol = "folder-open") {
 }
 const section = (name, body) =>
   `<section><div class="section-label">${name}</div>${body}</section>`;
+// The page's title already says it when its first section has the same name.
+const titleSection = (name, body, first) => (first ? `<section aria-label="${name}">${body}</section>` : section(name, body));
 const setting = (name, description, control = "", leading = "") =>
   `<div class="setting-row">${leading}<div class="row-main"><strong>${name}</strong><p>${description}</p></div>${control}</div>`;
 const unboundedRequests = new Set([
@@ -3241,7 +3254,7 @@ async function renderView(
     ].filter(([, list]) => list.length);
     if (shown.length)
       for (const [label, list] of kinds)
-        html += section(label, `<div class="folder-list">${list.map((v) => folderRow(v, status.role === "hub" || v.selected ? false : "streamed")).join("")}</div>`);
+        html += titleSection(label, `<div class="folder-list">${list.map((v) => folderRow(v, status.role === "hub" || v.selected ? false : "streamed")).join("")}</div>`, label === "Folders" && (status.role === "hub" || !!status.hub));
     else html += section(
       status.role === "hub"
         ? "Shared folders"
@@ -5568,6 +5581,18 @@ function folderActionsMenu(volume) {
     button(".arcaignore…", "edit-ignore", volume.id, "secondary", "file-pen-line");
   return `<details class="details-menu folder-actions-menu"><summary class="icon-button" aria-label="Folder actions">${icon("ellipsis")}</summary><div class="menu-items">${items}</div></details>`;
 }
+// One line of columns in a wide list, "size · time" under the name in a narrow one: the same markup, laid out by CSS.
+const FILE_ROW_HEAD = '<div class="browser-file-head" aria-hidden="true"><span>Name</span><span>Modified</span><span>Size</span></div>';
+function fileRowFacts(row) {
+  const size = `<span class="browser-file-size">${bytes(row.size)}</span>`;
+  const note = row.directory
+    ? `<span class="browser-file-note">${row.files} ${row.files === 1 ? "file" : "files"}</span>`
+    : row.created
+      ? `<span class="browser-file-note"${relativeAttrs(row.created)}>${relative(row.created)}</span>`
+      : "";
+  const dot = note && '<span class="browser-file-dot"> · </span>';
+  return `<p>${row.directory ? note + dot + size : size + dot + note}</p>`;
+}
 let galleryZoom = "medium";
 function galleryModeButton(volume) {
   if (!volume.gallery) return "";
@@ -5646,7 +5671,7 @@ async function folderBrowser(v, recent, pending = false) {
       tools +
       `<div class="history-group folder-explorer" data-listing="${escape(`files:${folderPrefix}`)}">${trail}` +
       (data.entries.length
-        ? `${data.entries.map((row) => `<div class="browser-file-row" role="button" tabindex="0" data-action="${row.directory ? "browse-directory" : "activity-file"}" data-id="${escape(row.directory ? row.path : JSON.stringify({ volume: v.id, path: row.path, rev: row.rev }))}"${row.directory ? "" : ` data-hash="${escape(row.hash || "")}" data-size="${Number(row.size) || 0}" data-name="${escape(row.name)}"`}${folderFocus === row.path ? ' aria-current="true"' : ""} aria-label="${escape(`Open ${row.name}`)}">${rowPreview({ ...row, volume: v.id }, fileIcon(row.path, row.directory))}<div><strong>${escape(row.name)}</strong><p${row.directory ? "" : relativeAttrs(row.created, `${bytes(row.size)} · `)}>${row.directory ? `${row.files} ${row.files === 1 ? "file" : "files"} · ` : ""}${bytes(row.size)}${!row.directory && row.created ? ` · ${relative(row.created)}` : ""}</p></div>${icon("chevron-right")}</div>`).join("")}`
+        ? `${FILE_ROW_HEAD}${data.entries.map((row) => `<div class="browser-file-row" role="button" tabindex="0" data-action="${row.directory ? "browse-directory" : "activity-file"}" data-id="${escape(row.directory ? row.path : JSON.stringify({ volume: v.id, path: row.path, rev: row.rev }))}"${row.directory ? "" : ` data-hash="${escape(row.hash || "")}" data-size="${Number(row.size) || 0}" data-name="${escape(row.name)}"`}${folderFocus === row.path ? ' aria-current="true"' : ""} aria-label="${escape(`Open ${row.name}`)}">${rowPreview({ ...row, volume: v.id }, fileIcon(row.path, row.directory))}<div><strong>${escape(row.name)}</strong>${fileRowFacts(row)}</div>${icon("chevron-right")}</div>`).join("")}`
         : empty("This folder is empty", "", "", "arca")) +
       "</div>" +
       (data.entries.some((row) => !row.directory) ? '<p class="hint">Space to preview</p>' : "") +
@@ -6020,12 +6045,7 @@ function musicTrail(v, library) {
     [v.name, "music-crumb", "0"],
     ...levels.map((label, index) => [label, "music-crumb", String(index + 1)]),
   ];
-  return `<nav class="folder-breadcrumb music-trail" aria-label="Library location">${crumbs
-    .map(([label, action, id], index) =>
-      (index ? icon("chevron-right") : "") +
-      (index === crumbs.length - 1 ? `<span aria-current="location">${escape(label)}</span>` : button(escape(label), action, id, "ghost small-button")),
-    )
-    .join("")}</nav>`;
+  return trailNav(crumbs);
 }
 function musicRows(v, rows, action, { head = "", playlist = "", album = false, episodes = false } = {}) {
   const editable = musicEditable(v);
@@ -6323,7 +6343,7 @@ function musicHeading(v, entry) {
       ? `${musicCount(library.tracks.size, "episode")} · ${musicCount(library.shows.length, "show")} · ${bytes(v.bytes || 0)}`
       : `${musicCount(library.tracks.size, "track")} · ${musicCount(library.albumList.length, "album")} · ${bytes(v.bytes || 0)}`
     : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`;
-  return `<div class="heading"><div class="detail-title"><div class="tile large">${icon(folderSymbol(v))}</div><div><h1>${escape(v.name)}</h1><p>${summary}</p></div></div><div class="heading-actions">${favoriteStar()}${musicModeButton(v)}${folderActionsMenu(v)}</div></div>`;
+  return folderHeading(v, summary, favoriteStar() + musicModeButton(v) + folderActionsMenu(v));
 }
 function renderMusic(v, scroll = null) {
   if (!v) return;
@@ -7876,12 +7896,7 @@ function videoShow(v, library, show, live) {
 function videoTrail(v, library) {
   const item = library && videoView.title && library.items.get(videoView.title);
   const crumbs = [["Folders", "back-folders", ""], [v.name, "video-crumb", item ? "tab" : "root"], ...(item ? [[item.title]] : [])];
-  return `<nav class="folder-breadcrumb music-trail" aria-label="Library location">${crumbs
-    .map(([label, action, id], index) =>
-      (index ? icon("chevron-right") : "") +
-      (index === crumbs.length - 1 ? `<span aria-current="location">${escape(label)}</span>` : button(escape(label), action, id, "ghost small-button")),
-    )
-    .join("")}</nav>`;
+  return trailNav(crumbs);
 }
 const videoDeep = () => !!videoView.title;
 function videoHeading(v, entry) {
@@ -7896,7 +7911,7 @@ function videoHeading(v, entry) {
         .filter(Boolean)
         .join(" · ") || "No videos yet"
     : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`;
-  return `<div class="heading"><div class="detail-title"><div class="tile large${videoAway(v, entry) ? " id" : ""}">${icon("clapperboard")}</div><div><h1>${escape(v.name)}</h1><p>${escape(summary)}</p></div></div><div class="heading-actions">${favoriteStar()}${videoModeButton(v)}${folderActionsMenu(v)}</div></div>`;
+  return folderHeading(v, escape(summary), favoriteStar() + videoModeButton(v) + folderActionsMenu(v), videoAway(v, entry));
 }
 const VIDEO_OFFLINE_DOWNLOADS = "Offline · showing your downloads";
 const videoAway = (v, entry) => !v.selected && status.media?.[v.id] !== "keep" && videoDownloadable() && (!!entry?.offline || hubOffline());
@@ -9301,7 +9316,7 @@ async function renderDetail(pending = false) {
   if (folderTab === "gallery") {
     // The photo grid does not depend on activity, file browsing or copy reports.
     $("#content").innerHTML =
-      `<div class="detail-head">${button("Folders", "back-folders", "", "back", "chevron-left")}${title(escape(v.name), `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`, favoriteStar() + galleryModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page gallery-page">${await folderBrowser(v, [])}</div>`;
+      `<div class="detail-head">${folderTrail(v)}${folderHeading(v, `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`, favoriteStar() + galleryModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page gallery-page">${await folderBrowser(v, [])}</div>`;
     $("#content").dataset.detail = v.id;
     icons();
     mountGallery(v.id);
@@ -9309,7 +9324,7 @@ async function renderDetail(pending = false) {
   }
   if (status.role !== "hub" && !status.hub) {
     $("#content").innerHTML =
-      `<div class="detail-head">${button("Folders", "back-folders", "", "back", "chevron-left")}${title(escape(v.name), `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)} local`, (native && v.path && folderTab !== "gallery" ? button(status.platform === "darwin" ? "Open in Finder" : "Open folder", "open", v.id, "secondary", "external-link") : "") + galleryModeButton(v) + musicModeButton(v) + videoModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page ${folderTab === "gallery" ? "gallery-page" : ""}">${folderTab === "gallery" ? "" : hubConnectionSection() + `<div class="stats">${folderRetentionSummary(v)}</div>`}${await folderBrowser(v, [])}</div>`;
+      `<div class="detail-head">${folderTrail(v)}${folderHeading(v, `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)} local`, (native && v.path && folderTab !== "gallery" ? button(status.platform === "darwin" ? "Open in Finder" : "Open folder", "open", v.id, "secondary", "external-link") : "") + galleryModeButton(v) + musicModeButton(v) + videoModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page ${folderTab === "gallery" ? "gallery-page" : ""}">${folderTab === "gallery" ? "" : hubConnectionSection() + `<div class="stats">${folderRetentionSummary(v)}</div>`}${await folderBrowser(v, [])}</div>`;
     icons();
     if (folderTab === "gallery") mountGallery(v.id);
     return;
@@ -9355,7 +9370,7 @@ async function renderDetail(pending = false) {
     !Number.isFinite(v.files) ||
     (v.sync?.state === "error" && !v.sync.lastCompleted);
   $("#content").innerHTML =
-    `<div class="detail-head">${button("Folders", "back-folders", "", "back", "chevron-left")}<div class="heading"><div class="detail-title"><div class="tile large">${icon(folderSymbol(v))}</div><div><h1>${escape(v.name)}</h1><p>${unscanned ? "Not counted yet" : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)} ${v.path ? "local" : "on hub"}`}</p></div></div><div class="heading-actions">${favoriteStar()}${native && v.path && folderTab !== "gallery" ? button(status.platform === "darwin" ? "Open in Finder" : "Open folder", "open", v.id, "secondary", "external-link") : ""}${galleryModeButton(v)}${musicModeButton(v)}${videoModeButton(v)}${folderActionsMenu(v)}</div></div></div><div class="page detail-page ${folderTab === "gallery" ? "gallery-page" : ""}"><div class="stats folder-stats"><div class="stat"><span>Status</span><strong class="stat-status ${state[1]}">${state[2] === "busy" ? busyIcon() : icon(state[2])}${escape(state[0])}</strong><p${relativeAttrs(v.sync?.lastCompleted, "Completed ")}>${v.sync?.lastCompleted ? `Completed ${relative(v.sync.lastCompleted)}` : "No completed sync yet"}</p></div><div class="stat stat-last-change"><span>Last change</span>${lastChangeCell(known)}</div>${folderRetentionSummary(v)}</div><div class="detail-grid"><div class="detail-revisions">${browser}</div><div class="detail-side">${section(status.role === "hub" ? `Path on ${escape(status.name)}` : "Local destination", `<div class="panel"><p class="path">${escape(v.path || "Not on this device")}</p>${native && status.role !== "hub" && v.path ? button("Change location…", "move-folder", v.id, "secondary small-button", "folder-input") : ""}</div>`)}${section("Copies", '<div class="copies-card" id="folder-copies"></div>')}${status.role === "hub" ? section("Version history", folderRetentionPanel(v)) : ""}${status.role === "hub" && v.video ? "" : hubCopyPanel(v)}${status.role === "hub" ? `<div class="panel"><h3>Delete shared folder</h3><p>Stops sharing on all devices and deletes this shared folder’s history from the hub. Physical files and existing backups are kept.</p>${button("Delete shared folder…", "delete-share", v.id, "secondary", "trash-2")}</div>` : ""}</div></div></div>`;
+    `<div class="detail-head">${folderTrail(v)}${folderHeading(v, unscanned ? "Not counted yet" : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)} ${v.path ? "local" : "on hub"}`, favoriteStar() + (native && v.path && folderTab !== "gallery" ? button(status.platform === "darwin" ? "Open in Finder" : "Open folder", "open", v.id, "secondary", "external-link") : "") + galleryModeButton(v) + musicModeButton(v) + videoModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page ${folderTab === "gallery" ? "gallery-page" : ""}"><div class="stats folder-stats"><div class="stat"><span>Status</span><strong class="stat-status ${state[1]}">${state[2] === "busy" ? busyIcon() : icon(state[2])}${escape(state[0])}</strong><p${relativeAttrs(v.sync?.lastCompleted, "Completed ")}>${v.sync?.lastCompleted ? `Completed ${relative(v.sync.lastCompleted)}` : "No completed sync yet"}</p></div><div class="stat stat-last-change"><span>Last change</span>${lastChangeCell(known)}</div>${folderRetentionSummary(v)}</div><div class="detail-grid"><div class="detail-revisions">${browser}</div><div class="detail-side">${section(status.role === "hub" ? `Path on ${escape(status.name)}` : "Local destination", `<div class="panel"><p class="path">${escape(v.path || "Not on this device")}</p>${native && status.role !== "hub" && v.path ? button("Change location…", "move-folder", v.id, "secondary small-button", "folder-input") : ""}</div>`)}${section("Copies", '<div class="copies-card" id="folder-copies"></div>')}${status.role === "hub" ? section("Version history", folderRetentionPanel(v)) : ""}${status.role === "hub" && v.video ? "" : hubCopyPanel(v)}${status.role === "hub" ? `<div class="panel"><h3>Delete shared folder</h3><p>Stops sharing on all devices and deletes this shared folder’s history from the hub. Physical files and existing backups are kept.</p>${button("Delete shared folder…", "delete-share", v.id, "secondary", "trash-2")}</div>` : ""}</div></div></div>`;
   $("#content").dataset.detail = v.id;
   refreshCopies();
   void refreshConflictCard(v, current, pending);
@@ -9835,11 +9850,12 @@ async function renderMachines(serial = renderSerial, fetchData = true) {
               "Reconnect to the hub to see its devices.",
             );
   }
-  html += section(
+  html += titleSection(
     "Devices",
     machineRows.includes("device-row")
       ? `<div class="device-list">${machineRows}</div>`
       : machineRows,
+    !html,
   );
   if (!fetchData && !discovered)
     html += section("Discovery", scaffoldRow("card"));

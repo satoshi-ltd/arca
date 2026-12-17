@@ -45,7 +45,8 @@ export function within(names) {
     return false;
   };
 }
-export const ADDED_DATES_FEED = 1;
+// What the hub's feed says about dates: 1 the photos' added date, 2 also when every file last changed.
+export const datesFeed = (catalog) => (catalog.changedDates === true ? 2 : catalog.addedDates === true ? 1 : 0);
 export class SyncWork {
   constructor(store) {
     this.store = store;

@@ -2014,7 +2014,7 @@ test("Folders has no Just arrived row, keeps type icons and shows no path or las
   assert.doesNotMatch(w.document.querySelector("#content").textContent, /Just arrived/);
   assert.equal(routes.some((route) => route.startsWith("/v1/activity")), false, "Folders does not fetch history");
   const sections = [...w.document.querySelectorAll("#content .section-label")].map((label) => label.textContent.trim());
-  assert.deepEqual(sections.filter((label) => ["Folders", "Photos", "Audio"].includes(label)), ["Folders", "Photos", "Audio"], "folders are grouped by kind");
+  assert.deepEqual(sections.filter((label) => ["Folders", "Photos", "Audio"].includes(label)), ["Photos", "Audio"], "folders are grouped by kind, and the title names the first group");
   const byId = (id) => w.document.querySelector(`.folder-card[data-id="${id}"]`);
   const cards = [byId("photos"), byId("music"), byId("docs")];
   assert.ok(cards[0].querySelector('.home-lead .tile [data-icon="images"], .home-lead .tile svg'), "a photo folder keeps its Images icon");

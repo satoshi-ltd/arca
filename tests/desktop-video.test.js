@@ -1090,7 +1090,8 @@ test("Folders groups libraries as Photos, Audio and Movies & TV, and a gallery's
     ]),
   });
   await until(() => ui.$('.folder-card[data-id="vid"]') && ui.idle());
-  assert.deepEqual(ui.texts("#content .section-label"), ["Folders", "Photos", "Audio", "Movies & TV"]);
+  assert.deepEqual(ui.texts("#content .section-label"), ["Photos", "Audio", "Movies & TV"], "the page's title already says Folders");
+  assert.ok(ui.$('#content .page > section[aria-label="Folders"]:first-child .folder-card[data-id="docs"]'), "its group keeps the name for screen readers");
   const app = fs.readFileSync(new URL("../apps/desktop/src/app.js", import.meta.url), "utf8");
   assert.match(app, /folderTab === "gallery" \? "View folder" : "Photos",/);
   assert.doesNotMatch(app, /"Gallery",|Movies &amp; shows|"Videos", "video"/);

@@ -29,6 +29,33 @@ export function folderStatus({ paused, issue, offline, connected, syncing, compl
   if (queued) return "Waiting";
   return pending ? "Incomplete" : "Up to date";
 }
+const DAY = 86400;
+const VERSIONS_KEPT = { off: "Off", "1d": "1 day", "1w": "1 week", "1m": "30 days", forever: "Forever" };
+const monthDay = (value, now, month) =>
+  new Date(value).toLocaleDateString("en", {
+    month,
+    day: "numeric",
+    ...(new Date(value).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
+  });
+function changeAge(value, now) {
+  const seconds = Math.max(0, (now - Date.parse(value)) / 1000);
+  if (seconds < 60) return { shown: "just now", spoken: "just now" };
+  if (seconds >= DAY) return { shown: monthDay(value, now, "short"), spoken: monthDay(value, now, "long") };
+  const [size, unit, short] = seconds < 3600 ? [60, "minute", "min"] : [3600, "hour", "h"];
+  const n = Math.floor(seconds / size);
+  return { shown: `${n} ${short} ago`, spoken: `${count(n, unit, `${unit}s`)} ago` };
+}
+// Three facts on one line, or null for the full summary. A change still being read, or a visit with nothing left to download (rest), never swaps them: the list below would jump.
+export function folderGlance({ state, rest = state, conflicts, change, retention, now = Date.now() }) {
+  if (rest !== "Up to date" || conflicts) return null;
+  if (change !== undefined && (!change?.change || change.saved)) return null;
+  const age = change && changeAge(change.change.created, now);
+  const versions = VERSIONS_KEPT[retention] || VERSIONS_KEPT["1m"];
+  return {
+    cells: [["Status", state], ["Last change", age?.shown ?? "…"], ["Versions", versions]],
+    label: [state, age && `last change ${age.spoken}`, retention === "off" ? "older versions not kept" : `versions kept ${versions.toLowerCase()}`].filter(Boolean).join(", "),
+  };
+}
 export const bytesLeft = (remote, local) => Math.max(0, (Number(remote) || 0) - (Number(local) || 0));
 // The engine lists a folder as waiting only after its first turn; until then it waits while a cycle runs and the hub holds more.
 export const downloadQueued = ({ id, waiting, focus, cycle, left }) =>

@@ -119,6 +119,20 @@ test("labels in fixed-height boxes carry their line height and drop Android's fo
   assert.match(read("components.jsx"), /wide \? \(compact \? s\.compactNavLabel : s\.navLabel\) : \[s\.caption, s\.tabLabel\],/);
 });
 
+test("the short folder summary keeps three cells on a phone and wraps to two columns as text grows", async () => {
+  // "59 min ago", the longest of the usual values, is 82.5 wide in Manrope 600 at 16; a card on the narrowest common phone is 360 - 32 - 2.
+  const card = 360 - 32 - 2;
+  for (const [scale, across] of [[1, 3], [1.3, 2], [1.6, 2], [2, 2]]) {
+    const { s, g } = await phoneStyles(scale);
+    const cell = s.statCellGlance;
+    assert.equal(s.statValue.fontSize, g.touchRowFont);
+    assert.equal(Math.min(3, Math.floor(card / cell.minWidth)), across, `cells in a row at ${scale}`);
+    if (scale < 2) assert.ok(card / across - cell.padding * 2 >= 82.5 * scale, `room for the longest value at ${scale}`);
+    assert.equal(cell.flexGrow, 1, "cells share the row equally");
+    assert.equal(s.statsGrid.flexWrap, "wrap");
+  }
+});
+
 test("the kit draws the phone's own numbers", async () => {
   const { s, g, c } = await phoneStyles();
   const { s: fold } = await phoneStyles(1, true, true);
@@ -129,6 +143,7 @@ test("the kit draws the phone's own numbers", async () => {
     ["pairing code cells gap", [s.codeCells.gap], kit(".m-code", "gap")],
     ["onboarding dots gap", [s.stepIndicator.gap], kit(".m-dots", "gap")],
     ["stat cell", [s.statCell.padding, s.statCell.gap], [...kit(".m-stat", "padding"), ...kit(".m-stat", "gap")]],
+    ["short summary cell", [s.statCellGlance.minWidth, s.statCellGlance.gap], [...kit(".m-stats.m-glance > .m-stat", "min-width"), ...kit(".m-stats.m-glance > .m-stat", "gap")]],
     ["device name to tag gap", [s.machineIdentity.gap], kit(".m-identity-row", "gap")],
     ["empty state gap", [s.empty.gap], kit(".m-empty", "gap")],
     ["sidebar brand gap", [s.brand.gap], kit(".m-brand", "gap")],

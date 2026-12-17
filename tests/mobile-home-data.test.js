@@ -77,3 +77,49 @@ test("with the hub away a streamed library's caption counts what still plays on 
   assert.match(row, /status=\{status\.offline \? "Offline" : undefined\}/, "the row carries Offline as its state word on the neutral tile");
   assert.match(app.slice(app.indexOf("const streamedCaption = "), app.indexOf("const streamedRow = ")), /if \(status\.offline\) return streamedOfflineCaption/);
 });
+
+test("an up-to-date folder sums up in three short facts, and anything else keeps the full summary", async () => {
+  const { folderGlance } = await import("../apps/mobile/src/home-data.js");
+  const now = new Date(2026, 11, 17, 12).getTime();
+  const at = (ms, saved = false) => ({ change: { created: new Date(now - ms).toISOString(), path: "a.md", author: "mac" }, saved });
+  const base = { state: "Up to date", conflicts: 0, change: at(2 * 3600000), retention: "1m", now };
+  assert.deepEqual(folderGlance(base), {
+    cells: [["Status", "Up to date"], ["Last change", "2 h ago"], ["Versions", "30 days"]],
+    label: "Up to date, last change 2 hours ago, versions kept 30 days",
+  });
+  const spoken = (ms) => [folderGlance({ ...base, change: at(ms) }).cells[1][1], folderGlance({ ...base, change: at(ms) }).label.split(", versions")[0]];
+  assert.deepEqual(spoken(5000), ["just now", "Up to date, last change just now"]);
+  assert.deepEqual(spoken(60000), ["1 min ago", "Up to date, last change 1 minute ago"]);
+  assert.deepEqual(spoken(3600000), ["1 h ago", "Up to date, last change 1 hour ago"]);
+  assert.deepEqual(spoken(3 * 86400000), ["Dec 14", "Up to date, last change December 14"], "a date leaves its time to Recent, so it fits a third of the line");
+  assert.deepEqual(spoken(400 * 86400000)[0], "Nov 12, 2025");
+  const off = folderGlance({ ...base, retention: "off" });
+  assert.equal(off.cells[2][1], "Off");
+  assert.equal(off.label, "Up to date, last change 2 hours ago, older versions not kept");
+  assert.equal(folderGlance({ ...base, retention: "forever" }).label, "Up to date, last change 2 hours ago, versions kept forever");
+  assert.equal(folderGlance({ ...base, change: undefined }).cells[1][1], "…", "a change still being read holds its place, so the files below do not jump");
+  const visit = folderGlance({ ...base, state: "Syncing", rest: "Up to date" });
+  assert.deepEqual(visit.cells, [["Status", "Syncing"], ["Last change", "2 h ago"], ["Versions", "30 days"]], "a visit with nothing left to download changes the word, not the height");
+  assert.equal(visit.label, "Syncing, last change 2 hours ago, versions kept 30 days");
+  assert.equal(folderGlance({ ...base, state: "Syncing", rest: "Waiting" }), null, "a sync with something left to download");
+  for (const state of ["Syncing", "Waiting", "Paused", "Needs attention", "Offline", "Disconnected", "Incomplete", "Not synced yet"])
+    assert.equal(folderGlance({ ...base, state }), null, state);
+  assert.equal(folderGlance({ ...base, conflicts: 1 }), null, "a conflict");
+  assert.equal(folderGlance({ ...base, change: null }), null, "a change that could not be read");
+  assert.equal(folderGlance({ ...base, change: { change: null, saved: false } }), null, "a folder with no changes yet");
+  assert.equal(folderGlance({ ...base, change: at(5000, true) }), null, "a change last known while offline");
+});
+
+test("the phone draws the short summary as one sentence, and a first label only under something else", () => {
+  const app = fs.readFileSync(new URL("../apps/mobile/src/App.jsx", import.meta.url), "utf8");
+  const components = fs.readFileSync(new URL("../apps/mobile/src/components.jsx", import.meta.url), "utf8");
+  assert.match(app, /\(glance \? <FolderGlance \{\.\.\.glance\} \/> : \(/);
+  assert.match(app, /folderGlance\(\{\s+state: folderStateOf\(currentFolder\),\s+rest: folderStateOf\(currentFolder, false\),\s+conflicts: [^\n]+\?\.conflicts,\s+change: shownChange,\s+retention: historyRetention,/);
+  assert.match(components, /export function FolderGlance[\s\S]*?<View accessible accessibilityLabel=\{label\} style=\{\[s\.group, s\.statsGrid\]\}>/);
+  const section = components.slice(components.indexOf("export function Section("), components.indexOf("export function FolderGlance"));
+  assert.match(section, /\{!!label && <Eyebrow style=\{titled && s\.spokenOnly\}>\{label\}<\/Eyebrow>\}/, "the label stays a header for screen readers: iOS ignores one set on a plain View");
+  const theme = fs.readFileSync(new URL("../apps/mobile/src/theme.js", import.meta.url), "utf8");
+  assert.match(theme, /spokenOnly: \{ position: "absolute", width: 1, height: 1, overflow: "hidden", color: "transparent" \}/, "it takes no room and is still on screen, so it is read");
+  assert.match(app, /titled=\{index === 0 && section\.label === view && connected && !status\.paused && !noticeShown\.state && !shownFavorites\.length\}/);
+  assert.match(app, /<Section label="Devices" titled=\{!noticeShown\.state\}>/);
+});

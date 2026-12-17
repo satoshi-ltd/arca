@@ -589,6 +589,13 @@ export class Store {
         .some((column) => column.name === "epoch")
     )
       this.db.exec("ALTER TABLE sync_state ADD COLUMN epoch TEXT");
+    if (
+      !this.db
+        .prepare("PRAGMA table_info(files)")
+        .all()
+        .some((column) => column.name === "created")
+    )
+      this.db.exec("ALTER TABLE files ADD COLUMN created TEXT");
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS added_dates(volume TEXT NOT NULL,path TEXT NOT NULL,hash TEXT NOT NULL,added TEXT NOT NULL,PRIMARY KEY(volume,path))",
     );
@@ -1082,6 +1089,8 @@ export class Store {
       .run(volume, name, hash, added);
   }
   withFileDates(rows) {
+    const changed = this.db.prepare("SELECT created FROM revisions WHERE rev=?");
+    rows = rows.map((row) => ({ ...row, created: changed.get(row.rev)?.created }));
     const media = rows.filter(
       (row) => row.hash && !row.deleted && mediaKind(row.path),
     );
@@ -1772,7 +1781,7 @@ export class Store {
     this.db.prepare("DELETE FROM local_files WHERE volume=? AND path=?").run(row.volume, row.path);
     this.db
       .prepare(
-        "INSERT INTO files(volume,path,hash,size,deleted,rev,directory,path_key) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(volume,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,deleted=excluded.deleted,rev=excluded.rev,directory=excluded.directory,path_key=excluded.path_key",
+        "INSERT INTO files(volume,path,hash,size,deleted,rev,directory,path_key,created) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(volume,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,deleted=excluded.deleted,rev=excluded.rev,directory=excluded.directory,path_key=excluded.path_key,created=excluded.created",
       )
       .run(
         row.volume,
@@ -1783,6 +1792,7 @@ export class Store {
         row.rev,
         Number(!!row.directory),
         row.path.toLowerCase(),
+        row.created ?? null,
       );
   }
   queue(row, expected) {

@@ -58,7 +58,7 @@ import { galleryConfig } from "./gallery.js";
 import { allPhotosNote, sourceAlbums } from "./validation.js";
 import { historyEmpty } from "./history-empty.js";
 import { clockTime, dayLabel } from "./history-days.js";
-import { Eyebrow, Section, SelectionBar } from "./components";
+import { Eyebrow, FolderGlance, Section, SelectionBar } from "./components";
 import { ConfirmDialog } from "./components";
 import * as confirmCopy from "./confirm-copy.js";
 import { Rise, reduceMotion, useLeaving, useListMotion, useMotion, useReduceMotionReady, useRetained } from "./motion";
@@ -222,7 +222,7 @@ import { bytes, count, fileCount, folderSize, unbroken } from "./format";
 import { neededBytes, notEnoughSpace, spaceShort } from "./space";
 import { deviceCells, deviceIcon, deviceSegments, presence, rosterPresence } from "./device-line.js";
 import { FIRST_ROWS, browseEntries, entryLabel, revealWindow } from "./browse";
-import { bytesLeft, deviceStatus, downloadQueued, folderCaption, folderSections, folderStatus, historyCaption, historyPath, hubChecking, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
+import { bytesLeft, deviceStatus, downloadQueued, folderCaption, folderGlance, folderSections, folderStatus, historyCaption, historyPath, hubChecking, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
 import { FavoritesDrawer, FavoritesSection } from "./Favorites";
 import {
   FAVORITE_ICONS,
@@ -1849,13 +1849,13 @@ export default function App() {
   const pinnedFolders = pinnedFolderIds(favorites.items);
   const folderIssue = (f) => f?.issue || galleryConfig(f)?.issue;
   const bytesDue = (f) => bytesLeft(volumes.find((v) => v.id === f?.id)?.bytes, f?.bytes);
-  const folderStateOf = (f) =>
+  const folderStateOf = (f, visited = status.busy && !!f && status.syncingVolume === f.id) =>
     folderStatus({
       paused: status.paused,
       issue: folderIssue(f),
       offline: status.offline,
       connected,
-      syncing: status.busy && !!f && status.syncingVolume === f.id,
+      syncing: visited,
       completed: f?.completed,
       queued: downloadQueued({
         id: f?.id,
@@ -1870,6 +1870,15 @@ export default function App() {
           !galleryConfig(f).scannedAt ||
           Object.keys(galleryConfig(f).cursors || {}).length),
       cycle: status.busy,
+    });
+  const glance =
+    currentFolder &&
+    folderGlance({
+      state: folderStateOf(currentFolder),
+      rest: folderStateOf(currentFolder, false),
+      conflicts: catalog?.volumes?.find((v) => v.id === currentFolder.id)?.conflicts,
+      change: shownChange,
+      retention: historyRetention,
     });
   const folderRowFor = (f, index) => {
     const state = folderStateOf(f);
@@ -3268,7 +3277,7 @@ export default function App() {
                 >
                   {!musicView && <ScrollMemory id={screenKey} restore={screenEnter === "back"} />}
                   {!onboarding && <StateBanner item={noticeShown.state} onAction={noticeAction} disabled={actionLocked} />}
-                  {folder && screen === "Folders" && !videoView && !photoFolder && !musicView && (
+                  {folder && screen === "Folders" && !videoView && !photoFolder && !musicView && (glance ? <FolderGlance {...glance} /> : (
                     <View style={[s.group, s.statsGrid]}>
                       {[
                         [
@@ -3324,7 +3333,7 @@ export default function App() {
                         </View>
                       ))}
                     </View>
-                  )}
+                  ))}
                   {screen === "Folders" && (
                     <>
                       {!connected && !videoView && (
@@ -3726,9 +3735,12 @@ export default function App() {
                               ...streamedVolumes.map((v) => ({ ...v, streamed: true })),
                             ],
                             (f) => (f.streamed ? (isVideoFolder(catalog, f.id) ? "video" : "audio") : folderKind(f)),
-                          ).map((section) => (
-                            <Section key={section.kind}>
-                              <Eyebrow>{section.label}</Eyebrow>
+                          ).map((section, index) => (
+                            <Section
+                              key={section.kind}
+                              label={section.label}
+                              titled={index === 0 && section.label === view && connected && !status.paused && !noticeShown.state && !shownFavorites.length}
+                            >
                               <View style={s.group}>
                                 {section.folders.map((f, index) =>
                                   f.streamed ? (
@@ -3939,8 +3951,7 @@ export default function App() {
                       )}
                       {connection && (
                         <>
-                          <Section>
-                            <Eyebrow>Devices</Eyebrow>
+                          <Section label="Devices" titled={!noticeShown.state}>
                             {machinesSaved && !!machines?.length && (
                               <Text style={s.caption}>
                                 Showing saved device information.

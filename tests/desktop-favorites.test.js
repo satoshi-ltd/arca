@@ -119,7 +119,7 @@ test("a favorite opens its place, becomes the only active row, and the header st
   });
   const { $, $$ } = ui;
   $$("#favorites .favorite[data-id]")[1].click();
-  await until(() => $(".folder-breadcrumb [aria-current]")?.textContent === "invoices" && ui.idle());
+  await until(() => $('.folder-explorer .folder-breadcrumb [aria-current]')?.textContent === "invoices" && ui.idle());
   assert.deepEqual($$("#favorites .favorite.active").map((el) => el.querySelector(".favorite-name").textContent), ["invoices"]);
   assert.equal($("nav .nav-item.active"), null, "no nav item is active while a favorite is");
   const star = $(".heading-actions .favorite-star");

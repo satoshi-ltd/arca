@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.35 — 2026-12-17
+
+- Desktop and web: Files lines up name, date and size in columns, one line per file, so they can be compared down the list. A narrow window keeps the two lines.
+- A desktop or server replica now knows when each file last changed, which Files left out there. The first sync after updating hub and replica reads each folder's list once more and downloads nothing.
+- Desktop and web: photos, music, films and plain folders open under the same header, with the trail "Folders › name" instead of a back button in some of them and the folder's icon in all.
+- Phone: the summary of a folder that is up to date takes one line (status, last change, versions), so more files fit on the screen. Any other state keeps the full one.
+- Folders and Devices no longer repeat their own title over the first list, on desktop, web and phone.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.34 — 2026-12-17
 
 - Android: the music and podcast player fits a phone held upright without scrolling. The cover took its size from the width alone and pushed the controls off the bottom; now it takes the height that is left.

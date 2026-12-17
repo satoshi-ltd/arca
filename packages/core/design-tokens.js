@@ -344,6 +344,7 @@ export const desktopGeometry = {
   sectionLabelGap: geometry.sectionLabelGap,
   sectionGap: geometry.sectionGap,
   headerBottomGap: geometry.headerBottomGap,
+  headerRowHeight: 36,
   screenTitleLogo: 32,
   lockupCompactMark: 28,
   lockupCompactFont: 16,

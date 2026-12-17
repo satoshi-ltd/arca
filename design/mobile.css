@@ -918,6 +918,12 @@
 .m-fold .m-stats > .m-stat {
   width: calc(100% / 3);
 }
+.m-stats.m-glance > .m-stat {
+  flex: 1 0 30%;
+  width: auto;
+  min-width: 108px;
+  gap: 4px;
+}
 .m-stat-value {
   font-size: var(--m-touch-row-font);
   line-height: var(--m-touch-row-line);

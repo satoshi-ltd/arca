@@ -6,7 +6,7 @@ test("browse groups directories, ignores a search parameter and paginates withou
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(
-      "CREATE TABLE files(volume TEXT, path TEXT, size INTEGER, rev INTEGER, deleted INTEGER, directory INTEGER DEFAULT 0, hash TEXT)",
+      "CREATE TABLE files(volume TEXT, path TEXT, size INTEGER, rev INTEGER, deleted INTEGER, directory INTEGER DEFAULT 0, hash TEXT, created TEXT)",
     );
     db.exec("CREATE TABLE revisions(rev INTEGER PRIMARY KEY, volume TEXT, path TEXT, created TEXT)");
     db.exec("INSERT INTO revisions VALUES(1,'v','root.txt','2026-03-04T10:00:00.000Z')");
@@ -38,6 +38,15 @@ test("browse groups directories, ignores a search parameter and paginates withou
     assert.equal(first.entries[0].created, undefined, "a folder row carries no time");
     assert.equal(browse().entries.find((r) => r.name === "root.txt").created, "2026-03-04T10:00:00.000Z");
     assert.equal(browse({ prefix: "notes" }).entries.find((r) => r.name === "a.md").created, undefined, "a revision of another file never lends its time");
+    db.exec("UPDATE files SET hash='a-hash', rev=7, created='2026-03-05T10:00:00.000Z' WHERE path='notes/a.md'");
+    const synced = () => browse({ prefix: "notes" }).entries.find((r) => r.name === "a.md").created;
+    assert.equal(synced(), "2026-03-05T10:00:00.000Z", "a replica, which keeps no revisions, reads the date the hub sent");
+    db.exec("CREATE VIEW here AS SELECT volume,path,size,rev,deleted,directory,CASE path WHEN 'notes/a.md' THEN 'edited' ELSE hash END AS hash FROM files");
+    assert.equal(
+      browsePage({ db, fileSource: () => "here" }, "v", new URLSearchParams({ prefix: "notes" })).entries.find((r) => r.name === "a.md").created,
+      undefined,
+      "a file changed here and not accepted yet never shows the date of the version it replaces",
+    );
     assert.equal(browse().entries.find((r) => r.name === "root.txt").hash, "content-hash");
     assert.equal(
       browse({ limit: "1", after: first.next }).entries[0].name,

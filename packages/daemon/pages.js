@@ -72,13 +72,16 @@ export function browsePage(store, volume, query) {
       after,
       limit + 1,
     );
-  const created = store.db.prepare("SELECT created FROM revisions WHERE rev=? AND volume=? AND path=?");
+  // A replica keeps no revisions: the hub's feed tells it when each version was accepted.
+  const revision = store.db.prepare("SELECT created FROM revisions WHERE rev=? AND volume=? AND path=?");
+  const synced = store.db.prepare("SELECT created FROM files WHERE volume=? AND path=? AND rev=? AND hash IS ?");
+  const created = (name, rev, hash) => (revision.get(rev, volume, name) || synced.get(volume, name, rev, hash ?? null))?.created ?? undefined;
   return {
     entries: rows
       .slice(0, limit)
       .map(({ hash, ...row }) => ({
         ...row,
-        ...(row.directory ? {} : { hash, created: created.get(row.rev, volume, base + row.name)?.created }),
+        ...(row.directory ? {} : { hash, created: created(base + row.name, row.rev, hash) }),
         path: base + row.name,
       })),
     next:
