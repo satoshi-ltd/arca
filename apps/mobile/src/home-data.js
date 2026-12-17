@@ -1,4 +1,4 @@
-import { count } from "./format.js";
+import { bytes, count, fileCount } from "./format.js";
 
 export const FOLDER_SECTIONS = [
   { kind: "folders", label: "Folders" },
@@ -21,12 +21,21 @@ export function folderSections(folders, kindOf) {
 
 export const sharedState = ({ connected, paused, issue, offline }) =>
   !connected ? "Disconnected" : paused ? "Paused" : issue ? "Needs attention" : offline ? "Offline" : null;
-export function folderStatus({ paused, issue, offline, connected, syncing, completed, pending, cycle }) {
+export function folderStatus({ paused, issue, offline, connected, syncing, completed, queued, pending, cycle }) {
   const shared = sharedState({ connected, paused, issue, offline });
   if (shared) return shared;
   if (syncing) return "Syncing";
   if (!completed) return cycle ? "Waiting" : "Not synced yet";
+  if (queued) return "Waiting";
   return pending ? "Incomplete" : "Up to date";
+}
+export const bytesLeft = (remote, local) => Math.max(0, (Number(remote) || 0) - (Number(local) || 0));
+// The engine lists a folder as waiting only after its first turn; until then it waits while a cycle runs and the hub holds more.
+export const downloadQueued = ({ id, waiting, focus, cycle, left }) =>
+  waiting.includes(id) || (left > 0 && (!!cycle || focus === id));
+export function folderCaption({ state, left, files, local }) {
+  if (state === "Waiting" && left > 0) return `${bytes(left)} to download`;
+  return Number.isFinite(files) ? `${fileCount(files)} · ${bytes(local)} local` : "Not counted yet";
 }
 export function localCopyNote({ issue, completed, paused, offline, connected }) {
   if (!connected) return completed ? "Available offline." : "Disconnected · connect to a hub to finish the first copy.";

@@ -222,7 +222,7 @@ import { bytes, count, fileCount, folderSize, unbroken } from "./format";
 import { neededBytes, notEnoughSpace, spaceShort } from "./space";
 import { deviceCells, deviceIcon, deviceSegments, presence, rosterPresence } from "./device-line.js";
 import { FIRST_ROWS, browseEntries, entryLabel, revealWindow } from "./browse";
-import { deviceStatus, folderSections, folderStatus, historyCaption, historyPath, hubChecking, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
+import { bytesLeft, deviceStatus, downloadQueued, folderCaption, folderSections, folderStatus, historyCaption, historyPath, hubChecking, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
 import { FavoritesDrawer, FavoritesSection } from "./Favorites";
 import {
   FAVORITE_ICONS,
@@ -437,6 +437,8 @@ export default function App() {
         checking: hubChecking(r),
         offline: !!r.hubUnavailable,
         syncingVolume: r.paused || r.hubUnavailable ? null : r.syncingVolume,
+        focus: r.focus,
+        waiting: [...r.waiting].join("\n"),
         picking: !!r.picking,
         importing: !!r.importing,
         paused: r.paused,
@@ -1846,6 +1848,7 @@ export default function App() {
   );
   const pinnedFolders = pinnedFolderIds(favorites.items);
   const folderIssue = (f) => f?.issue || galleryConfig(f)?.issue;
+  const bytesDue = (f) => bytesLeft(volumes.find((v) => v.id === f?.id)?.bytes, f?.bytes);
   const folderStateOf = (f) =>
     folderStatus({
       paused: status.paused,
@@ -1854,6 +1857,13 @@ export default function App() {
       connected,
       syncing: status.busy && !!f && status.syncingVolume === f.id,
       completed: f?.completed,
+      queued: downloadQueued({
+        id: f?.id,
+        waiting: (status.waiting || "").split("\n"),
+        focus: status.focus,
+        cycle: status.busy,
+        left: bytesDue(f),
+      }),
       pending:
         galleryConfig(f)?.enabled &&
         (galleryConfig(f).summary?.pending ||
@@ -1863,20 +1873,13 @@ export default function App() {
     });
   const folderRowFor = (f, index) => {
     const state = folderStateOf(f);
-    const remote = catalog?.volumes?.find((v) => v.id === f.id);
     return (
     <FolderRow
       grouped
       divider={index > 0}
       name={f.name}
       icon={favoriteFolderIcon(f)}
-      description={
-        state === "Waiting" && Number.isFinite(remote?.bytes)
-          ? unbroken(`${bytes(remote.bytes)} to download`)
-          : Number.isFinite(f.files)
-            ? unbroken(`${fileCount(f.files)} · ${bytes(f.bytes)} local`)
-            : "Not counted yet"
-      }
+      description={unbroken(folderCaption({ state, left: bytesDue(f), files: f.files, local: f.bytes }))}
       conflict={!!catalog?.volumes?.find((v) => v.id === f.id)?.conflicts}
       progress={
         status.busy &&

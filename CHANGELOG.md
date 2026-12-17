@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.33 — 2026-12-17
+
+- Phone: a folder waiting for another to finish downloading no longer looks up to date. It reads "Waiting · 6.2 GB to download", with what is left instead of the folder's whole size.
+- Desktop and web: a photo folder can be added to Favorites with the star in its own header, like every other folder.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.32 — 2026-12-16
 
 - Android: a photo or video from the library is ready to upload at once. The phone was checking each one the slow way first, about half a megabyte a second: four minutes for a 150 MB video and several seconds for every photo, with nothing else synchronizing meanwhile.

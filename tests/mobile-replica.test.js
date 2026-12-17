@@ -7441,8 +7441,26 @@ test("a small change in a third folder lands within one quick round while a larg
   assert.deepEqual(fs.readFileSync(f.files.work(f.replica.scope, large.id, "big.bin")), big);
 });
 
-// A focus and waiting folders, each with one large file to download; `first` names waiting folders still on their first download.
-const focusAndWaiting = async (t, sizes, { onBlock: setup = () => {}, before = () => {}, first = [] } = {}) => {
+// What the Folders row says right now; the engine's part is read at once, before any wait.
+const folderRow = async (f, id) => {
+  const { syncingVolume: syncing, focus, activity: cycle } = f.replica;
+  const waiting = [...f.replica.waiting];
+  const { bytesLeft, downloadQueued, folderCaption, folderStatus } = await import("../apps/mobile/src/home-data.js");
+  const folder = (await f.replica.store.folders(f.replica.scope)).find((row) => row.id === id);
+  const left = bytesLeft(f.client.state().catalog.volumes.find((row) => row.id === id).bytes, folder.bytes);
+  const state = folderStatus({
+    connected: true,
+    syncing: syncing === id,
+    completed: folder.completed,
+    queued: downloadQueued({ id, waiting, focus, cycle, left }),
+    cycle,
+  });
+  return `${state} · ${folderCaption({ state, left, files: folder.files, local: folder.bytes })}`;
+};
+
+// A focus and waiting folders, each with one large file to download; `first` names waiting folders still on their first download,
+// and without `queued` the engine starts with no focus and nobody waiting.
+const focusAndWaiting = async (t, sizes, { onBlock: setup = () => {}, before = () => {}, first = [], queued = true } = {}) => {
   const f = await fixture(t);
   const s = f.daemon.engine.store;
   const names = ["Zulu", "Yankee"];
@@ -7460,8 +7478,10 @@ const focusAndWaiting = async (t, sizes, { onBlock: setup = () => {}, before = (
   for (const volume of later) await f.replica.select(f.client.state().catalog.volumes.find((known) => known.id === volume.id));
   const [focus, ...waiting] = volumes;
   await before(f, { focus, waiting });
-  f.replica.focus = focus.id;
-  f.replica.waiting = new Set(waiting.map((volume) => volume.id));
+  if (queued) {
+    f.replica.focus = focus.id;
+    f.replica.waiting = new Set(waiting.map((volume) => volume.id));
+  }
   const tick = skewClock(t);
   const letters = new Map(volumes.map((volume, index) => [volume.id, "FAB"[index]]));
   const seq = [];
@@ -7532,6 +7552,61 @@ test("a waiting folder whose turn never reaches its download leaves the next min
   const focusEnds = runs.findLastIndex(([letter]) => letter === "F");
   const others = runs.slice(0, focusEnds).filter(([letter]) => letter !== "F").map(([letter]) => letter);
   assert.ok(others.length >= 2 && others.every((letter) => letter === "B"), `the other waiting folder had the turns: ${runs.join(" ")}`);
+});
+
+test("a synced folder behind the focus reads Waiting with what is left, the focus too while another has its turn, and both end up to date", async (t) => {
+  let f;
+  let ids;
+  const seen = { F: [], A: [] };
+  await focusAndWaiting(t, [40, 12], {
+    before: (fixture, { focus, waiting }) => {
+      f = fixture;
+      ids = { F: focus.id, A: waiting[0].id };
+    },
+    onBlock: (r) => {
+      const [turn, other] = r.syncingVolume === ids.F ? ["F", "A"] : ["A", "F"];
+      seen[turn].push(folderRow(f, ids[other]));
+    },
+  });
+  const whileFocused = await Promise.all(seen.F);
+  assert.ok(whileFocused.includes("Waiting · 12.0 MB to download"), `the folder behind the focus: ${[...new Set(whileFocused)].join(", ")}`);
+  const duringTurn = await Promise.all(seen.A);
+  assert.ok(duringTurn.includes("Waiting · 40.0 MB to download"), `the focus behind a minute's turn: ${[...new Set(duringTurn)].join(", ")}`);
+  for (const id of Object.values(ids))
+    assert.match(await folderRow(f, id), /^Up to date · 1 file · /);
+});
+
+test("a synced folder behind another's first download reads Waiting from its first block, between turns too, before the engine lists it", async (t) => {
+  let f;
+  let last;
+  const seen = [];
+  const between = [];
+  let listed = false;
+  const runs = await focusAndWaiting(t, [40, 50], {
+    queued: false,
+    before: (fixture, { waiting }) => {
+      f = fixture;
+      last = waiting[0].id;
+      // What the screen is told: every change the engine announces, the ones with no folder in turn included.
+      const changed = f.replica.changed;
+      f.replica.changed = (...args) => {
+        listed ||= f.replica.waiting.has(last);
+        if (!listed && seen.length && f.replica.activity && !f.replica.syncingVolume) between.push(folderRow(f, last));
+        return changed.apply(f.replica, args);
+      };
+    },
+    onBlock: (r) => {
+      listed ||= r.waiting.has(last);
+      if (!listed && r.syncingVolume !== last) seen.push(folderRow(f, last));
+    },
+  });
+  assert.equal(runs[0][0], "F", "the smaller download goes first");
+  const rows = await Promise.all(seen);
+  assert.ok(rows.length >= 20, `most of a minute passes before the engine lists it: ${rows.length}`);
+  assert.deepEqual([...new Set(rows)], ["Waiting · 50.0 MB to download"]);
+  const gaps = await Promise.all(between);
+  assert.ok(gaps.length, "the engine announced a change with nobody in turn");
+  assert.deepEqual([...new Set(gaps)], ["Waiting · 50.0 MB to download"], "the word does not blink between turns");
 });
 
 test("a folder still on its first download waits for the focus and takes no minute turn", async (t) => {

@@ -419,7 +419,7 @@ test("episode rows keep their length on the caption line so the title takes the 
 
 test("header and folder captions only wrap between their · segments", () => {
   assert.match(app, /const folderSubtitle = unbroken\(`/);
-  assert.match(app, /\? unbroken\(`\$\{bytes\(remote\.bytes\)\} to download`\)\s+: Number\.isFinite\(f\.files\)\s+\? unbroken\(`\$\{fileCount\(f\.files\)\} · \$\{bytes\(f\.bytes\)\} local`\)\s+: "Not counted yet"/);
+  assert.match(app, /description=\{unbroken\(folderCaption\(/);
   assert.match(app, /segments=\{deviceSegments\(\{/, "device lines wrap only between segments");
   assert.match(read("src/format.js"), /\? unbroken\(`\$\{fileCount\(folder\.files\)\}/);
 });

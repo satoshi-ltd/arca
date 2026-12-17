@@ -238,7 +238,7 @@ test("a denied notification permission offers Open settings and the toggle reads
 });
 
 test("a first-sync folder says Waiting while a cycle runs, and Folders and folder detail share one state vocabulary", async () => {
-  const { folderStatus } = await import("../apps/mobile/src/home-data.js");
+  const { folderStatus, folderCaption, bytesLeft, downloadQueued } = await import("../apps/mobile/src/home-data.js");
   const base = { paused: false, issue: null, offline: false, connected: true, syncing: false, completed: null, pending: false, cycle: false };
   assert.equal(folderStatus({ ...base, cycle: true }), "Waiting");
   assert.equal(folderStatus({ ...base }), "Not synced yet");
@@ -251,7 +251,28 @@ test("a first-sync folder says Waiting while a cycle runs, and Folders and folde
   assert.equal(folderStatus({ ...base, connected: false, paused: true }), "Disconnected", "the device's precedence");
   const app = read("App.jsx");
   assert.equal(app.split("folderStatus({").length - 1, 1, "the list and the detail card use the same per-folder call");
-  assert.match(app, /state === "Waiting" && Number\.isFinite\(remote\?\.bytes\)\s+\? unbroken\(`\$\{bytes\(remote\.bytes\)\} to download`\)/);
+  assert.match(app, /description=\{unbroken\(folderCaption\(\{ state, left: bytesDue\(f\), files: f\.files, local: f\.bytes \}\)\)\}/);
+  const synced = { ...base, completed: "2026-01-01" };
+  assert.equal(folderStatus({ ...synced, queued: true }), "Waiting", "a synced folder behind another download is not up to date");
+  assert.equal(folderStatus({ ...synced, queued: true, pending: true }), "Waiting");
+  assert.equal(folderStatus({ ...synced, queued: true, syncing: true }), "Syncing");
+  assert.equal(folderStatus({ ...synced, queued: true, offline: true }), "Offline");
+  const gb = 1024 ** 3;
+  assert.equal(bytesLeft(19 * gb, 13 * gb), 6 * gb);
+  assert.equal(bytesLeft(13 * gb, 19 * gb), 0, "photos the hub has not counted yet are not a download");
+  assert.equal(bytesLeft(undefined, 5), 0);
+  assert.equal(folderCaption({ state: "Waiting", left: 6 * gb, files: 3598, local: 13 * gb }), "6.0 GB to download", "what is left, not the folder's size");
+  assert.equal(folderCaption({ state: "Waiting", left: 0, files: 2, local: 1024 }), "2 files · 1.0 KB local");
+  assert.equal(folderCaption({ state: "Up to date", left: 6 * gb, files: 2, local: 1024 }), "2 files · 1.0 KB local");
+  assert.equal(folderCaption({ state: "Up to date", left: 0 }), "Not counted yet");
+  assert.equal(downloadQueued({ id: "a", waiting: ["b", "a"], focus: "c", left: 0 }), true);
+  assert.equal(downloadQueued({ id: "c", waiting: ["a"], focus: "c", left: 5 }), true, "the focus, while the others have their turn");
+  assert.equal(downloadQueued({ id: "c", waiting: ["a"], focus: "c", left: 0 }), false, "a focus that only uploads");
+  assert.equal(downloadQueued({ id: "d", waiting: [""], focus: null, cycle: false, left: 5 }), false, "nothing runs");
+  assert.equal(downloadQueued({ id: "d", waiting: [""], focus: null, cycle: true, left: 5 }), true, "not listed by the engine yet");
+  assert.equal(downloadQueued({ id: "d", waiting: [""], focus: null, cycle: true, left: 0 }), false, "nothing due");
+  assert.match(app, /focus: r\.focus,\s+waiting: \[\.\.\.r\.waiting\]\.join\("\\n"\),/, "the snapshot carries what the engine knows");
+  assert.match(app, /queued: downloadQueued\(\{\s+id: f\?\.id,\s+waiting: \(status\.waiting \|\| ""\)\.split\("\\n"\),\s+focus: status\.focus,\s+cycle: status\.busy,\s+left: bytesDue\(f\),\s+\}\)/);
 });
 
 test("a mounted notice is announced with its title and body", async () => {

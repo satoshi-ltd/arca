@@ -207,6 +207,58 @@ test("a folder is pinned only explicitly, from its header star or its overview r
   await until(() => ui.idle());
 });
 
+test("a photo folder is pinned and unpinned from the star in its own header, first among its actions", async (t) => {
+  const ui = await boot(t, {
+    volumes: [{ ...base, id: "photos", name: "photos", gallery: true }],
+    favorites: [],
+  });
+  const { $, $$ } = ui;
+  await until(() => $('.folder-card[data-action="folder-detail"][data-id="photos"]'));
+  $('.folder-card[data-action="folder-detail"][data-id="photos"]').click();
+  await until(() => $("#photo-gallery") && $(".heading-actions .favorite-star") && ui.idle());
+  assert.deepEqual(
+    $$(".detail-head .heading-actions > button").map((el) => el.dataset.action),
+    ["favorite-toggle", "gallery-mode"],
+  );
+  assert.equal($(".heading-actions .favorite-star").getAttribute("aria-pressed"), "false");
+  $(".heading-actions .favorite-star").click();
+  await until(() => ui.saves.length === 1 && $(".heading-actions .favorite-star").getAttribute("aria-pressed") === "true");
+  assert.deepEqual(ui.saves[0], [fav("photos")]);
+  assert.equal($(".heading-actions .favorite-star").getAttribute("aria-label"), "Remove from Favorites");
+  await until(() => !$(".heading-actions .favorite-star").disabled && ui.idle());
+  $(".heading-actions .favorite-star").click();
+  await until(() => ui.saves.length === 2);
+  assert.deepEqual(ui.saves[1], []);
+  await until(() => ui.idle());
+});
+
+test("pressing the star while the photos load leaves the previews on their way alone", async (t) => {
+  let deliver;
+  const held = new Promise((resolve) => (deliver = resolve));
+  t.after(() => deliver({}));
+  let asked = 0;
+  const photo = { path: "a.jpg", hash: "h-a", date: "2024-05-01T10:00:00Z", kind: "image", cursor: "c1", width: 4, height: 3 };
+  const ui = await boot(t, {
+    volumes: [{ ...base, id: "photos", name: "photos", gallery: true }],
+    favorites: [],
+    answers: {
+      "/v1/gallery/preview?": () => (asked++, held),
+      "/v1/gallery/": () => ({}),
+      "/v1/gallery?": () => ({ items: [photo], next: null }),
+    },
+  });
+  const { $ } = ui;
+  $('.folder-card[data-action="folder-detail"][data-id="photos"]').click();
+  await until(() => asked && $(".photo-thumb[data-photo]") && $(".heading-actions .favorite-star"));
+  $(".heading-actions .favorite-star").click();
+  await until(() => ui.saves.length === 1 && $(".heading-actions .favorite-star").getAttribute("aria-pressed") === "true");
+  const placeholder = $(".photo-thumb[data-photo] .photo-open").innerHTML;
+  deliver({ data: "data:image/png;base64,AAAA" });
+  await until(() => $(".photo-thumb[data-photo] .photo-open").innerHTML !== placeholder);
+  assert.ok($(".photo-thumb[data-photo] .photo-open img"), "the photo, not the broken image");
+  await until(() => ui.idle());
+});
+
 test("favorite rows share the nav items' type, ink, icons and geometry; only the label differs", () => {
   const css = source("style.css");
   const favorite = [...css.matchAll(/(?:^|\n)([^{}@]+)\{([^}]*)\}/g)]

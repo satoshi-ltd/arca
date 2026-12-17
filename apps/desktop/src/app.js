@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.32";
+const APP_VERSION = "0.10.33";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -1326,7 +1326,7 @@ const api = (route, body) => {
     body: body ?? null,
   })
     .then((value) => {
-      if (body !== undefined && route !== "/v1/gallery/archive") clearGalleryPages();
+      if (body !== undefined && !["/v1/gallery/archive", "/v1/favorites"].includes(route)) clearGalleryPages();
       if (route === "/v1/delete-file" && body) rememberGalleryDeletion(body);
       if (route === "/v1/gallery/delete")
         for (const row of value.rows || []) rememberGalleryDeletion(row);
@@ -9301,7 +9301,7 @@ async function renderDetail(pending = false) {
   if (folderTab === "gallery") {
     // The photo grid does not depend on activity, file browsing or copy reports.
     $("#content").innerHTML =
-      `<div class="detail-head">${button("Folders", "back-folders", "", "back", "chevron-left")}${title(escape(v.name), `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`, galleryModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page gallery-page">${await folderBrowser(v, [])}</div>`;
+      `<div class="detail-head">${button("Folders", "back-folders", "", "back", "chevron-left")}${title(escape(v.name), `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`, favoriteStar() + galleryModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page gallery-page">${await folderBrowser(v, [])}</div>`;
     $("#content").dataset.detail = v.id;
     icons();
     mountGallery(v.id);

@@ -1,6 +1,6 @@
 # Arca roadmap
 
-Updated 2026-12-16 · Phase 1 release.
+Updated 2026-12-17 · Phase 1 release.
 
 This is the task pool. [SPEC.md](SPEC.md) owns current state, contracts, operations and the design system; [CHANGELOG.md](CHANGELOG.md) records what each version shipped; [AGENTS.md](AGENTS.md) defines the autonomous workflow that consumes this file.
 
@@ -196,6 +196,96 @@ An adversarial read of every desktop, web and phone screen after v0.10.23. Each 
 - **DESK-SIGNOUT-NATIVE** — Can a desktop hub sign out its web sessions?
   `decision · maintainer · low`
   The Browser session section renders only on the web, though `logout-all` has an unreachable native branch. Decide: show "Sign out all browsers…" on a native hub, or remove the branch.
+
+### App review — 2026-12-16
+
+A read of the phone, desktop and web apps at v0.10.32, after the transfer fixes. Each entry was traced in the code; those marked measured also come from the S24's system log or the hub's records. Nothing was run to reproduce the rest. The one purely visual idea is a board (UI-TEXT-SWAP).
+
+#### High
+
+- **MOB-NOTICE-WITHDRAW** — A notification goes away when its problem does
+  `bug · agent · high` · small
+  Measured: "Synchronization of podcasts stopped" stayed posted for hours with its first time. `publishConditions` forgets a condition that ended but never dismisses the delivered notification; only Erase this device does. After three failed tries the folder also keeps its older stored issue, so the text can name an earlier cause. Accept: a condition that ends dismisses its notification, also after a restart, and the stored issue is the latest cause, with tests.
+
+- **MOB-SYNC-NOW-ENDS** — Sync now and the pull finish with the round they asked for
+  `bug · agent · high` · medium · SPEC
+  During a run `sync()` returns the whole run's promise, which loops while any folder has work, so the header button and the pull indicator spin for as long as another folder downloads. Accept: with a focus download still going, a forced sync's promise for the caller resolves after the next round, and both indicators use it.
+
+- **MOB-CONFLICT-WAIT** — Restore selected is sent at once and fails only for its own reasons
+  `bug · agent · high` · small
+  `chooseConflict` waits for `r.sync()` and throws on `r.error` before it sends the choice: during a long download the sheet stays busy, and another folder's error refuses it. The hub already checks both revisions and the desktop sends first. Accept: with a sync that never settles, or another folder's error set, the choice is posted; a sync follows.
+
+- **DESK-VIDEO-KEYS** — Space never closes a film, and going back cancels Up next
+  `bug · agent · high` · small · SPEC
+  The player opens with focus on Back and lets Space through to any focused button, so Space right after opening closes it. The Up next countdown never rechecks the position: rewinding to hear the last scene still jumps to the next episode. Accept: Space with Back focused pauses with the player open; a seek before the last 30 s hides the card and it returns when due.
+
+- **DESK-VIEWER-PAGING** — The desktop photo viewer reaches the whole gallery and keeps its place after a search
+  `bug · agent · high` · medium · SPEC
+  Previous and Next come only from tiles already loaded, so Next stops at the last one. Opened from Search, newer photos load behind the viewer and shift its saved indexes, so Next can open an unrelated photo. Accept: with 130 photos Next from the 60th opens the 61st; with a newer page loaded behind an open photo, both neighbours and the closing tile are its own.
+
+#### Normal
+
+- **MOB-REOPEN-RESCAN** — Coming back to Arca does not hold the queue for a scan of every folder
+  `bug · agent · normal` · medium
+  Measured: after 14 minutes away the app spent about 12, 21 and 50 s in three folders with no transfer and the JavaScript thread busy. Returning after ten minutes (`INACTIVE_RESCAN_MS`) clears every folder's inventory, and each is scanned before the round goes on. Why a two-file folder takes 12 s is not known. Accept: first a measurement of one scan by step on a device; then uploads already due start before the rescans, and the costliest step it shows is fixed with a test that counts its calls.
+
+- **MOB-PROGRESS-OWN-FILE** — The outline and the notification describe the file in hand
+  `bug · agent · normal` · small · SPEC
+  `progress` is cleared only when a cycle ends, so the next folder's row draws the previous folder's last file, and a video being exported sits at the previous photo's 100%. Accept: progress is empty at the start of a turn and after each file, the row shows the busy tile and the notification its indeterminate bar.
+
+- **MOB-PLAYING-LINKS** — Artist, album and show in Now playing open their screen from every tab
+  `bug · agent · normal` · small · SPEC
+  `openPlaying` never goes to the Folders tab and looks only among synced folders: from Devices, History or Settings nothing opens, nor for a streamed library. Accept: from Settings, and for a streamed library, each link lands on its screen.
+
+- **MOB-PAIR-AGAIN** — "Pair again" opens the pairing form and stays until it is done
+  `bug · agent · normal` · small
+  The card and the system notification open Settings, but the form is in Devices, and the card vanishes at the next scheduled sync. Accept: both open Devices; the condition survives a sync without a connection and clears on pairing; the last hub address is filled in.
+
+- **MOB-NOTICE-COLD-START** — A folder's notification opens that folder after Android closed Arca
+  `bug · agent · normal` · small · SPEC
+  The saved tap goes to the first listener, which exists before the folders load, so the app lands on Folders. Accept: a tap received before the folders load is kept and opens its folder when they arrive.
+
+- **MOB-IMPORT-FEEDBACK** — Add files, Add photos and Export folder show progress and how they ended
+  `bug · agent · normal` · medium · SPEC
+  Each closes its sheet and works in silence while other actions are refused; Export never says where it finished. Accept: a notice with "n of N" while files copy and "Exported to <folder>" at the end; album picks release the lock once journaled.
+
+- **MOB-LAST-SYNC** — What does "Last sync" mean on a phone that always has something left?
+  `decision · maintainer · normal`
+  Measured: until the evening of 2026-12-16 the S24 reported 2026-10-20 as its last sync although it had transferred files all that day, because the date is saved only when no folder has work left. Decide: keep it, or record it when a round leaves every folder checked and only a long download continues.
+
+- **DESK-GALLERY-RECHECK** — A date jump or the next page is never dropped while the gallery rechecks itself
+  `bug · agent · normal` · small
+  `seekMonth`, `state.load` and `loadNewer` return silently while `refreshGallery` re-reads every loaded page, and nothing retries them. Accept: with a recheck held open, a rail release lands on its month and reaching the bottom loads the next page without another scroll.
+
+- **DESK-EPISODE-RESUME** — The next episode in the queue starts where you left it
+  `bug · agent · normal` · small
+  Tapping an episode resumes it; Next, Previous and the automatic advance start at 0 and then overwrite the saved position on every device. Android's queue looks the same and would be a separate native task. Accept: with a position saved on episode 2, the end of episode 1 and Next both start there; songs still start at 0.
+
+- **DESK-PREVIEW-EPOCH** — Photos keep loading while an episode plays
+  `bug · agent · normal` · small
+  Almost every POST clears the gallery cache, including the position an episode saves every 15 s, so previews in flight come back empty and draw a broken image. Accept: a POST to `/v1/audio-position` leaves pending previews and stored pages alone; content changes still clear them.
+
+- **DESK-SEARCH-ERROR** — A failed search says so and offers Retry
+  `bug · agent · normal` · small
+  The palette turns any error into "No matches for …", which reads as a file that does not exist; the phone already fixed this. Accept: a rejected `/v1/search` shows an error with Retry, and a failed Show more keeps the rows already listed.
+
+- **DESK-VIDEO-CONNECTION** — A lost connection is not called an unsupported format, and Play tries again
+  `bug · agent · normal` · medium
+  An unrecognised failure of `/v1/video/compatible` ends playback with the format message, and after a second network error Play acts on the failed element. Accept: a transport error shows a connection message with Try again inside the player, Play asks for a new source at the same point, and a real 415 keeps the format message.
+
+- **DESK-DEAD-BUTTONS** — Copy on an error's details and New code after a failed pairing code work
+  `bug · agent · normal` · small · SPEC
+  The notice's Copy uses `navigator.clipboard` directly, which a web admin over plain HTTP does not have; New code gets its handler only after the first code arrives. Accept: without `navigator.clipboard` Copy still copies; with the first `/v1/pairing` rejected New code requests another.
+
+- **DESK-REPAINT-FOCUS** — A timed repaint never closes a menu or takes the keyboard focus
+  `bug · agent · normal` · small · SPEC
+  The sleep timer is rewritten every second, Settings → Movies & TV every two seconds while titles are matched, and the first-run folder list on every switch. Accept: focus and an open menu survive each of the three.
+
+#### Low
+
+- **MOB-DOWNLOAD-WAIT** — A film waiting to download says why
+  `bug · agent · low` · small
+  The queue stores "Waiting for your hub." and similar reasons, but `downloadNote` returns the generic line for anything active. Accept: it returns the stored reason while waiting, and a queued film that is not running reads "Waiting", not "0%".
 
 ### Typing flow
 

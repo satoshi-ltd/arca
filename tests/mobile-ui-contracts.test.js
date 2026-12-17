@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { transformWithEsbuild } from "vite";
 import { noticeMetrics } from "../apps/desktop/src/notice-contract.js";
 import { geometry, radius, space } from "../apps/mobile/src/design-tokens.js";
 import { palettes } from "../apps/mobile/src/palette.js";
@@ -226,3 +227,11 @@ test("sheets that offer choices list them as action rows under the sheet header,
   assert.match(components, /\{!!lead && !onBack && lead\}\s+\{!!icon && !lead && !onBack && \(/, "a sheet draws a lead in place of its icon tile");
 });
 
+// The other tests read these files as text, so only this one notices a file the app cannot be built from.
+test("every phone source file compiles", async () => {
+  const src = new URL("../apps/mobile/src/", import.meta.url);
+  const names = fs.readdirSync(src, { recursive: true }).filter((name) => /\.jsx?$/.test(name));
+  assert.ok(names.includes("App.jsx"));
+  for (const name of names)
+    await transformWithEsbuild(fs.readFileSync(new URL(name, src), "utf8"), name, { loader: "jsx", jsx: "automatic" });
+});
