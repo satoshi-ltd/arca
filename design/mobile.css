@@ -1532,6 +1532,15 @@
 .m-album-head .m-actions-row {
   margin-top: 8px;
 }
+.m-collection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.m-collection-actions > .m-button:not(.m-square) {
+  flex: 1 1 0;
+  min-width: 128px;
+}
 .m-home-lead {
   position: relative;
   display: grid;
@@ -1814,7 +1823,7 @@
   outline-offset: calc(var(--space-1) * -1);
 }
 .m-np-page {
-  background: var(--m-paper);
+  background: linear-gradient(var(--m-tint), var(--m-paper) 60%);
 }
 .m-np-top {
   display: flex;
@@ -1832,33 +1841,34 @@
 }
 .m-np-stage {
   display: flex;
-  flex: 0 1 332px;
+  flex: 0 1 376px;
   justify-content: center;
-  min-height: calc(160px + var(--space-6));
-  padding: var(--space-6) var(--space-6) 0;
+  min-height: calc(160px + var(--space-4));
+  padding: var(--space-4) var(--space-4) 0;
   container-type: size;
 }
 .m-fold .m-np-stage {
   flex-basis: 344px;
 }
 .m-np-cover {
-  width: min(100cqw - 16px, 100cqh, 320px);
+  width: min(100cqw - 0px, 100cqh, 360px);
   border-radius: var(--m-control-radius);
 }
 .m-np-meta {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-1);
   margin-top: var(--space-4);
-  padding: 0 var(--space-6);
-  text-align: center;
+  padding: 0 var(--space-4);
+  text-align: left;
 }
 .m-np-links {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
 }
 .m-np-link {
   font-size: var(--m-touch-body-font);
@@ -1868,29 +1878,28 @@
 .m-np-scrub {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 0;
   margin-top: var(--space-4);
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-4);
 }
 .m-np-scrub .m-progress i {
   background: var(--m-ink);
 }
 .m-np-transport {
   margin-top: var(--space-4);
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-4);
   color: var(--m-ink);
 }
-.m-np-next {
+.m-np-output {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: var(--space-2);
   min-height: var(--m-touch-control-height);
-  margin: var(--space-4) var(--space-6) 0;
-  padding: 0 12px;
-  border: 1px solid var(--m-divider);
-  border-radius: var(--m-control-radius);
-  background: var(--m-surface);
-  color: var(--m-mute);
+  margin-top: var(--space-4);
+  font-size: var(--m-touch-body-font);
+  line-height: var(--m-touch-body-line);
+  color: var(--m-accent);
 }
 .m-np-main {
   flex: 1;

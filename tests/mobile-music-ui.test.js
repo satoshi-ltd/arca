@@ -423,3 +423,35 @@ test("header and folder captions only wrap between their · segments", () => {
   assert.match(app, /segments=\{deviceSegments\(\{/, "device lines wrap only between segments");
   assert.match(read("src/format.js"), /\? unbroken\(`\$\{fileCount\(folder\.files\)\}/);
 });
+
+test("Now playing names where the sound goes and a tap opens Android's own output switcher", () => {
+  const page = read("src/NowPlayingPage.jsx");
+  assert.match(page, /const output = state\?\.output;/);
+  assert.match(page, /\{!!output\?\.name && \(\s+<Pressable accessibilityRole="button" accessibilityLabel=\{`Playing on \$\{output\.name\}, change output`\} hitSlop=\{8\} onPress=\{\(\) => player\.outputs\(\)\.catch\(\(\) => \{\}\)\}/);
+  assert.match(page, /const OUTPUT_ICONS = \{ bluetooth: "bluetooth", headphones: "headphones", car: "car", phone: "phone", speaker: "speaker" \};/);
+  assert.match(page, /<View style=\{s\.playerControls\}>[\s\S]*?<\/View>\s+\{!!output\?\.name && \(/, "the line sits under the transport");
+  const player = read("src/music-player.js");
+  assert.match(player, /outputs: async \(\) => \{\s+if \(typeof native\.musicOutputs === "function"\) await native\.musicOutputs\(\);/, "an iPhone or an older build has no switcher and shows no line");
+  const remote = fs.readFileSync(new URL(`../apps/mobile/${native}/java/expo/modules/arcanetwork/MusicRemote.kt`, import.meta.url), "utf8");
+  assert.match(remote, /"output" to AudioOutput\.current\(context\),/);
+  assert.match(remote, /private val unwatch = AudioOutput\.watch\(context\) \{ connected\?\.takeIf \{ it\.isConnected \}\?\.let \{ emit\(state\(it\)\) \} \}/, "a headset coming or going repaints the line while paused, never from a controller that lost the service");
+  assert.match(remote, /fun release\(\) \{\s+unwatch\(\)/);
+  const module = fs.readFileSync(new URL(`../apps/mobile/${native}/java/expo/modules/arcanetwork/ArcaNetworkModule.kt`, import.meta.url), "utf8");
+  assert.match(module, /AsyncFunction\("musicOutputs"\) \{[\s\S]*?MediaRouter2\.getInstance\(activity\)\.showSystemOutputSwitcher\(\)[\s\S]*?ACTION_BLUETOOTH_SETTINGS[\s\S]*?\}\.runOnQueue\(expo\.modules\.kotlin\.functions\.Queues\.MAIN\)/);
+  const output = fs.readFileSync(new URL(`../apps/mobile/${native}/java/expo/modules/arcanetwork/AudioOutput.kt`, import.meta.url), "utf8");
+  assert.match(output, /in phone -> Route\("phone", "This phone"\)/);
+  assert.match(output, /AudioDeviceInfo\.TYPE_USB_DEVICE,\s+AudioDeviceInfo\.TYPE_USB_ACCESSORY,/, "a USB DAC is a wired output");
+  assert.match(output, /getAudioDevicesForAttributes\(media\)/, "Android 13 and later report the routed device itself");
+});
+
+test("an album's Play and Shuffle take their own row under the header, an equal share each", () => {
+  const head = library.slice(library.indexOf("<View style={[s.musicHeader, wide && s.musicHeaderWide]}>"), library.indexOf("<TrackList"));
+  const text = head.slice(0, head.indexOf("<View style={s.collectionActions}>"));
+  assert.doesNotMatch(text, /<Button/, "nothing but the title and facts sits beside the cover");
+  assert.match(head, /<View style=\{s\.collectionActions\}>\s+\{canPlay && first && \(\s+<View style=\{s\.collectionAction\}>\s+<Button\s+primary/);
+  assert.match(head, /<View style=\{s\.collectionAction\}>\s+<Button label="Shuffle" icon="shuffle" onPress=\{shuffle\} \/>\s+<\/View>/);
+  assert.match(head, /\{shownMenu && <Button iconOnly label=\{menuLabel\} icon="more" onPress=\{shownMenu\} \/>\}/, "the streamed library's ⋯ keeps its square");
+  const theme = read("src/theme.js");
+  assert.match(theme, /collectionActions: \{ flexDirection: "row", flexWrap: "wrap", gap: sp\[2\] \},/);
+  assert.match(theme, /collectionAction: \{ flexGrow: 1, flexBasis: 0, minWidth: Math\.ceil\(128 \* fontScale \* textScale\) \},/, "with large text the two wrap to full-width rows");
+});

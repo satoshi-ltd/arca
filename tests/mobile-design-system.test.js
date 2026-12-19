@@ -27,16 +27,18 @@ function makeStyles(wide = false) {
   return context.makeStyles(c, wide, wide, 1, 1);
 }
 
-test("Now playing is one paper surface whose only accents are the play button and on states", () => {
+test("Now playing is paper under a soft top tint, and its accents are the play button, on states and the output line", () => {
   const s = makeStyles();
   const page = read("NowPlayingPage.jsx");
   assert.equal(s.nowRoot.backgroundColor, c.paper);
+  assert.equal(s.nowRoot.experimental_backgroundImage, `linear-gradient(${c.tint}, ${c.paper} 60%)`);
   for (const [name, rule] of Object.entries(s).filter(([name]) => /^(now|player|sleep)/.test(name)))
     for (const value of Object.values(rule))
-      if (name !== "playButton") assert.ok(![c.tint, c.accent].includes(value), `${name} uses the accent`);
+      if (!["playButton", "nowOutputName"].includes(name)) assert.ok(![c.tint, c.accent].includes(value), `${name} uses the accent`);
   assert.ok(!/textDecorationLine: "underline"/.test(theme));
   assert.ok(!/nowLink\b/.test(page));
-  assert.deepEqual(page.slice(page.indexOf("export function NowPlayingPage")).match(/c\.accent/g), ["c.accent"]);
+  assert.deepEqual(page.slice(page.indexOf("export function NowPlayingPage")).match(/c\.accent/g), ["c.accent", "c.accent"], "the on states and the output line, the one place that names where the sound goes");
+  assert.match(page, /<Icon name=\{OUTPUT_ICONS\[output\.kind\] \|\| "speaker"\} color=\{c\.accent\} size=\{16\} \/>/);
   assert.match(page, /primary \? c\.onAccent : active \? c\.accent : c\.ink/);
 });
 

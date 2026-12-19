@@ -622,24 +622,29 @@ function Collection({
             {title}
           </Text>
           {!!subtitle && <Text style={s.text}>{subtitle}</Text>}
-          {((canPlay && first) || shownMenu) && (
-            <View style={s.musicActions}>
-              {canPlay && first && (
-                <Button
-                  primary
-                  label={resume ? "Continue" : "Play"}
-                  icon="play"
-                  onPress={() => play(context, start.track, false, start.index, start.position)}
-                />
-              )}
-              {canPlay && tracks.length > 1 && !episodes && (
-                <Button label="Shuffle" icon="shuffle" onPress={shuffle} />
-              )}
-              {shownMenu && <Button iconOnly label={menuLabel} icon="more" onPress={shownMenu} />}
-            </View>
-          )}
         </View>
       </View>
+      {/* The actions take their own row under the header, so the title keeps the width beside the cover. */}
+      {((canPlay && first) || shownMenu) && (
+        <View style={s.collectionActions}>
+          {canPlay && first && (
+            <View style={s.collectionAction}>
+              <Button
+                primary
+                label={resume ? "Continue" : "Play"}
+                icon="play"
+                onPress={() => play(context, start.track, false, start.index, start.position)}
+              />
+            </View>
+          )}
+          {canPlay && tracks.length > 1 && !episodes && (
+            <View style={s.collectionAction}>
+              <Button label="Shuffle" icon="shuffle" onPress={shuffle} />
+            </View>
+          )}
+          {shownMenu && <Button iconOnly label={menuLabel} icon="more" onPress={shownMenu} />}
+        </View>
+      )}
       {!canPlay && (
         <Text style={s.caption}>
           Playback on this iPhone comes in a later version. Open a track to play

@@ -2182,7 +2182,7 @@ test("an album page's Play follows any playback of its tracks, and starts the al
   delete $("audio").ended;
 });
 
-test("only the track that plays carries live progress: a row that stops being current gets its length back", async (t) => {
+test("only the song that plays carries live progress, inside its columns: a row that stops being current gets its length back", async (t) => {
   const ui = await open(t);
   const { $, $$ } = ui;
   await until(() => $(".music-page .music-artist-row") && ui.idle());
@@ -2197,11 +2197,14 @@ test("only the track that plays carries live progress: a row that stops being cu
   Object.defineProperty(audio, "duration", { configurable: true, get: () => 200 });
   Object.defineProperty(audio, "currentTime", { configurable: true, get: () => 3 });
   audio.dispatchEvent(new ui.w.Event("timeupdate"));
-  await until(() => first.querySelector(".music-progress"));
-  assert.match(first.querySelector(".music-track-play > .mono:last-child").textContent, /min left$/, "the current track shows its progress");
+  await until(() => first.querySelector(":scope > .music-row-line"));
+  assert.equal(first.querySelector(".music-track-play > .mono:last-child").textContent, "−3:17", "the current song counts down in the length column");
+  assert.equal(first.querySelector(".music-left"), null, "in the same figures as the other lengths");
+  assert.equal(first.querySelector(".music-sub .music-progress"), null, "no second bar pushes the artist out of line");
+  assert.equal(first.querySelector(":scope > .music-row-line").value, 2, "the progress runs along the row's edge");
   $('#music-player [data-player="next"]').click();
   await until(() => !first.classList.contains("playing"));
-  assert.equal(first.querySelector(".music-progress"), null, "the track that stopped being current keeps no bar");
+  assert.equal(first.querySelector(".music-progress, .music-row-line"), null, "the track that stopped being current keeps no bar");
   assert.equal(first.querySelector(".music-track-play > .mono:last-child").textContent, before, "and shows its length again");
   assert.equal(first.querySelector(".music-left"), null);
 });
@@ -2209,4 +2212,16 @@ test("only the track that plays carries live progress: a row that stops being cu
 test("a long episode that earned a saved position while playing keeps its bar when you skip away", () => {
   const source = fs.readFileSync(new URL("../apps/desktop/src/app.js", import.meta.url), "utf8");
   assert.match(source, /if \(!playing && !audioPositions\.has\(positionKey\(list\.dataset\.volume, row\.dataset\.path\)\)\) \{\s+row\.querySelector\("\.music-progress\[data-live\]"\)\?\.remove\(\);/);
+});
+
+test("the playing song's line sits on the row's bottom edge and hides a saved bar under the artist", () => {
+  const css = fs.readFileSync(new URL("../apps/desktop/src/style.css", import.meta.url), "utf8");
+  const source = fs.readFileSync(new URL("../apps/desktop/src/app.js", import.meta.url), "utf8");
+  assert.match(css, /\n\.music-row-line \{\s+position: absolute;\s+inset: auto 0 0;\s+width: 100%;\s+height: 2px;/);
+  assert.match(css, /\n\.music-track:last-child > \.music-row-line \{\s+inset: auto var\(--r-surface\) 0;\s+width: auto;/, "the last row's line stays inside the card's rounded corners");
+  assert.match(css, /\n\.music-track\.playing:not\(\.music-track-episode\) \.music-sub > \.music-progress \{\s+display: none;/);
+  assert.match(source, /<div class="music-track\$\{row\.track\.podcast \? " music-track-episode" : ""\}"/, "an episode is marked wherever it is listed");
+  assert.match(source, /if \(length\.classList\.contains\("music-left"\)\) length\.dataset\.wasLeft = "";/);
+  assert.match(source, /length\.classList\.toggle\("music-left", length\.dataset\.wasLeft !== undefined\);/, "a saved row gets its time-left face back when it stops playing");
+  assert.match(css, /\n\.music-row-line::-webkit-progress-value \{\s+background: var\(--green\);/);
 });

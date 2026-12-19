@@ -8,14 +8,14 @@ import { artistFor, episodeCaption, formatDay, formatDuration, nextRepeat, parse
 import { ChangeFade, useFlight, useMotion, useRetained } from "./motion";
 import { geometry as g, motion } from "./design-tokens.js";
 import { hasFlight } from "./flight.js";
-import { useMusicPlayer } from "./music-player";
+import { player, useMusicPlayer } from "./music-player";
 import { savedPosition } from "./audio-positions.js";
 import { sleepLabel, sleepOptions } from "./sleep-timer.js";
 import { useNow } from "./audio-session.js";
-import { count } from "./format";
 import { loadingControl, playbackError } from "./stream-state.js";
-import { ANDROID_TOUCH, touchSlop } from "./touch-target.js";
+import { touchSlop } from "./touch-target.js";
 
+const OUTPUT_ICONS = { bluetooth: "bluetooth", headphones: "headphones", car: "car", phone: "phone", speaker: "speaker" };
 const isPlaying = (state) => !!state && (state.playing || (state.playWhenReady && !state.ended && !state.error));
 const clock = (ms) =>
   new Date(ms).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -107,8 +107,6 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
   const { duration: ms, easing, enterEasing } = useMotion();
   const twoPane = wide;
   const [state] = useMusicPlayer(visible);
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [shownQueue, releaseQueue] = useRetained(queueOpen);
   const [sleepOpen, setSleepOpen] = useState(false);
   const [shownSleep, releaseSleep] = useRetained(sleepOpen ? "open" : null);
   const slide = useRef(new Animated.Value(0)).current;
@@ -124,7 +122,6 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    setQueueOpen(false);
     setSleepOpen(false);
     if (visible) {
       setMounted(true);
@@ -162,7 +159,8 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
     command("seek", Math.max(0, Math.min(total || Infinity, ms)));
   };
   const bothLinks = !podcast && !!(track?.artist || state?.artist) && !!(track?.album || state?.album);
-  const linkSlop = (edge) => touchSlop(Platform.OS, g.touchBodyLine, ANDROID_TOUCH, bothLinks ? { [edge]: 1 } : {});
+  // Side by side, the links only grow up and down, so neither takes the other's taps.
+  const linkSlop = touchSlop(Platform.OS, g.touchBodyLine);
   const control = (label, icon, onPress, active = false, primary = false, busy = false) => (
     <Pressable
       accessibilityRole="button"
@@ -198,39 +196,42 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
   );
   const list = (
     <ScrollView style={s.flex} contentContainerStyle={s.searchBody}>
+      <Eyebrow>Up next</Eyebrow>
       {queueRows}
     </ScrollView>
   );
+  const output = state?.output;
   const main = !state?.id ? (
     <EmptyState icon="music" title="Nothing playing" text="Pick a track in a music folder to play it here." />
   ) : (
     <View style={s.nowPage}>
-      <View style={[s.nowCoverSlot, { maxHeight: twoPane ? 320 : Math.min(width - 64, 320) }]}>
+      <View style={[s.nowCoverSlot, { maxHeight: twoPane ? 360 : Math.min(width - 32, 360) }]}>
         <Animated.View ref={flight.frame} style={[s.nowCover, flight.style]}>
           <Cover uri={cover(track?.cover, "large")} icon={podcast ? "podcast" : "album"} />
         </Animated.View>
       </View>
       <View style={[s.stack, s.nowPlayingText]}>
-        <Text numberOfLines={2} style={[s.title, s.centerText]}>
+        <Text numberOfLines={2} style={s.title}>
           {track?.title || state.title || (podcast ? "Unknown episode" : "Unknown track")}
         </Text>
         <View style={s.nowLinks}>
           {podcast && (
-            <Pressable accessibilityRole="link" accessibilityLabel={`Show ${track.artist}`} hitSlop={linkSlop()} onPress={() => openShow(track)}>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Show ${track.artist}`} hitSlop={linkSlop} onPress={() => openShow(track)}>
               <Text numberOfLines={1} style={s.text}>
                 {[track.artist, formatDay(track.date)].filter(Boolean).join(" · ")}
               </Text>
             </Pressable>
           )}
           {!podcast && !!(track?.artist || state.artist) && (
-            <Pressable accessibilityRole="link" accessibilityLabel={`Artist ${track?.artist || state.artist}`} disabled={!artist} onPress={() => artist && openArtist(artist)} hitSlop={linkSlop("bottom")}>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Artist ${track?.artist || state.artist}`} disabled={!artist} onPress={() => artist && openArtist(artist)} hitSlop={linkSlop}>
               <Text numberOfLines={1} style={s.text}>
                 {track?.artist || state.artist}
               </Text>
             </Pressable>
           )}
+          {bothLinks && <Text style={s.text}>·</Text>}
           {!podcast && !!(track?.album || state.album) && (
-            <Pressable accessibilityRole="link" accessibilityLabel={`Album ${track?.album || state.album}`} disabled={!track} onPress={() => track && openAlbum(track)} hitSlop={linkSlop("top")}>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Album ${track?.album || state.album}`} disabled={!track} onPress={() => track && openAlbum(track)} hitSlop={linkSlop}>
               <Text numberOfLines={1} style={s.text}>
                 {track?.album || state.album}
               </Text>
@@ -286,13 +287,12 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
               state.repeat !== "off",
             )}
       </View>
-      {!twoPane && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Up next" accessibilityState={{ expanded: queueOpen }} onPress={() => setQueueOpen((open) => !open)} style={s.nowUpNext}>
-          <Eyebrow>Up next</Eyebrow>
-          <Text numberOfLines={1} style={[s.caption, s.flex]}>
-            {queue.rows[0]?.track.title || (queue.shuffled ? "Shuffling" : state.repeat !== "off" ? "Repeat is on" : "Nothing after this")}
+      {!!output?.name && (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Playing on ${output.name}, change output`} hitSlop={8} onPress={() => player.outputs().catch(() => {})} style={({ pressed }) => [s.nowOutput, pressed && s.musicPressed]}>
+          <Icon name={OUTPUT_ICONS[output.kind] || "speaker"} color={c.accent} size={16} />
+          <Text numberOfLines={1} style={[s.text, s.nowOutputName]}>
+            {output.name}
           </Text>
-          <Icon name={queueOpen ? "chevron-down" : "chevron"} color={c.mute} size={16} />
         </Pressable>
       )}
     </View>
@@ -328,18 +328,6 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
             </ScrollView>
             {twoPane && !!state?.id && <View style={s.nowQueue}>{list}</View>}
           </View>
-          {!twoPane && shownQueue && !!state?.id && (
-            <Sheet
-              title="Up next"
-              subtitle={rows.length ? count(rows.length, "track", "tracks") : undefined}
-              icon="playlist"
-              closing={!queueOpen}
-              onClose={() => setQueueOpen(false)}
-              onExited={releaseQueue}
-            >
-              {queueRows}
-            </Sheet>
-          )}
         </SafeAreaView>
       </Animated.View>
       {shownSleep && (

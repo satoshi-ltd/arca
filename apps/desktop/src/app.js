@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.35";
+const APP_VERSION = "0.10.36";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -6075,7 +6075,7 @@ function musicRows(v, rows, action, { head = "", playlist = "", album = false, e
       const progress = resume
         ? `<progress class="music-progress" max="100" value="${Math.round((resume.position / resume.duration) * 100)}" aria-label="Played"></progress>`
         : "";
-      return `<div class="music-track" data-path="${escape(row.track.path)}"${position}><button type="button" class="music-track-play" data-action="${action}" data-id="${escape(row.id)}" aria-label="${escape(`Play ${row.track.title}`)}">${number}<strong>${escape(row.track.title)}</strong><span class="music-sub"><span class="music-sub-text">${escape(row.subtitle)}</span>${progress}</span>${album ? `<span>${escape(row.track.album)}</span>` : ""}${length}</button>${slot ? downloadState(musicDownloadOf(v.id, row.track)) || "<span></span>" : ""}${items ? musicMenu(items) : "<span></span>"}</div>`;
+      return `<div class="music-track${row.track.podcast ? " music-track-episode" : ""}" data-path="${escape(row.track.path)}"${position}><button type="button" class="music-track-play" data-action="${action}" data-id="${escape(row.id)}" aria-label="${escape(`Play ${row.track.title}`)}">${number}<strong>${escape(row.track.title)}</strong><span class="music-sub"><span class="music-sub-text">${escape(row.subtitle)}</span>${progress}</span>${album ? `<span>${escape(row.track.album)}</span>` : ""}${length}</button>${slot ? downloadState(musicDownloadOf(v.id, row.track)) || "<span></span>" : ""}${items ? musicMenu(items) : "<span></span>"}</div>`;
     })
     .join("")}</div>`;
 }
@@ -6835,6 +6835,29 @@ function paintPlaying(elapsed, total) {
   if (mini) mini.value = value;
   if (!total) return;
   for (const row of document.querySelectorAll(".music-tracks .music-track.playing")) {
+    const length = row.querySelector(".music-track-play > .mono:last-child");
+    // A song keeps the columns of its list: what is left in the length column and a line along the row's edge.
+    // An episode, in its show or in a playlist, keeps the bar under its subtitle and the time left in words.
+    if (!row.classList.contains("music-track-episode")) {
+      let line = row.querySelector(":scope > .music-row-line");
+      if (!line) {
+        line = document.createElement("progress");
+        line.className = "music-row-line";
+        line.max = 100;
+        line.setAttribute("aria-hidden", "true");
+        row.append(line);
+      }
+      line.value = Math.round((elapsed / total) * 100);
+      if (length) {
+        if (length.dataset.was === undefined) {
+          length.dataset.was = length.textContent;
+          if (length.classList.contains("music-left")) length.dataset.wasLeft = "";
+        }
+        length.classList.remove("music-left");
+        length.textContent = `−${musicClock(Math.max(0, total - elapsed))}`;
+      }
+      continue;
+    }
     const cell = row.querySelector(".music-sub");
     if (!cell) continue;
     let bar = cell.querySelector(".music-progress");
@@ -6847,7 +6870,6 @@ function paintPlaying(elapsed, total) {
       cell.append(bar);
     }
     bar.value = Math.round((elapsed / total) * 100);
-    const length = row.querySelector(".music-track-play > .mono:last-child");
     if (length) {
       if (!length.classList.contains("music-left") && length.dataset.was === undefined) length.dataset.was = length.textContent;
       length.classList.add("music-left");
@@ -7077,6 +7099,17 @@ function markMusicPlaying() {
       const playing = here && (ordered ? row.dataset.position === String(position) : row.dataset.path === track.path);
       row.classList.toggle("playing", playing);
       row.classList.toggle("paused", playing && musicAudio().paused);
+      const line = playing ? null : row.querySelector(":scope > .music-row-line");
+      if (line) {
+        line.remove();
+        const length = row.querySelector(".music-track-play > [data-was]");
+        if (length) {
+          length.textContent = length.dataset.was;
+          length.classList.toggle("music-left", length.dataset.wasLeft !== undefined);
+          delete length.dataset.was;
+          delete length.dataset.wasLeft;
+        }
+      }
       if (!playing && !audioPositions.has(positionKey(list.dataset.volume, row.dataset.path))) {
         row.querySelector(".music-progress[data-live]")?.remove();
         const length = row.querySelector(".music-track-play > [data-was]");

@@ -34,6 +34,9 @@ class MusicRemote(private val context: Context, private val emit: (Map<String, A
   private val listener = object : Player.Listener {
     override fun onEvents(player: Player, events: Player.Events) = emit(state(player))
   }
+  private var connected: MediaController? = null
+  // A headset or glasses coming or going changes Now playing's output line while nothing else moves.
+  private val unwatch = AudioOutput.watch(context) { connected?.takeIf { it.isConnected }?.let { emit(state(it)) } }
 
   suspend fun controller(): MediaController = withContext(Dispatchers.Main) {
     val future = pending ?: MediaController.Builder(
@@ -53,6 +56,7 @@ class MusicRemote(private val context: Context, private val emit: (Map<String, A
     }
     controller.removeListener(listener)
     controller.addListener(listener)
+    connected = controller
     controller
   }
 
@@ -105,6 +109,8 @@ class MusicRemote(private val context: Context, private val emit: (Map<String, A
   }
 
   fun release() {
+    unwatch()
+    connected = null
     val future = pending ?: return
     pending = null
     android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -137,6 +143,7 @@ class MusicRemote(private val context: Context, private val emit: (Map<String, A
         else -> "off"
       },
       "error" to player.playerError?.let { message(it) },
+      "output" to AudioOutput.current(context),
       "sleep" to (MusicService.instance?.sleepState() ?: SleepTimer.OFF).let {
         mapOf("mode" to it.mode, "value" to it.value, "endsAt" to it.endsAt?.toDouble())
       },

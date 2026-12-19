@@ -177,9 +177,11 @@ test("the Fold title page is the desktop hero with only the mark-all action for 
   assert.match(read("StickyDetailSide.jsx"), /if \(!wide \|\| compact \|\| !position\)/);
 });
 
-test("Up next and the search actions open as the shared sheet, and the bottom bars stay under any sheet", () => {
+test("the phone's Now playing has no Up next, the Fold heads its queue, and search actions open as the shared sheet", () => {
   const now = read("NowPlayingPage.jsx");
-  assert.match(now, /\{!twoPane && shownQueue && !!state\?\.id && \(\s+<Sheet\s+title="Up next"[\s\S]*?closing=\{!queueOpen\}[\s\S]*?onExited=\{releaseQueue\}/);
+  assert.doesNotMatch(now, /queueOpen|shownQueue|nowUpNext|title="Up next"/, "the phone shows no Up next row and no queue sheet");
+  assert.match(now, /<ScrollView style=\{s\.flex\} contentContainerStyle=\{s\.searchBody\}>\s+<Eyebrow>Up next<\/Eyebrow>\s+\{queueRows\}/, "the Fold's queue pane is headed Up next");
+  assert.match(now, /\{twoPane && !!state\?\.id && <View style=\{s\.nowQueue\}>\{list\}<\/View>\}/);
   assert.doesNotMatch(now, /nowQueueSheet|nowQueueScrim/);
   const search = read("GlobalSearch.jsx");
   assert.match(search, /<Sheet\s+title=\{searchTitle\(shownHeld\)\}\s+subtitle=\{subtitle\(shownHeld\)\}\s+lead=\{<Lead item=\{shownHeld\} cover=\{cover\} \/>\}\s+menu\s+closing=\{!held\}\s+onClose=\{\(\) => setHeld\(null\)\}\s+onExited=\{releaseHeld\}\s+>/);

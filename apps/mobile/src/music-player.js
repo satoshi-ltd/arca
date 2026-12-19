@@ -13,6 +13,9 @@ export const player = {
     if (typeof native.musicReload === "function") await native.musicReload();
   },
   sleep: (value) => native.musicSleep(value),
+  outputs: async () => {
+    if (typeof native.musicOutputs === "function") await native.musicOutputs();
+  },
   outbox: async (scope) =>
     typeof native.musicOutbox === "function" ? { entries: JSON.parse(await native.musicOutbox(scope)) } : { entries: [] },
   acknowledge: (sent) => native.musicOutboxAck(JSON.stringify(sent)),

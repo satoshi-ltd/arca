@@ -173,10 +173,13 @@ test("the listed small targets reach 48 dp on Android", () => {
 
 test("the Now playing artist and album links grow without stealing each other's taps", () => {
   const page = read("NowPlayingPage.jsx");
-  assert.match(page, /const linkSlop = \(edge\) => touchSlop\(Platform\.OS, g\.touchBodyLine, ANDROID_TOUCH, bothLinks \? \{ \[edge\]: 1 \} : \{\}\);/);
-  assert.match(page, /onPress=\{\(\) => artist && openArtist\(artist\)\} hitSlop=\{linkSlop\("bottom"\)\}/);
-  assert.match(page, /onPress=\{\(\) => track && openAlbum\(track\)\} hitSlop=\{linkSlop\("top"\)\}/);
-  assert.match(page, /accessibilityLabel=\{`Show \$\{track\.artist\}`\} hitSlop=\{linkSlop\(\)\}/);
-  assert.match(rule("nowLinks"), /gap: 2/, "the stacked links are 2 dp apart, so each keeps one of them");
+  assert.match(page, /const linkSlop = touchSlop\(Platform\.OS, g\.touchBodyLine\);/);
+  assert.match(page, /onPress=\{\(\) => artist && openArtist\(artist\)\} hitSlop=\{linkSlop\}/);
+  assert.match(page, /onPress=\{\(\) => track && openAlbum\(track\)\} hitSlop=\{linkSlop\}/);
+  assert.match(page, /accessibilityLabel=\{`Show \$\{track\.artist\}`\} hitSlop=\{linkSlop\}/);
+  assert.match(page, /\{bothLinks && <Text style=\{s\.text\}>·<\/Text>\}/, "artist · album on one line");
+  assert.match(rule("nowLinks"), /flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: sp\[1\]/, "side by side, a dot apart: the slop only grows up and down");
+  const slop = touchSlop("android", g.touchBodyLine);
+  assert.deepEqual([slop.left, slop.right], [0, 0], "no link reaches sideways into the other");
   assert.ok(reach(touchSlop("android", g.touchBodyLine), g.touchBodyLine).height >= ANDROID_TOUCH, "a lone link reaches 48");
 });

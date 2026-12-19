@@ -109,6 +109,14 @@ class ArcaNetworkModule : Module() {
     AsyncFunction("musicSleep") Coroutine { value: String ->
       music().sleep(value)
     }
+    // Android chooses the output; Arca only opens its switcher, and Bluetooth settings where there is none.
+    AsyncFunction("musicOutputs") {
+      val activity = appContext.currentActivity ?: error("App is unavailable")
+      val shown = android.os.Build.VERSION.SDK_INT >= 34 &&
+        android.media.MediaRouter2.getInstance(activity).showSystemOutputSwitcher()
+      if (!shown) activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+      true
+    }.runOnQueue(expo.modules.kotlin.functions.Queues.MAIN)
     AsyncFunction("musicOutbox") Coroutine { scope: String ->
       withContext(Dispatchers.IO) {
         QueuedPosition.encode(MusicService.outbox(appContext.reactContext ?: error("App is unavailable")).pending(scope)).toString()

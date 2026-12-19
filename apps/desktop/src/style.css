@@ -6602,6 +6602,34 @@ label.toggle {
 .music-progress::-moz-progress-bar {
   background: var(--green);
 }
+.music-track:has(> .music-row-line) {
+  position: relative;
+}
+.music-track.playing:not(.music-track-episode) .music-sub > .music-progress {
+  display: none;
+}
+.music-row-line {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 2px;
+  appearance: none;
+  border: 0;
+  background: var(--track);
+}
+.music-track:last-child > .music-row-line {
+  inset: auto var(--r-surface) 0;
+  width: auto;
+}
+.music-row-line::-webkit-progress-bar {
+  background: var(--track);
+}
+.music-row-line::-webkit-progress-value {
+  background: var(--green);
+}
+.music-row-line::-moz-progress-bar {
+  background: var(--green);
+}
 
 .field-with-icon input::placeholder {
   font-family: var(--font-ui);

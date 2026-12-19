@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.36 — 2026-12-19
+
+- Desktop and web: the playing song keeps the columns of its album or playlist. It counts down what is left in the length column and shows its progress as a thin line along the row, instead of a bar that pushed the artist out of line.
+- Phone and Fold: Now playing has a larger cover, the title and "artist · album" aligned left, the times right under the bar and a soft tint at the top. The phone no longer shows Up next; the Fold keeps its queue, now headed Up next.
+- Phone and Fold: Now playing names where the sound is going (Bluetooth glasses or earbuds, headphones, the car or "This phone"), and a tap opens Android's output switcher.
+- Phone and Fold: an album, playlist or show puts Play and Shuffle on their own row under its header, so neither button wraps under the other and the title keeps the width beside the cover.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.35 — 2026-12-17
 
 - Desktop and web: Files lines up name, date and size in columns, one line per file, so they can be compared down the list. A narrow window keeps the two lines.

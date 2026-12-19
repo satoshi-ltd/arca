@@ -180,10 +180,11 @@ test("the kit draws the phone's own numbers", async () => {
     ["Up next pane", [fold.nowQueue.width, fold.nowQueue.backgroundColor], [...kit(".m-np-queue", "width"), ...kit(".m-np-queue", "background")]],
     ["mini player", [s.miniPlayer.paddingVertical, s.miniPlayer.paddingHorizontal, s.miniPlayer.gap, s.miniControl.width, s.miniControl.height], [...kit(".m-player", "padding"), ...kit(".m-player-controls", "gap"), ...kit(".m-player-control", "width"), ...kit(".m-player-control", "height")]],
     ["Now playing inset", [s.nowPage.paddingTop, s.nowPage.paddingHorizontal, 0], kit(".m-np-stage", "padding")],
-    ["Now playing rhythm", [s.nowPage.gap, s.nowPage.gap, s.nowPage.gap, s.nowPage.gap, s.nowPage.paddingHorizontal, 0], [...kit(".m-np-meta", "margin-top"), ...kit(".m-np-scrub", "margin-top"), ...kit(".m-np-transport", "margin-top"), ...kit(".m-np-next", "margin")]],
+    ["Now playing rhythm", [s.nowPage.gap, s.nowPage.gap, s.nowPage.gap, s.nowPage.gap, s.playerProgressArea.gap], [...kit(".m-np-meta", "margin-top"), ...kit(".m-np-scrub", "margin-top"), ...kit(".m-np-transport", "margin-top"), ...kit(".m-np-output", "margin-top"), ...kit(".m-np-scrub", "gap")]],
     ["Now playing sides", [0, s.nowPage.paddingHorizontal, 0, s.nowPage.paddingHorizontal, 0, s.nowPage.paddingHorizontal], [...kit(".m-np-meta", "padding"), ...kit(".m-np-scrub", "padding"), ...kit(".m-np-transport", "padding")]],
-    ["Now playing title and links", [s.nowPlayingText.alignItems, s.stack.gap, s.nowLinks.alignItems, s.nowLinks.gap, "column"], [...kit(".m-np-meta", "align-items"), ...kit(".m-np-meta", "gap"), ...kit(".m-np-links", "align-items"), ...kit(".m-np-links", "gap"), ...kit(".m-np-links", "flex-direction")]],
-    ["Up next row", [s.nowUpNext.minHeight, s.nowUpNext.gap, s.nowUpNext.backgroundColor, s.nowUpNext.borderRadius], [...kit(".m-np-next", "min-height"), ...kit(".m-np-next", "gap"), ...kit(".m-np-next", "background"), ...kit(".m-np-next", "border-radius")]],
+    ["Now playing title and links", [s.nowPlayingText.alignItems, s.stack.gap, s.nowLinks.alignItems, s.nowLinks.gap, s.nowLinks.flexDirection, s.nowLinks.flexWrap], [...kit(".m-np-meta", "align-items"), ...kit(".m-np-meta", "gap"), ...kit(".m-np-links", "align-items"), ...kit(".m-np-links", "gap"), ...kit(".m-np-links", "flex-direction"), ...kit(".m-np-links", "flex-wrap")]],
+    ["output line", [s.nowOutput.minHeight, s.nowOutput.gap, s.nowOutput.justifyContent], [...kit(".m-np-output", "min-height"), ...kit(".m-np-output", "gap"), ...kit(".m-np-output", "justify-content")]],
+    ["album actions row", [s.collectionActions.gap, s.collectionActions.flexWrap, s.collectionAction.minWidth], [...kit(".m-collection-actions", "gap"), ...kit(".m-collection-actions", "flex-wrap"), ...kit(".m-collection-actions > .m-button:not(.m-square)", "min-width")]],
     ["title stage", [s.videoStage.paddingTop, s.videoStage.paddingHorizontal, s.videoStage.paddingBottom, s.videoStage.gap, s.videoStage.alignItems], [...kit(".m-video-stage", "padding"), ...kit(".m-video-stage", "gap"), ...kit(".m-video-stage", "align-items")]],
     ["title stage poster and text", [s.videoStagePoster.width, s.videoStagePoster.borderRadius, s.videoStageText.gap, s.videoStageText.alignItems], [...kit(".m-video-stage-poster", "width"), ...kit(".m-video-stage-poster", "border-radius"), ...kit(".m-video-hero-info", "gap"), ...kit(".m-video-hero-info", "align-items")]],
     ["subtitle cue radius", [s.videoCue.borderRadius], kit(".m-video-cue", "border-radius")],
@@ -285,9 +286,10 @@ test("the kit's mini player and Now playing follow the app's structure", async (
   assert.equal((read("MusicLibrary.jsx").match(/style=\{s\.miniControl\}/g) || []).length, 2);
   const links = page.match(/<div class="m-np-links">.*?<\/div>/g);
   assert.ok(links.length > 0);
-  for (const link of links) assert.match(link, /^<div class="m-np-links">(<span class="m-np-link">[^<]+<\/span>){1,2}<\/div>$/);
-  assert.match(read("NowPlayingPage.jsx"), /<View style=\{\[s\.stack, s\.nowPlayingText\]\}>\s+<Text numberOfLines=\{2\} style=\{\[s\.title, s\.centerText\]\}>/);
-  assert.equal(raw(".m-np-meta", "text-align"), "center");
+  for (const link of links) assert.match(link, /^<div class="m-np-links"><span class="m-np-link">[^<]+<\/span>(<span class="m-np-link">·<\/span><span class="m-np-link">[^<]+<\/span>)?<\/div>$/);
+  assert.match(read("NowPlayingPage.jsx"), /<View style=\{\[s\.stack, s\.nowPlayingText\]\}>\s+<Text numberOfLines=\{2\} style=\{s\.title\}>/);
+  assert.equal(raw(".m-np-meta", "text-align"), "left");
+  assert.doesNotMatch(page, /m-np-next/, "the phone draws no Up next row");
   const cover = read("NowPlayingPage.jsx").match(/maxHeight: twoPane \? (\d+) : Math\.min\(width - (\d+), (\d+)\)/);
   assert.equal(cover[1], cover[3]);
   assert.equal(raw(".m-np-cover", "width"), `min(100cqw - ${Number(cover[2]) - 2 * s.nowPage.paddingHorizontal}px, 100cqh, ${cover[3]}px)`);
