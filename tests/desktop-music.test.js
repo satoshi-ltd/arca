@@ -2225,3 +2225,20 @@ test("the playing song's line sits on the row's bottom edge and hides a saved ba
   assert.match(source, /length\.classList\.toggle\("music-left", length\.dataset\.wasLeft !== undefined\);/, "a saved row gets its time-left face back when it stops playing");
   assert.match(css, /\n\.music-row-line::-webkit-progress-value \{\s+background: var\(--green\);/);
 });
+
+test("while a slow hub still sends a streamed library, the daemon's saved answers keep the window asking until the new one lands", async (t) => {
+  let reads = 0;
+  const ui = await open(t, {
+    role: "replica",
+    library: () => {
+      reads++;
+      if (reads === 1) return { version: "v1", indexing: false, saved: true, tracks: TRACKS };
+      if (reads < 4) return { version: "v1", indexing: false, unchanged: true, saved: true };
+      return { version: "v2", indexing: false, tracks: TRACKS.filter((row) => !row.path.startsWith("Miles Davis/")) };
+    },
+  });
+  await until(() => reads >= 4 && ui.idle());
+  await until(() => !ui.$$(".music-page .music-artist-row").some((row) => row.textContent.includes("Miles Davis")));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(reads, 4, "a live answer ends the asking");
+});

@@ -412,3 +412,36 @@ test("discovery names no separate code page", async (t) => {
   assert.equal(info.access.codeDigits, 6);
   assert.equal("setupCodePath" in info.access, false);
 });
+
+test("large JSON goes gzipped to a remote peer that accepts it, and plain to loopback or a peer that refuses it", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "arca-gzip-"));
+  init(home, { port: 0 });
+  const detector = { read: async () => ({ state: "connected", self: { addresses: ["100.64.0.1"] }, peers: [{ addresses: ["100.64.0.2"] }] }) };
+  const daemon = await start(home, { timer: false, network: { detector } });
+  t.after(async () => { await daemon.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  daemon.server.prependListener("request", (req) => Object.defineProperty(req.socket, "remoteAddress", { value: req.headers["x-test-peer"] || "127.0.0.1", configurable: true }));
+  for (let index = 0; index < 20; index++) daemon.engine.store.addVolume(`Folder ${index}`);
+  const base = `http://127.0.0.1:${daemon.port}`;
+  const issue = async () => (await fetch(`${base}/v1/pairing`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${daemon.engine.config.adminToken}` }, body: JSON.stringify({ name: "phone" }) })).json();
+  const token = (await (await fetch(`${base}/pair`, { method: "POST", headers: { "content-type": "application/json", "x-test-peer": "100.64.0.2" }, body: JSON.stringify({ code: (await issue()).code }) })).json()).token;
+  const raw = (peer, encoding) =>
+    new Promise((resolve, reject) => {
+      const headers = { authorization: `Bearer ${token}`, ...(peer ? { "x-test-peer": peer } : {}), ...(encoding ? { "accept-encoding": encoding } : {}) };
+      http.get(`${base}/v1/catalog`, { headers }, (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk)).on("end", () => resolve({ res, body: Buffer.concat(chunks) })).on("error", reject);
+      }).on("error", reject);
+    });
+  const zipped = await raw("100.64.0.2", "gzip, deflate, br");
+  assert.equal(zipped.res.headers["content-encoding"], "gzip");
+  assert.equal(zipped.res.headers.vary, "Accept-Encoding");
+  const catalog = JSON.parse((await import("node:zlib")).gunzipSync(zipped.body));
+  assert.equal(catalog.volumes.length, 20);
+  assert.ok(zipped.body.length < JSON.stringify(catalog).length / 2, "the catalog shrinks");
+  assert.equal((await (await fetch(`${base}/v1/catalog`, { headers: { authorization: `Bearer ${token}`, "x-test-peer": "100.64.0.2" } })).json()).volumes.length, 20, "fetch reads it as JSON");
+  for (const [peer, encoding] of [["100.64.0.2", null], ["100.64.0.2", "identity"], ["100.64.0.2", "gzip;q=0"], [null, "gzip"]]) {
+    const plain = await raw(peer, encoding);
+    assert.equal(plain.res.headers["content-encoding"], undefined, `${peer || "loopback"} ${encoding}`);
+    assert.equal(JSON.parse(plain.body).volumes.length, 20);
+  }
+});

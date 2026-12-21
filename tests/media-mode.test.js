@@ -460,3 +460,37 @@ test("a replica searches the songs of a streamed audio library through the hub a
   assert.deepEqual((await search("miles", "artists")).rows.map((row) => row.name), ["Miles Davis"]);
   assert.equal(await search("demo"), undefined, "an ignored folder stays out");
 });
+
+test("a streamed audio library whose hub is too slow answers from its saved copy, not as offline, and one read finishes behind it", async (t) => {
+  const f = await musicHub(t);
+  const r = await replicaOf(t, f);
+  await r.call("/v1/select", { id: f.music.id, mode: "stream" });
+  const library = await r.call(`/v1/music/library?volume=${f.music.id}`);
+  const http = await import("node:http");
+  let asked = 0;
+  let answer;
+  const answered = new Promise((resolve) => (answer = resolve));
+  const slow = http.createServer((req, res) => {
+    asked++;
+    answered.then(() => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ...library, version: "newer", tracks: library.tracks.slice(1) }));
+    });
+  });
+  await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (slow.closeAllConnections(), slow.close(resolve))));
+  r.replica.engine.config.hub.url = `http://127.0.0.1:${slow.address().port}`;
+  r.replica.engine.libraryWaitMs = 100;
+  const [first, second] = await Promise.all([r.call(`/v1/music/library?volume=${f.music.id}`), r.call(`/v1/music/library?volume=${f.music.id}`)]);
+  for (const value of [first, second]) {
+    assert.equal(value.offline, undefined);
+    assert.equal(value.saved, true);
+    assert.equal(value.tracks.length, library.tracks.length);
+  }
+  assert.equal(asked, 1);
+  answer();
+  for (let tries = 0; tries < 100 && r.replica.engine.libraryReads?.size; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
+  const fresh = await r.call(`/v1/music/library?volume=${f.music.id}`);
+  assert.equal(fresh.version, "newer");
+  assert.equal(fresh.tracks.length, library.tracks.length - 1);
+});

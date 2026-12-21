@@ -897,6 +897,47 @@ test("an offline replica says to connect to the hub instead of blaming the forma
   assert.doesNotMatch(ui.text("#video-player .video-message"), /format/);
 });
 
+test("with the hub away, a network error on this device's own copy reopens it at the same point instead of asking for the hub", async (t) => {
+  const away = { ...hubStatus(), id: "mac", name: "Mac", role: "replica", hub: "http://casa", hubId: "hub", hubUnavailable: true };
+  const fail = (ui) => {
+    Object.defineProperty(ui.video(), "error", { configurable: true, get: () => ({ code: 2 }) });
+    ui.video().dispatchEvent(new ui.w.Event("error"));
+  };
+  const direct = await boot(t, { status: away });
+  await openMovie(direct);
+  await openPlayer(direct, '.video-backdrop [data-action="video-resume"]');
+  direct.video().time = 3800;
+  fail(direct);
+  await until(() => direct.routes.filter((route) => route.startsWith("/v1/video/playback?")).length === 2 && direct.idle());
+  assert.equal(direct.$("#video-player .video-message").hidden, true, "a downloaded or kept file plays without the hub");
+
+  const compatible = await boot(t, { status: away });
+  await openEpisode(compatible);
+  compatible.video().time = 100;
+  fail(compatible);
+  await until(() => compatibleRoutes(compatible).length === 2 && compatible.idle());
+  assert.equal(compatibleRoutes(compatible)[1].start, "1600");
+  assert.equal(compatible.$("#video-player .video-message").hidden, true);
+
+  const refused = await boot(t, { status: away, compatible: () => Promise.reject(Object.assign(new Error("This video could not be converted"), { status: 502 })) });
+  await library(refused);
+  await refused.click('[data-action="video-tab"][data-id="shows"]', () => cardTitles(refused).includes("Breaking Bad"));
+  await refused.click(refused.$$(".video-page .music-card").find((el) => el.textContent.includes("Breaking Bad")), () => refused.$(".video-episode"));
+  await refused.click('.video-backdrop [data-action="video-play"]', () => refused.$("#video-player .video-message:not([hidden])"));
+  assert.doesNotMatch(refused.text("#video-player .video-message"), /Connect to your hub/, "only the daemon's offline answer reads as offline");
+});
+
+test("in a browser, the daemon's 503 for a video that needs the away hub still says to connect to it", async (t) => {
+  const ui = await boot(t, {
+    web: true,
+    status: { ...hubStatus(), id: "casa", name: "Casa", role: "replica", hub: "http://helios", hubId: "hub", hubUnavailable: true, volumes: [{ ...base, id: "vid", name: "video", video: true, selected: 0 }] },
+    playback: () => Promise.reject(Object.assign(new Error("Connect to your hub to watch"), { status: 503 })),
+  });
+  await openMovie(ui);
+  await ui.click('.video-backdrop [data-action="video-resume"]', () => ui.$("#video-player .video-message:not([hidden])"));
+  assert.equal(ui.text("#video-player .video-message strong"), "Connect to your hub to watch");
+});
+
 test("a short clip near its end is only finished within the hub's margin", async (t) => {
   const ui = await boot(t);
   await library(ui);
@@ -1552,6 +1593,26 @@ test("a replica paints its library and a title from the saved copy at once and u
   await until(() => ui.text(".video-backdrop h2") === "Inception (Director's Cut)" && ui.idle());
   assert.ok(ui.$(".video-backdrop a[data-trailer]"));
   assert.equal(reads().length, 2, "the saved copy is asked for once");
+});
+
+test("while a slow hub still sends the library, the daemon's saved answers keep the window asking until the new one lands", async (t) => {
+  const fresh = sampleLibrary();
+  fresh.version = "2";
+  fresh.movies.find((row) => row.title === "Inception").title = "Inception (Director's Cut)";
+  let slow = 2;
+  const ui = await boot(t, {
+    status: streamingReplica,
+    libraryAnswer: (route) => {
+      const query = new URLSearchParams(route.split("?")[1]);
+      if (query.get("saved") === "1") return { ...sampleLibrary(), version: "1", saved: true };
+      if (query.get("version") === "1" && slow-- > 0) return { version: "1", unchanged: true, saved: true };
+      return query.get("version") === "2" ? { version: "2", unchanged: true } : fresh;
+    },
+  });
+  await until(() => ui.$('[data-action="video-tab"][data-id="movies"]'));
+  await ui.click('[data-action="video-tab"][data-id="movies"]', () => cardTitles(ui).includes("Inception (Director's Cut)"));
+  const reads = ui.routes.filter((route) => route.startsWith("/v1/video/library?"));
+  assert.deepEqual(reads.slice(0, 4), ["/v1/video/library?volume=vid&saved=1", "/v1/video/library?volume=vid&version=1", "/v1/video/library?volume=vid&version=1", "/v1/video/library?volume=vid&version=1"]);
 });
 
 test("a saved copy gives way to the error when the hub refuses the read behind it", async (t) => {

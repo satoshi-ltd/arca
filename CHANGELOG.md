@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.37 — 2026-12-21
+
+- Desktop: a downloaded video, or one in a library this computer keeps, no longer stops with "Connect to your hub to watch" when the hub is away. A network hiccup during playback reopens this computer's copy at the same point; only a video that really needs the hub says so.
+- On a slow link to the hub, a streamed Movies & TV or Audio library shows its saved copy instead of turning offline, and the newer library appears once it arrives. Until now the read gave up after 10 seconds, so a large library never arrived.
+- The hub gzips its larger JSON answers for replicas, phones and browsers that are not on the same machine. A Movies & TV library of 1.6 MB now travels as about 360 KB.
+
+Needs: desktop build · hub redeploy
+
 ## 0.10.36 — 2026-12-19
 
 - Desktop and web: the playing song keeps the columns of its album or playlist. It counts down what is left in the length column and shows its progress as a thin line along the row, instead of a bar that pushed the artist out of line.

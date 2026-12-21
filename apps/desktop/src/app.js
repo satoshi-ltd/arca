@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.36";
+const APP_VERSION = "0.10.37";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -5829,6 +5829,7 @@ async function loadMusicLibrary(volume) {
   const data = await api("/v1/music/library?" + query);
   if (data.unchanged && known) {
     known.indexing = !!data.indexing;
+    known.saved = !!data.saved;
     known.checked = Date.now();
     if (!known.indexing && known.unread) {
       known.library = buildLibrary(known.unread);
@@ -5841,6 +5842,7 @@ async function loadMusicLibrary(volume) {
   const entry = {
     version: data.version,
     indexing: !!data.indexing,
+    saved: !!data.saved,
     checked: Date.now(),
     library: unread ? buildLibrary({ ...data, tracks: data.tracks.filter(tagsRead) }) : full,
     unread: unread ? data : null,
@@ -5887,15 +5889,16 @@ function refreshMusic(volume, force = false) {
   const key = musicKey(volume);
   const known = musicLibraries.get(key);
   if (musicLoading.has(key)) return musicLoading.get(key);
-  if (!force && known && Date.now() - known.checked < 10000) return Promise.resolve();
+  if (!force && known && !known.saved && Date.now() - known.checked < 10000) return Promise.resolve();
   const job = readMusic(volume, key, known);
   musicLoading.set(key, job);
   return job;
 }
 async function readMusic(volume, key, known) {
   const indexing = known?.indexing;
+  let entry;
   try {
-    const entry = await loadMusicLibrary(volume);
+    entry = await loadMusicLibrary(volume);
     void loadAudioPositions(volume);
     if (!entry.indexing) pruneFavorites(volume, entry.library);
     musicFailures.delete(key);
@@ -5911,6 +5914,8 @@ async function readMusic(volume, key, known) {
   } finally {
     musicLoading.delete(key);
   }
+  // A saved answer means a slow hub is still sending the library: ask again until it lands.
+  if (entry?.saved && musicLibraries.get(key) === entry && musicShowing(volume)) void refreshMusic(volume, true);
 }
 function musicCover(volume, key, symbol = "arca", cls = "", extra = "") {
   const query = key ? new URLSearchParams({ volume, key }).toString() : "";
@@ -7587,7 +7592,7 @@ async function loadVideoLibrary(volume) {
   else if (status.role === "replica") query.set("saved", "1");
   const data = await api("/v1/video/library?" + query);
   if (data.unchanged && known) {
-    known.saved = false;
+    known.saved = !!data.saved;
     known.indexing = data.indexing || false;
     known.matching = data.matching || false;
     if (data.tmdb !== undefined) known.tmdb = data.tmdb;
@@ -7691,7 +7696,7 @@ function refreshVideo(volume, force = false) {
   const key = videoKey(volume);
   const known = videoLibraries.get(key);
   if (videoLoading.has(key)) return videoLoading.get(key);
-  if (!force && known && Date.now() - known.checked < 10000) return Promise.resolve();
+  if (!force && known && !known.saved && Date.now() - known.checked < 10000) return Promise.resolve();
   const job = readVideo(volume, key, known);
   videoLoading.set(key, job);
   return job;
@@ -7718,7 +7723,7 @@ async function readVideo(volume, key, known) {
   } finally {
     videoLoading.delete(key);
   }
-  if (entry?.saved && videoLibraries.get(key) === entry) void refreshVideo(volume, true);
+  if (entry?.saved && videoLibraries.get(key) === entry && videoShowing(volume)) void refreshVideo(volume, true);
 }
 function videoTouched(volume) {
   const entry = videoLibraries.get(videoKey(volume));
@@ -8320,7 +8325,10 @@ function videoStopped(markup) {
   icons();
   root.querySelector('.video-message button, [data-video="back"]')?.focus();
 }
-const videoOfflineError = (error) => error?.status === 503 || hubOffline() || /connect to your hub/i.test(error?.message || "");
+// Only the daemon knows whether this device holds its own copy, so its answer, not the hub flag, decides offline;
+// a browser reads that 503 as a transport error, which with the hub away is the same answer.
+const videoHubAway = (error) => /connect to your hub/i.test(error?.message || "") || (!!error?.transportError && hubOffline());
+const videoOfflineError = (error) => error?.status === 503 || videoHubAway(error);
 function videoOffline() {
   videoStopped(`${icon("wifi-off")}<strong>Connect to your hub to watch</strong><p>This video streams from your hub and plays once the hub is reachable.</p>`);
 }
@@ -8397,7 +8405,6 @@ function videoFailed() {
   const video = videoElement();
   if (!state || state.failed || !video?.getAttribute("src")) return;
   const code = video.error?.code;
-  if (code === 2 && hubOffline()) return videoOffline();
   if (code === 2 && state.renewed == null) {
     const at = videoResumePoint();
     state.renewed = at;
@@ -8766,7 +8773,7 @@ async function videoRestart(start, audio) {
     if (state.asking === request) state.asking = null;
     if (videoPlayer !== state || request !== state.request) return;
     state.pendingSeek = null;
-    if (hubOffline() || /connect to your hub/i.test(error?.message || "")) return videoOffline();
+    if (videoHubAway(error)) return videoOffline();
     if (/busy/i.test(error?.message || "")) return videoStopped(`${icon("clock")}<strong>The hub is busy</strong><p>${escape(error.message)}</p>`);
     return videoCannotPlay();
   }

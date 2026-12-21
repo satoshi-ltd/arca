@@ -489,3 +489,73 @@ test("searches that overlap the first read of a streamed library all wait for it
   assert.deepEqual(await second, ["Heat"], "the search typed while the library loads finds it too");
   assert.deepEqual(await first, ["Heat"]);
 });
+
+test("a hub too slow to send its library within the wait leaves the saved copy on screen, not an offline one, and the read finishes behind it", async (t) => {
+  const f = await hub(t);
+  await library(f);
+  const r = await replicaOf(t, f);
+  const saved = await r.call(`/v1/video/library?volume=${f.v.id}`);
+  const http = await import("node:http");
+  let asked = 0;
+  let answer;
+  const answered = new Promise((resolve) => (answer = resolve));
+  const newer = { ...saved, version: "newer", movies: [] };
+  const slow = http.createServer((req, res) => {
+    asked++;
+    answered.then(() => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(newer));
+    });
+  });
+  await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (slow.closeAllConnections(), slow.close(resolve))));
+  r.replica.engine.config.hub.url = `http://127.0.0.1:${slow.address().port}`;
+  r.replica.engine.libraryWaitMs = 100;
+  const first = await r.call(`/v1/video/library?volume=${f.v.id}`);
+  assert.equal(first.offline, undefined, "the hub is slow, not away");
+  assert.equal(first.saved, true);
+  assert.deepEqual(first.movies, saved.movies);
+  assert.deepEqual(await r.call(`/v1/video/library?volume=${f.v.id}&version=${saved.version}`), {
+    version: saved.version,
+    indexing: saved.indexing,
+    matching: saved.matching,
+    tmdb: saved.tmdb,
+    unchanged: true,
+    saved: true,
+  }, "a client holding the saved copy hears it is still the saved one");
+  assert.equal(asked, 1, "callers join the read already under way");
+  answer();
+  for (let tries = 0; tries < 100 && r.replica.engine.libraryReads?.size; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
+  const fresh = await r.call(`/v1/video/library?volume=${f.v.id}`);
+  assert.equal(fresh.version, "newer");
+  assert.equal(fresh.saved, undefined);
+  assert.equal(asked, 2, "the next read asks again with the saved version");
+});
+
+test("with no saved library a slow hub answers as offline after the wait, and the read it started saves the library for the next ask", async (t) => {
+  const f = await hub(t);
+  await library(f);
+  const r = await replicaOf(t, f);
+  const real = await f.library();
+  const http = await import("node:http");
+  let answer;
+  const answered = new Promise((resolve) => (answer = resolve));
+  const slow = http.createServer((req, res) => {
+    answered.then(() => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(real));
+    });
+  });
+  await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => (slow.closeAllConnections(), slow.close(resolve))));
+  r.replica.engine.config.hub.url = `http://127.0.0.1:${slow.address().port}`;
+  r.replica.engine.libraryWaitMs = 100;
+  await assert.rejects(r.call(`/v1/video/library?volume=${f.v.id}`), { status: 503, message: "Connect to your hub to watch" });
+  answer();
+  for (let tries = 0; tries < 100 && r.replica.engine.libraryReads?.size; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual((await r.call(`/v1/video/library?volume=${f.v.id}&saved=1`)).movies, real.movies, "the read saved what it got");
+  r.replica.engine.hubUnavailable = true;
+  const started = Date.now();
+  assert.equal((await r.call(`/v1/video/library?volume=${f.v.id}`)).offline, true, "a hub known away answers offline without the wait");
+  assert.ok(Date.now() - started < 1000);
+});

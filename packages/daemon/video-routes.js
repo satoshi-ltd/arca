@@ -13,6 +13,9 @@ const LOOPBACK = ["127.0.0.1", "::1"];
 const TICKET_MS = 2 * 3600000;
 const PROXY_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges"];
 const EXTRACTION_WAIT_MS = 30 * 60000;
+const LIBRARY_WAIT_MS = 10000;
+const LIBRARY_READ_MS = 10 * 60000;
+export const STILL_READING = Symbol("still reading");
 const probes = new Map();
 const HUB_ONLY = "Manage video settings and matches on the hub";
 const DOWNLOADS_ONLY = "Only the desktop app downloads videos";
@@ -53,6 +56,43 @@ export async function forward(engine, route, body, timeout = body === undefined 
   }
 }
 
+// A large library over a slow link outlasts the caller's wait: the read keeps going, saves its copy, and later callers join it.
+export async function sharedHubRead(engine, key, read, { wait = Infinity, stop = null, offline = VIDEO_OFFLINE } = {}) {
+  // A hub known away answers at once; a read already under way keeps going so it can still save what it gets.
+  if (!engine.config.hub || engine.hubUnavailable) fail(offline, 503);
+  const reads = (engine.libraryReads ||= new Map());
+  let job = reads.get(key);
+  if (!job) {
+    const closing = engine.videoDownloads?.stopping.signal;
+    const ms = engine.libraryReadMs ?? LIBRARY_READ_MS;
+    const signal = closing ? AbortSignal.any([closing, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+    // Outside the first caller's request context, so a cancelled sync cycle never cancels it for everyone.
+    const started = engine.requestContext ? engine.requestContext.exit(() => read(signal, ms)) : read(signal, ms);
+    job = started.finally(() => reads.delete(key));
+    job.catch(() => {});
+    reads.set(key, job);
+  }
+  if (wait === Infinity && !stop) return job;
+  let timer;
+  let stopped;
+  const late = new Promise((resolve, reject) => {
+    if (wait !== Infinity) timer = setTimeout(() => resolve(STILL_READING), wait);
+    if (!stop) return;
+    // A caller that stops waiting falls back to its saved copy, as when the hub itself stops answering.
+    stopped = () => reject(Object.assign(new Error(offline), { status: 503 }));
+    if (stop.aborted) stopped();
+    else stop.addEventListener("abort", stopped, { once: true });
+  });
+  try {
+    return await Promise.race([job, late]);
+  } finally {
+    clearTimeout(timer);
+    if (stopped) stop.removeEventListener("abort", stopped);
+  }
+}
+
+export const libraryWait = (engine) => engine.libraryWaitMs ?? LIBRARY_WAIT_MS;
+
 export async function proxy(context, route, { text = false, timeout = null, offline = VIDEO_OFFLINE } = {}) {
   const { engine, req, res } = context;
   const hub = engine.config.hub;
@@ -87,7 +127,8 @@ export async function proxy(context, route, { text = false, timeout = null, offl
   const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
   for (const name of PROXY_HEADERS) {
     const value = response.headers.get(name);
-    if (value) headers[name] = value;
+    // fetch decodes a gzipped body but keeps its compressed length.
+    if (value && !(name === "content-length" && response.headers.get("content-encoding"))) headers[name] = value;
   }
   res.writeHead(response.status, headers);
   if (!response.body || req.method === "HEAD") {
@@ -213,22 +254,26 @@ export async function replicaLibrary(context, volume, known, stop = null, fromSa
   let value;
   if (fromSaved && cached) value = { ...cached, saved: true };
   else try {
-    const answer = await forward(
-      engine,
-      `/v1/video/library?${new URLSearchParams({ volume, ...(cached?.version ? { version: cached.version } : {}) })}`,
-      undefined,
-      undefined,
-      stop,
-    );
+    const read = async (signal, ms) => {
+      const ask = (version) => forward(engine, `/v1/video/library?${new URLSearchParams({ volume, ...(version ? { version } : {}) })}`, undefined, ms, signal);
+      const answer = await ask(cached?.version);
+      const fresh = answer.unchanged && cached
+        ? { ...cached, indexing: answer.indexing, matching: answer.matching, tmdb: answer.tmdb }
+        : answer.unchanged
+          ? await ask(null)
+          : answer;
+      engine.videoDownloads?.pruneLibrary(volume, fresh);
+      if (!fresh.unchanged) {
+        s.db.prepare("INSERT OR REPLACE INTO remote_views(key,value,used) VALUES(?,?,?)").run(key, JSON.stringify(fresh), Date.now());
+        s.db.exec("DELETE FROM remote_views WHERE key NOT IN (SELECT key FROM remote_views ORDER BY used DESC LIMIT 64)");
+      }
+      return fresh;
+    };
+    const answer = await sharedHubRead(engine, key, read, { wait: libraryWait(engine), stop });
     if (stop?.aborted) throw stop.reason;
-    if (answer.unchanged && cached) value = { ...cached, indexing: answer.indexing, matching: answer.matching, tmdb: answer.tmdb };
-    else if (answer.unchanged) value = await forward(engine, `/v1/video/library?${new URLSearchParams({ volume })}`, undefined, undefined, stop);
-    else value = answer;
-    engine.videoDownloads?.pruneLibrary(volume, value);
-    if (!value.unchanged) {
-      s.db.prepare("INSERT OR REPLACE INTO remote_views(key,value,used) VALUES(?,?,?)").run(key, JSON.stringify(value), Date.now());
-      s.db.exec("DELETE FROM remote_views WHERE key NOT IN (SELECT key FROM remote_views ORDER BY used DESC LIMIT 64)");
-    }
+    // Slow is not away: the saved copy is answered as saved, never offline; with none the caller falls back as offline.
+    if (answer === STILL_READING && !cached) fail(VIDEO_OFFLINE, 503);
+    value = answer === STILL_READING ? { ...cached, saved: true } : answer;
   } catch (error) {
     const downloaded = error.status === 503 && !cached ? engine.videoDownloads?.offlineLibrary(volume) : null;
     if (error.status !== 503 || !(cached || downloaded)) throw error;
@@ -244,6 +289,7 @@ export async function replicaLibrary(context, volume, known, stop = null, fromSa
       tmdb: value.tmdb,
       unchanged: true,
       ...(value.offline ? { offline: true } : {}),
+      ...(value.saved ? { saved: true } : {}),
     };
   return value;
 }

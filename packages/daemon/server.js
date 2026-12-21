@@ -49,6 +49,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { pipeline } from "node:stream/promises";
 import { scanFile, zipStream } from "./zip.js";
 import {
@@ -104,6 +105,9 @@ async function body(req, limit = 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 const LAST_SEEN_REFRESH_MS = 30000;
+// JSON past this size goes gzipped to a remote client that accepts it: a Movies & TV library is megabytes of repeated keys over a tailnet link.
+const GZIP_MIN_BYTES = 1024;
+const acceptsGzip = (value) => /\bgzip\b(?!\s*;\s*q=0(?:\.0+)?(?![.\d]))/i.test(value || "");
 const sameOrigin = (a, b) => {
   try {
     return new URL(a).origin === new URL(b).origin;
@@ -487,12 +491,19 @@ export async function start(home, options = {}) {
   };
   const server = http.createServer(async (req, res) => {
     const send = (status, data) => {
-      res.writeHead(status, {
+      const headers = {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-      });
-      res.end(JSON.stringify(data));
+      };
+      const body = JSON.stringify(data);
+      const peer = req.socket.remoteAddress?.replace(/^::ffff:/, "");
+      if (req.method !== "HEAD" && body.length >= GZIP_MIN_BYTES && !["127.0.0.1", "::1"].includes(peer) && acceptsGzip(req.headers["accept-encoding"])) {
+        res.writeHead(status, { ...headers, "Content-Encoding": "gzip", Vary: "Accept-Encoding" });
+        return void res.end(zlib.gzipSync(body, { level: 1 }));
+      }
+      res.writeHead(status, headers);
+      res.end(body);
     };
     try {
       const remote = req.socket.remoteAddress?.replace(/^::ffff:/, "");
