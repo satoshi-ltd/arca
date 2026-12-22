@@ -9,19 +9,19 @@ export function historyEmpty({ offline, filter, hasFolder }) {
     return {
       icon: "conflict",
       title: "No conflicts",
-      text: "Clear Conflicts to see every change.",
+      text: "Nothing needs your decision.",
     };
   if (filter === "deleted")
     return {
       icon: "trash",
       title: "No deleted files",
-      text: "Clear Deleted to see every change.",
+      text: "No file has been deleted here.",
     };
   if (hasFolder)
     return {
       icon: "history",
       title: "No changes in this folder",
-      text: "Set Shared folder to All to see every change.",
+      text: "Nothing has changed here yet.",
     };
   return {
     icon: "arca",

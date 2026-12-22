@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.47";
+const APP_VERSION = "0.10.48";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -3463,7 +3463,7 @@ function currentFileRev() {
 function fileHistorySummary() {
   const current = historyVersions[0];
   if (current && !current.created)
-    return `<div class="file-history-summary"><p class="hint">Local copy · ${bytes(current.size)} · hub history unavailable</p></div>`;
+    return `<div class="file-history-summary"><p class="hint">Local copy · ${bytes(current.size)} · ${historyOffline ? "hub history unavailable" : "waiting to sync"}</p></div>`;
   const available = current && !current.deleted;
   const hero =
     available && current.hash && previewKind(historyPath) !== "none" && previewKind(historyPath) !== "audio"
@@ -9576,7 +9576,7 @@ async function renderHistory(
       section(
         "File versions",
         historyVersions.length
-          ? `<div class="history-group">${historyVersions.map((v, index) => `<div class="history-row file-version-row">${rowPreview({ ...v, volume: historyVolume, path: historyPath }, v.deleted ? "trash-2" : "git-commit-horizontal", true)}<div><strong>${date(v.created)}</strong><p>${v.deleted ? "Deleted file" : bytes(v.size)} · ${escape(authorName(v.author))}</p></div><span class="mono revision">rev ${v.rev}</span><div class="row-actions">${index === 0 ? (v.deleted ? pill("Deleted", "id", "trash-2") : pill("Current", "id", "check")) : v.deleted ? "" : button("Restore", "restore", String(v.rev), "ghost small-button", "undo-2", v.kept === false ? "Cleanup removed this version’s content" : "")}</div></div>`).join("")}</div>`
+          ? `<div class="history-group">${historyVersions.map((v, index) => `<div class="history-row file-version-row">${rowPreview({ ...v, volume: historyVolume, path: historyPath }, v.deleted ? "trash-2" : "git-commit-horizontal", true)}<div><strong>${v.created ? date(v.created) : "This device"}</strong><p>${v.deleted ? "Deleted file" : bytes(v.size)} · ${v.created ? escape(authorName(v.author)) : "Local copy"}</p></div><span class="mono revision">${v.created ? `rev ${v.rev}` : ""}</span><div class="row-actions">${index === 0 ? (v.deleted ? pill("Deleted", "id", "trash-2") : pill("Current", "id", "check")) : v.deleted ? "" : button("Restore", "restore", String(v.rev), "ghost small-button", "undo-2", v.kept === false ? "Cleanup removed this version’s content" : "")}</div></div>`).join("")}</div>`
           : data.offline
             ? empty(
                 "No saved versions for this file",
@@ -10596,7 +10596,7 @@ function bindDialog(dialog) {
           return;
         }
         if (submission.detached) {
-          if (complete === undefined && ready)
+          if (complete !== false && ready)
             void background(() => render({ refreshStatus: true }));
           return;
         }
@@ -11077,8 +11077,9 @@ async function reviewConflict(item) {
       `/v1/history?volume=${encodeURIComponent(item.volume)}&path=${encodeURIComponent(conflictPath)}&limit=1`,
     ),
   ]);
-  const original = originalData.versions[0],
-    conflict = conflictData.versions[0];
+  const accepted = (data) => (data.offline ? data.versions[0] : data.versions.find((v) => v.created));
+  const original = accepted(originalData),
+    conflict = accepted(conflictData);
   if (conflict?.resolved)
     throw new Error("This conflict is already resolved. Refresh History.");
   if (!original || !conflict || conflict.deleted)
@@ -11561,17 +11562,22 @@ async function handle(name, id, control) {
         "pencil",
       ) + textField("Filename", "name", target.path.split("/").at(-1)),
       failing("Could not rename file", async (form) => {
+        let renamed;
         try {
-          await api("/v1/rename-file", { ...target, name: form.get("name") });
+          renamed = await api("/v1/rename-file", { ...target, name: form.get("name") });
         } catch (error) {
           if (refusedName(error)) return false;
           throw error;
         }
-        view = "folders";
-        detailId = target.volume;
-        historyPath = null;
-        fileOriginFolder = null;
-        notice("File renamed.");
+        if (view !== "history" || historyVolume !== target.volume || historyPath !== target.path) return;
+        historyPath = renamed.path;
+        fileRevision = Number.isSafeInteger(renamed.rev) ? { volume: target.volume, path: renamed.path, rev: renamed.rev } : null;
+        window.history.replaceState(null, "", routeURL());
+        return async () => {
+          await closeDialog();
+          await render({ refreshStatus: true });
+          if (historyPath === renamed.path) $(".file-actions-menu summary")?.focus();
+        };
       }),
       "Rename",
     );
@@ -11653,7 +11659,7 @@ async function handle(name, id, control) {
           .filter(Boolean)
           .map(
             (r, i) =>
-              `<div class="restore-version">${icon("git-commit-horizontal")}<div><strong>rev ${r.rev} · ${i === 0 ? "restoring" : "current"}</strong><p>${date(r.created)} · ${r.deleted ? "Deleted" : bytes(r.size)}</p></div>${r.hash ? `<span class="mono" data-tooltip="${escape(r.hash)}">sha ${escape(r.hash.slice(0, 4))}…${escape(r.hash.slice(-4))}</span>` : ""}</div>`,
+              `<div class="restore-version">${icon("git-commit-horizontal")}<div><strong>${r.created ? `rev ${r.rev}` : "This device"} · ${i === 0 ? "restoring" : "current"}</strong><p>${r.created ? date(r.created) : "Local copy"} · ${r.deleted ? "Deleted" : bytes(r.size)}</p></div>${r.hash ? `<span class="mono" data-tooltip="${escape(r.hash)}">sha ${escape(r.hash.slice(0, 4))}…${escape(r.hash.slice(-4))}</span>` : ""}</div>`,
           )
           .join("")}</div>`,
       async () => {
@@ -13344,6 +13350,12 @@ window.addEventListener("blur", () => {
 let polling = false,
   pollAgain = false,
   lastStatusPoll = 0;
+async function localRowAccepted() {
+  if (view !== "history" || !historyPath || !historyVersions[0] || historyVersions[0].created) return false;
+  const query = new URLSearchParams({ volume: historyVolume, path: historyPath, limit: "1" });
+  const { versions } = await api(`/v1/history?${query}`);
+  return !!versions[0]?.created;
+}
 async function pollStatus(force = false) {
   if (!ready) return;
   if (polling) {
@@ -13364,6 +13376,7 @@ async function pollStatus(force = false) {
   try {
     const old = lastSignature;
     const signature = await refresh(false);
+    const accepted = await localRowAccepted().catch(() => false);
     // Background reads must neither swallow clicks nor replace a newer view.
     if (
       !busy &&
@@ -13376,8 +13389,7 @@ async function pollStatus(force = false) {
         "input, textarea, [contenteditable=true]",
       ) &&
       serial === renderSerial &&
-      ["folders", "devices"].includes(view) &&
-      old !== signature &&
+      (accepted || (["folders", "devices"].includes(view) && old !== signature)) &&
       !(view === "folders" && detailId && folderTab === "gallery")
     ) {
       const positions = [...document.querySelectorAll("#content, #content *")]
@@ -13404,6 +13416,7 @@ async function pollStatus(force = false) {
       const focused = document.activeElement;
       const focusAction = focused?.dataset.action;
       const focusId = focused?.dataset.id;
+      const onFileMenu = !!focused?.matches(".file-actions-menu summary");
       await render();
       if (serial + 1 === renderSerial) {
         for (const position of positions) {
@@ -13423,6 +13436,7 @@ async function pollStatus(force = false) {
                 el.dataset.action === focusAction && el.dataset.id === focusId,
             )
             ?.focus({ preventScroll: true });
+        else if (onFileMenu) $(".file-actions-menu summary")?.focus({ preventScroll: true });
       }
       lastSignature = signature;
     }

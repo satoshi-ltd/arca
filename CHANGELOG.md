@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.48 — 2026-12-22
+
+- Desktop and web: renaming a file keeps you on its page, with the new name and its versions, instead of dropping you at the folder's root. On a replica the page shows the local copy until the hub receives the new name.
+- Phone: a filtered History with nothing to show says so in desktop's words and offers Show all changes.
+- Phone: Recent titles each change with the file's name and puts its folder in the caption, as History does. On the Fold, Recent and File versions line up in columns.
+- Phone: Back on a file names the place it returns to: Folder, Folders, Devices, History or Settings.
+- Phone: deep in a folder, the breadcrumb opens on the folder you are in.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.47 — 2026-12-22
 
 - Podcasts: on desktop and web an episode has Back 15 seconds and Forward 30 seconds in the player, and only the show's name is a link, with the date as plain text. The phone marks the episodes played to the end.

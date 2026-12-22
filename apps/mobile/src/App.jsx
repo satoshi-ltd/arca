@@ -87,7 +87,7 @@ import {
   scopedActivity,
   historyFolderIds,
 } from "../../../packages/core/scoped-activity.js";
-import { enterKind, screenDepth } from "./screen-depth.js";
+import { detailBack, enterKind, screenDepth } from "./screen-depth.js";
 import {
   KeyboardPane,
   Reveal,
@@ -3100,13 +3100,7 @@ export default function App() {
                       <View style={s.headerBack}>
                       <Button
                         ghost
-                        label={
-                          historyDetail && sheet.originEntry
-                            ? "Folder"
-                            : view === "Folders"
-                              ? "Folder"
-                              : "History"
-                        }
+                        label={detailBack(view, !!folder)}
                         icon="back"
                         onPress={() => {
                           historyRequest.current++;
@@ -4099,6 +4093,18 @@ export default function App() {
                                 filter: historyFilter,
                                 hasFolder: !!historyVolume,
                               })}
+                              action={
+                                (historyFilter !== "revisions" || !!historyVolume) && (
+                                  <Button
+                                    label="Show all changes"
+                                    icon="history"
+                                    onPress={() => {
+                                      setHistoryVolume("");
+                                      setHistoryFilter("revisions");
+                                    }}
+                                  />
+                                )
+                              }
                             />
                           ))
                         )}

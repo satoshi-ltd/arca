@@ -9,4 +9,6 @@ export function screenDepth({ onboarding, step, detail, inFolder, musicLevel, vi
   return 1 + (directory ? directory.split("/").length : 0);
 }
 
+export const detailBack = (view, inFolder) => (view === "Folders" && inFolder ? "Folder" : view);
+
 export const enterKind = (depth, last) => (depth > last ? "forward" : depth < last ? "back" : "fade");

@@ -43,3 +43,36 @@ test("on the Fold, opening a show or album beside its list keeps the list mounte
   assert.ok(key.includes("musicAt ? musicAt.level + 1 : musicRoute.length"));
   assert.ok(key.includes("musicAt ? musicRoute[musicAt.level] : musicRoute.at(-1)"));
 });
+
+test("Back on a file names the place it returns to", async () => {
+  const { detailBack } = await import("../apps/mobile/src/screen-depth.js");
+  assert.equal(detailBack("Folders", true), "Folder");
+  assert.equal(detailBack("Folders", false), "Folders", "a file opened from Search over the Folders list");
+  for (const tab of ["Devices", "History", "Settings"]) {
+    assert.equal(detailBack(tab, false), tab);
+    assert.equal(detailBack(tab, true), tab, `${tab} is what shows, whatever folder waits behind it`);
+  }
+  const app = fs.readFileSync(new URL("../apps/mobile/src/App.jsx", import.meta.url), "utf8");
+  assert.match(app, /label=\{detailBack\(view, !!folder\)\}\s+icon="back"/);
+});
+
+test("the breadcrumb opens on its last crumb", () => {
+  const components = fs.readFileSync(new URL("../apps/mobile/src/components.jsx", import.meta.url), "utf8");
+  const crumbs = components.slice(components.indexOf("export function Breadcrumbs("), components.indexOf("const AnimatedSafeArea"));
+  assert.match(crumbs, /const toEnd = \(\) => strip\.current\?\.scrollToEnd\(\{ animated: false \}\);/);
+  assert.match(crumbs, /<ScrollView\s+ref=\{strip\}[\s\S]*?onLayout=\{toEnd\}\s+onContentSizeChange=\{toEnd\}/);
+});
+
+test("Recent titles a change with the file's name, versions line up on the Fold, and a filtered History offers everything", () => {
+  const read = (name) => fs.readFileSync(new URL(`../apps/mobile/src/${name}`, import.meta.url), "utf8");
+  const recent = read("FolderRecent.jsx");
+  assert.match(recent, /\{historyPath\(row\.path\)\.name\}/);
+  assert.match(recent, /\{!!historyPath\(row\.path\)\.dir && `\$\{historyPath\(row\.path\)\.dir\} · `\}\s+\{historyCaption\(/);
+  const versions = read("FileHistory.jsx");
+  assert.match(versions, /style=\{\[s\.mono, s\.historyRevision\]\}>rev \{row\.rev\}<\/Text>\}\s+\{\(wide \|\| row\.rev === target\.currentRev \|\| restorable\(row\)\) && \(\s+<View style=\{wide && s\.versionAction\}>/);
+  assert.match(read("theme.js"), /versionAction: \{ width: Math\.ceil\(128 \* fontScale \* textScale\), flexShrink: 0, alignItems: "flex-end" \}/);
+  assert.match(
+    read("App.jsx"),
+    /action=\{\s+\(historyFilter !== "revisions" \|\| !!historyVolume\) && \(\s+<Button\s+label="Show all changes"\s+icon="history"\s+onPress=\{\(\) => \{\s+setHistoryVolume\(""\);\s+setHistoryFilter\("revisions"\);/,
+  );
+});

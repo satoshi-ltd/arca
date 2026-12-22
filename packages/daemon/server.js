@@ -1759,15 +1759,16 @@ export async function start(home, options = {}) {
               return { versions: [], next: null, truncated: true };
             return { versions: local ? [local] : [], localOnly: true, next: null };
           });
+          const newest = view.versions?.[0];
+          const unsent = local && !local.deleted && !local.directory && (!newest || (!!newest.deleted && local.rev >= newest.rev));
           if (
-            view.offline &&
             local &&
             !url.searchParams.has("before") &&
-            !(view.versions?.[0]?.rev >= local.rev)
+            (unsent || (view.offline && !(newest?.rev >= local.rev)))
           )
             view.versions = [
               local,
-              ...(view.versions || []).filter((row) => row.rev !== local.rev),
+              ...(view.versions || []).filter((row) => row.rev !== local.rev || !!row.deleted !== !!local.deleted),
             ];
           if (local && !local.deleted && !local.directory)
             view.local = { rev: local.rev, hash: local.hash, size: local.size };

@@ -968,6 +968,8 @@ export function Scrub({ position, duration, seek, near, onActive, onDragging, ac
 
 export function Breadcrumbs({ name, directory, onChange }) {
   const { s, c } = useDesign();
+  const strip = useRef(null);
+  const toEnd = () => strip.current?.scrollToEnd({ animated: false });
   const parts = directory.split("/").filter(Boolean);
   const crumbs = [
     { label: name, path: "" },
@@ -978,8 +980,11 @@ export function Breadcrumbs({ name, directory, onChange }) {
   ];
   return (
     <ScrollView
+      ref={strip}
       horizontal
       showsHorizontalScrollIndicator={false}
+      onLayout={toEnd}
+      onContentSizeChange={toEnd}
       contentContainerStyle={s.breadcrumb}
     >
       <Icon name="folders" size={12} color={c.mute} />

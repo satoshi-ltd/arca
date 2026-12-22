@@ -1582,6 +1582,7 @@ export function styles(
     historyFolder: { width: 110 },
     historyRevision: { width: Math.ceil(92 * fontScale * textScale), flexShrink: 0 },
     historyDate: { width: Math.ceil(90 * fontScale * textScale), flexShrink: 0, fontVariant: ["tabular-nums"] },
+    versionAction: { width: Math.ceil(128 * fontScale * textScale), flexShrink: 0, alignItems: "flex-end" },
     tabularTime: { fontVariant: ["tabular-nums"] },
     fileMenuOverlay: {
       ...StyleSheet.absoluteFill,

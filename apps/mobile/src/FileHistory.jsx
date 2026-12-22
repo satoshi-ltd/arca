@@ -136,19 +136,23 @@ export function FileHistory({
                               : ""}
                         </Text>
                       </View>
-                      {wide && <Text style={s.mono}>rev {row.rev}</Text>}
-                      {row.rev === target.currentRev ? (
-                        <Badge>Current</Badge>
-                      ) : (
-                        restorable(row) && (
-                          <Button
-                            ghost
-                            label="Restore"
-                            icon="restore"
-                            disabled={locked || !reachable}
-                            onPress={() => restore(row)}
-                          />
-                        )
+                      {wide && <Text numberOfLines={1} style={[s.mono, s.historyRevision]}>rev {row.rev}</Text>}
+                      {(wide || row.rev === target.currentRev || restorable(row)) && (
+                        <View style={wide && s.versionAction}>
+                          {row.rev === target.currentRev ? (
+                            <Badge>Current</Badge>
+                          ) : (
+                            restorable(row) && (
+                              <Button
+                                ghost
+                                label="Restore"
+                                icon="restore"
+                                disabled={locked || !reachable}
+                                onPress={() => restore(row)}
+                              />
+                            )
+                          )}
+                        </View>
                       )}
                     </View>
                   </View>

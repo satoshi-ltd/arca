@@ -210,6 +210,7 @@ test("History explains why it is empty, on desktop and on the phone", async () =
     const desktopState = run(filter, volume);
     const phoneState = historyEmpty({ offline: false, filter, hasFolder });
     assert.equal(phoneState.title, desktopState.heading, `${filter}/${volume} title`);
+    assert.equal(phoneState.text, desktopState.text, `${filter}/${volume} line`);
   }
   const phoneSource = (file) => fs.readFileSync(path.join(root, "apps", "mobile", "src", file), "utf8");
   assert.ok(phoneSource("library-states.js").includes('"Photos added to this folder appear here."'));

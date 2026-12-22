@@ -138,7 +138,7 @@ test("the scrub starts over on a new track and never leaves the film controls he
 
 test("breadcrumbs keep the scroll row they had: slop there would be clipped", () => {
   const components = read("components.jsx");
-  assert.match(components, /<ScrollView\s+horizontal\s+showsHorizontalScrollIndicator=\{false\}\s+contentContainerStyle=\{s\.breadcrumb\}\s*>/);
+  assert.match(components, /<ScrollView\s+ref=\{strip\}\s+horizontal\s+showsHorizontalScrollIndicator=\{false\}\s+onLayout=\{toEnd\}\s+onContentSizeChange=\{toEnd\}\s+contentContainerStyle=\{s\.breadcrumb\}\s*>/);
   assert.doesNotMatch(components, /accessibilityLabel=\{`Open \$\{crumb\.label\}`\}\s+hitSlop/);
 });
 

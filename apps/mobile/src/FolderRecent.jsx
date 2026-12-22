@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "./Text";
 import { EmptyState, HistoryGlyph, Icon, OfflineEmpty, OfflineNote, useDesign } from "./components";
-import { historyCaption } from "./home-data";
+import { historyCaption, historyPath } from "./home-data";
 import { bytes } from "./format";
 import { offlineHistory } from "./history-empty.js";
 import { recentWhen } from "./history-days.js";
@@ -99,20 +99,21 @@ export function FolderRecent({
               <HistoryGlyph row={row} />
               <View style={[s.flex, s.stack]}>
                 <Text
-                  numberOfLines={wide ? 1 : undefined}
+                  numberOfLines={1}
                   style={[s.rowTitle, row.deleted && s.deletedFile]}
                 >
-                  {row.path}
+                  {historyPath(row.path).name}
                 </Text>
                 <Text style={s.caption}>
+                  {!!historyPath(row.path).dir && `${historyPath(row.path).dir} · `}
                   {historyCaption(row, bytes(row.size))}
                   {!wide && !!row.created && (
                     <Text style={s.tabularTime}>{` · ${recentWhen(row.created)}`}</Text>
                   )}
                 </Text>
               </View>
-              {wide && <Text style={s.mono}>rev {row.rev}</Text>}
-              {wide && <Text style={s.caption}>{date(row.created)}</Text>}
+              {wide && <Text numberOfLines={1} style={[s.mono, s.historyRevision]}>rev {row.rev}</Text>}
+              {wide && <Text style={[s.caption, s.historyDate]}>{date(row.created)}</Text>}
               <Icon name="chevron" color={c.mute} />
             </Pressable>
           ))}

@@ -1282,3 +1282,110 @@ test("Erase names exactly what to type and says when the text does not match yet
   await until(() => casa.q('#dialog[open] [name="confirmedName"]'));
   assert.equal(casa.q(`#dialog label[for="${casa.q('#dialog [name="confirmedName"]').id}"]`).textContent, "Type “casa” to confirm");
 });
+
+test("a file the hub does not know yet lists its local copy without an invented author, date or revision", async (t) => {
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    hash: historyHash,
+    answers: { "/v1/history": () => ({ versions: [{ path: "notes/brief.md", rev: 0, hash: "h", size: 2048, deleted: 0 }], next: null }) },
+  });
+  await until(() => ui.q(".file-version-row"));
+  assert.equal(ui.q(".file-version-row strong").textContent, "This device");
+  assert.match(ui.q(".file-version-row p").textContent, / · Local copy$/);
+  assert.equal(ui.q(".file-version-row .revision").textContent, "");
+  assert.ok(ui.q('.file-actions-menu [data-action="rename-file"]'));
+  assert.match(ui.q(".file-history-summary").textContent, /waiting to sync$/);
+});
+
+test("the renamed page reads itself again once the hub accepts the file, so the next rename sends its new revision", async (t) => {
+  let accepted = false;
+  const row = () => ({ path: "notes/new.md", hash: "h", size: 2048, deleted: 0, ...(accepted ? { rev: 12, created: "2026-12-01T10:00:00.000Z", author: "hub" } : { rev: 0 }) });
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    hash: "#/history?volume=docs&path=notes%2Fnew.md",
+    answers: { "/v1/history": () => ({ versions: [row()], next: null }), "/v1/rename-file": () => ({ path: "notes/newer.md" }) },
+    expose: "window.__pollStatus = pollStatus;",
+  });
+  await until(() => /waiting to sync/.test(ui.q(".file-history-summary")?.textContent || ""));
+  const page = ui.q(".file-version-row");
+  await ui.w.__pollStatus(true);
+  assert.equal(ui.q(".file-version-row"), page, "nothing repaints while it waits");
+  ui.q(".file-actions-menu summary").focus();
+  accepted = true;
+  await ui.w.__pollStatus(true);
+  assert.equal(ui.q(".file-version-row .revision").textContent, "rev 12");
+  assert.equal(ui.w.document.activeElement, ui.q(".file-actions-menu summary"));
+  ui.q('[data-action="rename-file"]').click();
+  await until(() => ui.q('#dialog[open] [name="name"]'));
+  ui.q("#submit-dialog").click();
+  await until(() => ui.calls.some(([route]) => route === "/v1/rename-file"));
+  assert.equal(ui.calls.find(([route]) => route === "/v1/rename-file")[1].rev, 12);
+});
+
+test("restoring under a local row the hub has not accepted names it as this device's copy", async (t) => {
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    hash: historyHash,
+    answers: { "/v1/history": () => ({ versions: [{ path: "notes/brief.md", rev: 9, hash: "h", size: 2048, deleted: 0 }, ...fileVersions()], next: null }) },
+  });
+  await until(() => ui.q('.file-version-row [data-action="restore"]'));
+  ui.q('.file-version-row [data-action="restore"]').click();
+  await until(() => ui.q("#dialog[open] .restore-versions"));
+  assert.equal(ui.qa(".restore-version strong")[1].textContent, "This device · current");
+  assert.match(ui.qa(".restore-version p")[1].textContent, /^Local copy · /);
+});
+
+test("a conflict review offers only versions the hub accepted, not a local copy waiting to sync", async (t) => {
+  const created = "2026-12-01T10:00:00.000Z";
+  const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+    answers: {
+      "/v1/history": ({ route }) =>
+        route.includes("conflict-")
+          ? { versions: [{ path: "a.md.conflict-fold-1", rev: 5, hash: "c", size: 4, deleted: 0, created, author: "hub" }] }
+          : { versions: [{ path: "a.md", rev: 7, hash: "l", size: 4, deleted: 0 }, { path: "a.md", rev: 7, hash: null, size: 0, deleted: 1, created, author: "hub" }] },
+    },
+  });
+  await until(() => ui.q(".folder-card"));
+  const control = ui.w.document.createElement("button");
+  control.dataset.action = "review-conflict";
+  control.dataset.id = JSON.stringify({ volume: "docs", path: "a.md.conflict-fold-1" });
+  ui.w.document.body.append(control);
+  control.click();
+  await until(() => ui.q("#dialog[open] .conflict-options"));
+  assert.equal(ui.q('.conflict-options [value="original"]').disabled, true);
+  assert.equal(ui.q('.conflict-options [value="conflict"]').checked, true);
+});
+
+test("a rename that finishes after its dialog was dismissed still moves the page, and never pulls back someone who left", async (t) => {
+  let release;
+  const paths = [];
+  const start = async () => {
+    const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }]), {
+      hash: historyHash,
+      answers: {
+        "/v1/history": (args) => {
+          paths.push(new URLSearchParams(args.route.split("?")[1]).get("path"));
+          return { versions: fileVersions(), next: null };
+        },
+        "/v1/rename-file": () => new Promise((resolve) => (release = () => resolve({ path: "notes/new.md" }))),
+      },
+    });
+    await until(() => ui.q('[data-action="rename-file"]'));
+    ui.q('[data-action="rename-file"]').click();
+    await until(() => ui.q('#dialog[open] [name="name"]'));
+    ui.q('#dialog [name="name"]').value = "new.md";
+    release = null;
+    ui.q("#submit-dialog").click();
+    await until(() => release);
+    ui.q("#cancel-dialog").click();
+    await until(() => !ui.q("#dialog").open);
+    return ui;
+  };
+  const stayed = await start();
+  release();
+  await until(() => stayed.q(".file-detail-head h1")?.textContent === "new.md");
+  assert.equal(paths.at(-1), "notes/new.md");
+  const left = await start();
+  left.q('[data-action="history-back"]').click();
+  await until(() => !left.q(".file-detail-head"));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(left.q(".file-detail-head"), null);
+});

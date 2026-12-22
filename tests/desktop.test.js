@@ -3140,11 +3140,7 @@ test("share web routes survive reload and history navigation; hub edits use real
     "content",
   );
   assert.equal(fs.existsSync(path.join(v.path, "rename-me.txt")), false);
-  await until(
-    () =>
-      rq("#folder-copies") &&
-      !rq("#folder-copies").textContent.includes("Checking"),
-  );
+  await until(() => rq(".file-detail-head h1")?.textContent === "renamed-file.txt" && renameIdle());
   await request("/v1/unselect", { id: v.id });
   const catalog = await open(`#/folders/${v.id}`);
   await until(() =>
@@ -7255,11 +7251,12 @@ test("file rename and delete send the newest known revision when saved history i
     { volume: v.id, path: "note.txt", rev: current.rev, name: "renamed.txt" },
   ]);
   assert.ok(fs.existsSync(path.join(v.path, "renamed.txt")));
-  assert.match(q("#notice").textContent, /File renamed/);
   const renamed = daemon.engine.store.current(v.id, "renamed.txt");
-  await until(() => row("renamed.txt") && idle());
-  row("renamed.txt").click();
-  await until(() => q('.file-actions-menu [data-action="delete-file"]') && idle());
+  await until(() => q(".file-detail-head h1")?.textContent === "renamed.txt" && w.document.activeElement === q(".file-actions-menu summary") && idle());
+  assert.equal(q(".detail-side .path").textContent, "renamed.txt");
+  assert.equal(q("#notice")?.textContent.trim() || "", "", "the new name is the confirmation");
+  assert.equal(new URLSearchParams(w.location.hash.split("?")[1]).get("path"), "renamed.txt");
+  assert.equal(q(".file-detail-head .back").textContent.trim(), "Folder", "Back still returns to the folder");
   q('.file-actions-menu [data-action="delete-file"]').click();
   await until(() => q("#dialog").open);
   q("#dialog-form").dispatchEvent(new w.Event("submit", { cancelable: true }));

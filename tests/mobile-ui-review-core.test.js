@@ -53,7 +53,7 @@ test("a narrow Recent row ends with the time today and the short date otherwise"
   assert.equal(recentWhen(new Date(2026, 8, 30, 9, 12).toISOString(), now), "Sep 30");
   const recent = read("FolderRecent.jsx");
   assert.match(recent, /\{historyCaption\(row, bytes\(row\.size\)\)\}\s+\{!wide && !!row\.created && \(\s+<Text style=\{s\.tabularTime\}>\{` · \$\{recentWhen\(row\.created\)\}`\}<\/Text>/);
-  assert.match(recent, /\{wide && <Text style=\{s\.caption\}>\{date\(row\.created\)\}<\/Text>\}/, "wide rows keep their date column");
+  assert.match(recent, /\{wide && <Text numberOfLines=\{1\} style=\{\[s\.mono, s\.historyRevision\]\}>rev \{row\.rev\}<\/Text>\}\s+\{wide && <Text style=\{\[s\.caption, s\.historyDate\]\}>\{date\(row\.created\)\}<\/Text>\}/, "wide rows use History's columns");
 });
 
 test("a pending disconnect offers Disconnect anyway behind a confirmation in the hub's sheet", () => {

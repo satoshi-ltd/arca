@@ -1143,6 +1143,14 @@
   padding: 0 16px;
   color: var(--m-mute);
 }
+.m-breadcrumb.m-end {
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.m-breadcrumb.m-end > * {
+  flex: none;
+}
 .m-crumb {
   color: var(--m-accent);
 }
