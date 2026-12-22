@@ -38,6 +38,17 @@ const retired = [
   "A replica",
   "Select…",
   "Connect to view recent revisions",
+  "Local destination",
+  "New destination",
+  "Folder root",
+  "Backup location",
+  "Keep a full backup",
+  "Folder relocated",
+  "web sessions",
+  "Unknown free",
+  "Streaming from hub",
+  "showing your downloads",
+  "Allow HTTP on local network",
 ];
 
 test("the words the interface retired do not come back in the apps, the kit or the site", () => {
@@ -284,4 +295,37 @@ test("a conflict is a triangle-alert on desktop and phone, never a git-branch", 
   assert.equal(icons.conflict.length, 3);
   assert.match(read("apps", "mobile", "src", "Notice.jsx"), /"triangle-alert": "conflict"/);
   assert.match(read("apps", "desktop", "src", "app.js"), /conflict \? "triangle-alert" : "git-commit-horizontal"/);
+});
+
+const appSources = [
+  ...["app.js", "tray.js", "notice-contract.js", "index.html", "tray.html"].map((name) => `apps/desktop/src/${name}`),
+  ...fs.readdirSync(path.join(root, "packages/daemon")).filter((name) => name.endsWith(".js")).map((name) => `packages/daemon/${name}`),
+  ...fs.readdirSync(path.join(root, "apps/mobile/src")).filter((name) => /\.jsx?$/.test(name)).map((name) => `apps/mobile/src/${name}`),
+  "packages/cli/arca.js",
+  ...["ArcaNetworkModule.kt", "MusicRemote.kt", "SharedFiles.kt"].map((name) => `apps/mobile/modules/arca-network/android/src/main/java/expo/modules/arcanetwork/${name}`),
+];
+
+test("words a person reads use the typographic apostrophe", () => {
+  for (const file of appSources)
+    fs.readFileSync(path.join(root, file), "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (/^\s*(\/\/|\/?\*)/.test(line)) return;
+        assert.doesNotMatch(line, /[A-Za-z]'(?:s|t|re|ve|ll|d)\b/, `${file}:${index + 1}`);
+      });
+});
+
+test("a button that opens a dialog says so, and each Settings switch is called what its row is", () => {
+  const app = fs.readFileSync(path.join(root, "apps/desktop/src/app.js"), "utf8");
+  for (const label of ["Choose folders…", "Create shared folder…"]) assert.ok(app.split(`"${label}"`).length > 2, `${label} in the header and in Search`);
+  for (const [label, action] of [["Pair a device…", "invite"], ["Restore…", "restore"]]) assert.ok(app.includes(`button("${label}", "${action}"`), label);
+  assert.match(fs.readFileSync(path.join(root, "apps/mobile/src/FileHistory.jsx"), "utf8"), /label="Restore…"/);
+  const rows = [...app.matchAll(/setting\("([^"]+)", (?:"[^"]*"|`[^`]*`), toggleControl\("[^"]+", "([^"]+)"/g)].map(([, row, name]) => [row, name]);
+  assert.ok(rows.length >= 3, "System notifications, Allow HTTP connections and Full backup on this device");
+  for (const [row, name] of rows) assert.equal(name, row);
+  assert.match(app, /hub \? "Hub backup" : "Backup"/);
+  assert.equal(app.split('"Sign out all browsers?"').length, 2);
+  assert.ok(app.includes('"All browsers signed out."'));
+  for (const [call] of app.matchAll(/button\("Review", "folder-conflicts"[^\n]*?\)/g)) assert.match(call, /"triangle-alert"/);
+  assert.match(fs.readFileSync(path.join(root, "apps/mobile/src/App.jsx"), "utf8"), /find\(\(v\) => v\.id === historyVolume\)\?\.name \|\| "All folders"/);
 });

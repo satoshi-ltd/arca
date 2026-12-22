@@ -87,7 +87,7 @@ test("every list row shares one 44 dp lead slot and the two-line row height", ()
   assert.match(components, /<View style=\{s\.leadSlot\}>\{tile\}<\/View>/);
   assert.match(app, /s\.settingRow,\s+s\.settingRowTall,\s+s\.separator,\s+\(\(previewEntry/, "Files rows use the tall row");
   assert.match(app, /s\.settingRow,\s+s\.settingRowTall,\s+index > 0 && s\.separator,\s+s\.row,/, "History rows use the tall row");
-  assert.match(read("FolderRecent.jsx"), /\[s\.settingRow, s\.settingRowTall, s\.row, index > 0 && s\.separator\]/);
+  assert.match(read("FolderRecent.jsx"), /\[s\.settingRow, s\.settingRowTall, s\.row, index > 0 && s\.separator, pressed && s\.pressed\]/);
   assert.equal((app.match(/<View style=\{s\.leadSlot\}>/g) || []).length, 3, "Copies rows hold their icons in the slot");
 });
 
@@ -108,7 +108,7 @@ test("on the phone the folder and file headers put the actions on the back row",
   assert.match(app, /\{!stackedHeader && headerSync\}/);
   assert.match(app, /numberOfLines=\{wide \? undefined : 2\}/, "file titles take two lines");
   assert.match(components, /numberOfLines=\{wide \? undefined : 1\}\s+style=\{detail \? s\.detailTitle : s\.title\}/, "folder titles take one line");
-  assert.match(app, /subtitle=\{videoView \? unbroken\(videoSubtitle\) : folderSubtitle\}/, "subtitles wrap only at the dot");
+  assert.match(app, /const headerLine = videoView \? unbroken\(videoSubtitle\) : musicLine \? unbroken\(musicLine\) : folderSubtitle;[\s\S]+subtitle=\{headerLine\}/, "subtitles wrap only at the dot");
   assert.match(theme, /headerBack: \{ flexDirection: "row", alignItems: "center", justifyContent: "space-between"/);
 });
 
@@ -196,7 +196,7 @@ test("a screen's header actions are the small icon button 12 dp apart, while Bac
   const components = read("components.jsx");
   const header = app.slice(app.indexOf("const headerLead = ("), app.indexOf("const headerSync = ("));
   assert.match(header, /label="Open"\s+icon="external"\s+size="small"/, "Open is small");
-  assert.match(header, /hitSlop=\{8\}\s+style=\{\[\s+s\.button,\s+s\.smallIconButton,/, "the file ⋯ is the small icon button with its 48 dp reach");
+  assert.match(header, /hitSlop=\{8\}\s+style=\{\(\{ pressed \}\) => \[\s+s\.button,\s+s\.smallIconButton,/, "the file ⋯ is the small icon button with its 48 dp reach");
   assert.match(header, /<Button\s+iconOnly\s+size="small"\s+label="Folder actions"/);
   assert.match(header, /<Button\s+iconOnly\s+ghost\s+label="Search"/, "Search stays the quiet 48 dp button");
   assert.doesNotMatch(header, /<Button\s+iconOnly\s+ghost\s+size=/);

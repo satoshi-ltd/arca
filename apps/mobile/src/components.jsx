@@ -875,20 +875,20 @@ export function Toggle({
     }).start();
   }, [value]);
   return (
-    <View style={s.row}>
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={description}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      onPress={() => onChange(!value)}
+      style={({ pressed }) => [s.row, s.toggleRow, description && s.settingRowTall, pressed && s.pressed]}
+    >
       <View style={s.flex}>
         <Text style={s.heading}>{label}</Text>
         {description && <Text style={s.caption}>{description}</Text>}
       </View>
-      <Pressable
-        accessibilityRole="switch"
-        accessibilityLabel={label}
-        accessibilityState={{ checked: value, disabled }}
-        disabled={disabled}
-        hitSlop={touchSlop(Platform.OS, g.touchHeight, g.touchHeight)}
-        onPress={() => onChange(!value)}
-        style={[s.switchTarget, disabled && s.disabled]}
-      >
+      <View style={[s.switchTarget, disabled && s.disabled]}>
         <View style={s.switchTrack}>
           <Animated.View style={[s.switchFill, { opacity: slide }]} />
           <Animated.View
@@ -898,8 +898,8 @@ export function Toggle({
             ]}
           />
         </View>
-      </Pressable>
-    </View>
+      </View>
+    </Pressable>
   );
 }
 export function Scrub({ position, duration, seek, near, onActive, onDragging, accessibility, strip, track, fill, knob, times }) {
@@ -999,7 +999,7 @@ export function Breadcrumbs({ name, directory, onChange }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open ${crumb.label}`}
-              style={s.breadcrumbButton}
+              style={({ pressed }) => [s.breadcrumbButton, pressed && s.pressedFade]}
               onPress={() => onChange(crumb.path)}
             >
               <Text style={[s.caption, s.active]}>{crumb.label}</Text>
@@ -2061,7 +2061,7 @@ export function SegmentedControl({ options, value, onChange, scroll = false, fit
                 : { ...boxes, [option.value]: layout };
             })
           }
-          style={[s.segment, scroll && s.segmentScroll, fit && s.segmentFit, value === option.value && !box && s.segmentSelected]}
+          style={({ pressed }) => [s.segment, scroll && s.segmentScroll, fit && s.segmentFit, value === option.value && !box && s.segmentSelected, pressed && s.pressedFade]}
         >
           <Text
             numberOfLines={1}

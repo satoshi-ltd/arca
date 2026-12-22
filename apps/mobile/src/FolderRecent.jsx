@@ -94,7 +94,7 @@ export function FolderRecent({
               accessibilityRole="button"
               accessibilityLabel={`View history for ${row.path}`}
               onPress={() => open(row)}
-              style={[s.settingRow, s.settingRowTall, s.row, index > 0 && s.separator]}
+              style={({ pressed }) => [s.settingRow, s.settingRowTall, s.row, index > 0 && s.separator, pressed && s.pressed]}
             >
               <HistoryGlyph row={row} />
               <View style={[s.flex, s.stack]}>

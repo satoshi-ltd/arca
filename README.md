@@ -2,11 +2,11 @@
 
 A personal drive for your own devices: complete files on disk, bidirectional sync, version history and a hub you control. No external account, public relay or telemetry. Free and open source under the [GNU AGPL-3.0](LICENSE).
 
-**v0.10.48 · Phase 1 release.**
+**v0.10.49 · Phase 1 release.**
 
 ## How it works
 
-- The **hub** creates shared folders and owns their catalog and history. Every other device, a replica in the protocol, chooses its own local destinations and keeps complete copies of the folders it selects; edits synchronize in both directions and there are no placeholders. Phones are always replicas.
+- The **hub** creates shared folders and owns their catalog and history. Every other device, a replica in the protocol, chooses where its own folders live and keeps complete copies of the folders it selects; edits synchronize in both directions and there are no placeholders. Phones are always replicas.
 - **Web** administers the server it connects to, **Tauri** manages its local daemon and the **CLI** is auxiliary. Pairing never grants hub administration.
 - Pause, Stop syncing, hub Stop syncing here and hub Delete share are different operations; conflicts preserve both versions; history retention is per folder; full backup is optional and only for desktop and server replicas.
 - Phones add photo-library uploads to a complete two-way copy, and hub folders can be opened as a gallery or an audio library. Movies & TV folders are an exception: their originals stay on the hub, clients stream them, and desktop and phone apps offer separate offline downloads. Audio libraries can stream the same way: a desktop or server replica chooses at Start syncing, and Android phones stream the ones they start, downloading albums, artists, shows or tracks for offline listening.
@@ -64,7 +64,7 @@ docker compose up -d --build
 docker compose exec arca node packages/cli/arca.js web-code
 ```
 
-Open `http://localhost:17831` and follow the wizard: this machine, server access (paste the code), pairing for replicas, folder root. `ARCA_FILES` names the persistent files mount inside a custom container and `ARCA_PORT` the published port. Details: [fresh Docker server](SPEC.md#fresh-docker-server).
+Open `http://localhost:17831` and follow the wizard: this machine, server access (paste the code), pairing for replicas, default folder location. `ARCA_FILES` names the persistent files mount inside a custom container and `ARCA_PORT` the published port. Details: [fresh Docker server](SPEC.md#fresh-docker-server).
 
 ## Release
 

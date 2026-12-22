@@ -32,6 +32,7 @@ const sheet = (c) =>
     details: { maxHeight: 160 },
     trace: { color: c.mute, fontSize: g.touchCaptionFont, lineHeight: g.touchCaptionLine },
     actions: { flexDirection: "row", gap: sp[3] },
+    pressed: { opacity: 0.85 },
     toggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: sp[2], paddingVertical: sp[2] },
     button: {
       flexDirection: "row",
@@ -109,7 +110,7 @@ export class ErrorBoundary extends React.Component {
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          style={s.toggle}
+          style={({ pressed }) => [s.toggle, pressed && s.pressed]}
           onPress={() => this.setState({ open: !open })}
         >
           <Glyph name={open ? "chevron-down" : "chevron"} color={c.soft} />
@@ -125,7 +126,7 @@ export class ErrorBoundary extends React.Component {
         <View style={s.actions}>
           <Pressable
             accessibilityRole="button"
-            style={[s.button, s.primary]}
+            style={({ pressed }) => [s.button, s.primary, pressed && s.pressed]}
             onPress={this.reload}
           >
             <Text style={[s.label, s.primaryLabel]}>Reload</Text>
@@ -133,7 +134,7 @@ export class ErrorBoundary extends React.Component {
           {typeof native.copyText === "function" && (
             <Pressable
               accessibilityRole="button"
-              style={s.button}
+              style={({ pressed }) => [s.button, pressed && s.pressed]}
               onPress={() => this.copy(details)}
             >
               {copied === "Copied" && <Glyph name="check" color={c.ink} />}

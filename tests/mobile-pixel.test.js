@@ -236,14 +236,14 @@ test("the decided phone geometry: display headline, 64 dp Now playing header, fl
     assert.equal(styles.nowFrom.gap, undefined);
   }
   assert.doesNotMatch(css, /\.m-np-from \{[^}]*gap:/);
-  assert.match(read("NowPlayingPage.jsx"), /<View style=\{s\.nowHeader\} \{\.\.\.swipe\.panHandlers\}>\s+<Pressable accessibilityRole="button" accessibilityLabel="Close now playing" onPress=\{onClose\} style=\{s\.viewerIconButtonDark\}>[\s\S]+?<\/Pressable>\s+<View style=\{s\.nowFrom\}>\s+<Eyebrow>Playing from<\/Eyebrow>\s+<Text numberOfLines=\{1\} style=\{s\.rowTitle\}>[\s\S]+?<\/View>\s+\{!!state\?\.id && <SleepButton sleep=\{sleep\} podcast=\{podcast\} onPress=\{\(\) => setSleepOpen\(true\)\} \/>\}\s+<\/View>/);
+  assert.match(read("NowPlayingPage.jsx"), /<View style=\{s\.nowHeader\} \{\.\.\.swipe\.panHandlers\}>\s+<Pressable accessibilityRole="button" accessibilityLabel="Close now playing" onPress=\{onClose\} style=\{\(\{ pressed \}\) => \[s\.viewerIconButtonDark, pressed && s\.pressedRound\]\}>[\s\S]+?<\/Pressable>\s+<View style=\{s\.nowFrom\}>\s+<Eyebrow>Playing from<\/Eyebrow>\s+<Text numberOfLines=\{1\} style=\{s\.rowTitle\}>[\s\S]+?<\/View>\s+\{!!state\?\.id && <SleepButton sleep=\{sleep\} podcast=\{podcast\} onPress=\{\(\) => setSleepOpen\(true\)\} \/>\}\s+<\/View>/);
   assert.equal(s.musicCover.borderRadius, g.controlRadius);
   assert.equal(s.musicCover.shadowColor, undefined);
   assert.doesNotMatch(css, /\.m-np-cover \{[^}]*shadow/);
   assert.equal(s.searchRow, undefined);
   assert.equal(s.folderRow.minHeight, 74);
   const search = read("GlobalSearch.jsx");
-  assert.match(search, /style=\{\[s\.folderRow, grouped && s\.groupedFolderRow, divider && s\.separator, active && s\.historyRowChosen\]\}/);
+  assert.match(search, /style=\{\(\{ pressed \}\) => \[s\.folderRow, grouped && s\.groupedFolderRow, divider && s\.separator, active && s\.historyRowChosen, pressed && s\.pressed\]\}/);
   assert.match(search, /const grouped = !twoPane;/);
   assert.match(search, /const rows = entries\.map\(\(entry, at\) => render\(entry, grouped && at > 0\)\);\s+return grouped && rows\.length \? <View style=\{s\.group\}>\{rows\}<\/View> : rows;/);
   assert.match(search, /const section = twoPane \? s\.searchGroup : s\.section;/);

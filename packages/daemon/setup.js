@@ -41,7 +41,7 @@ export function initializeServer(home, options = {}) {
 }
 
 export function inspectSetupRoot(value, home) {
-  if (typeof value !== "string" || !value.trim()) fail("Choose a folder root");
+  if (typeof value !== "string" || !value.trim()) fail("Choose a default folder location");
   if (value === "~" || value.startsWith("~/"))
     value = path.join(os.homedir(), value.slice(2));
   if (!path.isAbsolute(value)) fail("Choose an absolute folder path");
@@ -67,7 +67,7 @@ export function inspectSetupRoot(value, home) {
     (!fs.statSync(root).isDirectory() ||
       fs.readdirSync(root).some((name) => name !== ".DS_Store"))
   )
-    fail("Choose an empty or new folder root");
+    fail("Choose an empty or new folder");
   fs.accessSync(existing, fs.constants.W_OK | fs.constants.X_OK);
   const disk = fs.statfsSync(existing);
   return { root: resolved, freeBytes: disk.bavail * disk.bsize };

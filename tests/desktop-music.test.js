@@ -616,6 +616,29 @@ test("Next, Previous and a finished track keep keyboard focus on the same player
   assert.equal(w.document.activeElement, previous);
 });
 
+test("while the hub reads an audio library its header counts in place, and the albums never move", async (t) => {
+  let answer = { version: "v1", indexing: true, tracks: TRACKS };
+  const ui = await open(t, { library: () => answer });
+  const { $ } = ui;
+  const tick = async (ready) => {
+    const [[id, run]] = [...ui.timers].slice(-1);
+    ui.timers.delete(id);
+    run();
+    await until(() => ready() && ui.idle());
+  };
+  await until(() => $(".music-page .music-artist-row") && ui.idle());
+  const line = $(".detail-title p");
+  assert.equal(line.textContent, "Reading… 3 tracks so far");
+  assert.equal($(".music-page .music-caption"), null);
+  assert.equal($("#library-status").textContent, line.textContent);
+  answer = { version: "v2", indexing: true, tracks: [...TRACKS, track("New/One.mp3", { artist: "New", album: "One" })] };
+  await tick(() => $(".detail-title p").textContent === "Reading… 4 tracks so far");
+  assert.equal($("#library-status").textContent, "Reading… 3 tracks so far", "each count is not read aloud");
+  answer = { ...answer, version: "v3", indexing: false };
+  await tick(() => /^\d+ tracks · \d+ albums/.test($(".detail-title p").textContent));
+  assert.equal($("#library-status").textContent, $(".detail-title p").textContent, "the end of the reading is");
+});
+
 test("each indexing library keeps its own refresh timer, also after a failed refresh", async (t) => {
   let calls = 0;
   const ui = await open(t, {
@@ -2220,7 +2243,7 @@ test("the playing song's line sits on the row's bottom edge and hides a saved ba
   assert.match(css, /\n\.music-row-line \{\s+position: absolute;\s+inset: auto 0 0;\s+width: 100%;\s+height: 2px;/);
   assert.match(css, /\n\.music-track:last-child > \.music-row-line \{\s+inset: auto var\(--r-surface\) 0;\s+width: auto;/, "the last row's line stays inside the card's rounded corners");
   assert.match(css, /\n\.music-track\.playing:not\(\.music-track-episode\) \.music-sub > \.music-progress \{\s+display: none;/);
-  assert.match(source, /<div class="music-track\$\{row\.track\.podcast \? " music-track-episode" : ""\}"/, "an episode is marked wherever it is listed");
+  assert.match(source, /<div class="music-track\$\{row\.track\.podcast \? " music-track-episode" : ""\}\$\{awayClass\(held\)\}"/, "an episode is marked wherever it is listed");
   assert.match(source, /if \(length\.classList\.contains\("music-left"\)\) length\.dataset\.wasLeft = "";/);
   assert.match(source, /length\.classList\.toggle\("music-left", length\.dataset\.wasLeft !== undefined\);/, "a saved row gets its time-left face back when it stops playing");
   assert.match(css, /\n\.music-row-line::-webkit-progress-value \{\s+background: var\(--green\);/);

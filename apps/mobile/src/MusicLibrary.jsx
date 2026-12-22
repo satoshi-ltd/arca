@@ -100,6 +100,7 @@ function MusicRow({
   divider,
   chevron = true,
   selected = false,
+  away = false,
   hold,
 }) {
   const { s, c } = useDesign();
@@ -108,7 +109,7 @@ function MusicRow({
       scale={false}
       {...hold}
       accessibilityRole="button"
-      accessibilityLabel={caption ? `${title}, ${caption}` : title}
+      accessibilityLabel={[title, caption, away && "not on this phone"].filter(Boolean).join(", ")}
       accessibilityState={selected ? { selected } : undefined}
       onPress={onPress}
       style={({ pressed }) => [
@@ -116,6 +117,7 @@ function MusicRow({
         s.groupedFolderRow,
         divider && s.separator,
         selected && s.musicSelected,
+        away && s.libraryAway,
         pressed && s.pressed,
       ]}
     >
@@ -141,14 +143,14 @@ function MusicRow({
   );
 }
 
-function AlbumTile({ album, cover, open, hold }) {
+function AlbumTile({ album, cover, open, away, hold }) {
   const { s, wide } = useDesign();
   const art = useRef(null);
   return (
     <Pressable
       {...hold}
       accessibilityRole="button"
-      accessibilityLabel={`${album.title}, ${album.artist}`}
+      accessibilityLabel={[album.title, album.artist, away && "not on this phone"].filter(Boolean).join(", ")}
       onPress={() =>
         wide && art.current?.measureInWindow
           ? art.current.measureInWindow((x, y, width, height) => {
@@ -157,7 +159,7 @@ function AlbumTile({ album, cover, open, hold }) {
             })
           : open(album)
       }
-      style={({ pressed }) => [s.musicAlbum, pressed && s.musicTilePressed]}
+      style={({ pressed }) => [s.musicAlbum, away && s.libraryAway, pressed && (away ? s.libraryAwayPressed : s.musicTilePressed)]}
     >
       <View ref={art}>
         <Cover uri={cover(album.cover, "small")} />
@@ -190,7 +192,7 @@ function ShowPlay({ item, resume, toggle }) {
   );
 }
 
-function ShowTile({ show, tile, cover, open, selected, split, hold, favorite, canPlay, resume, toggle, more, forget }) {
+function ShowTile({ show, tile, cover, open, selected, split, away, hold, favorite, canPlay, resume, toggle, more, forget }) {
   const { s, wide } = useDesign();
   const art = useRef(null);
   const item = tile.resume;
@@ -228,14 +230,15 @@ function ShowTile({ show, tile, cover, open, selected, split, hold, favorite, ca
       <Pressable
         {...hold}
         accessibilityRole="button"
-        accessibilityLabel={tile.caption ? `${show.name}, ${tile.caption}` : show.name}
+        accessibilityLabel={[show.name, tile.caption, away && "not on this phone"].filter(Boolean).join(", ")}
         accessibilityState={selected ? { selected } : undefined}
         onPress={press}
         style={({ pressed }) => [
           s.musicAlbum,
           split && s.musicAlbumSplit,
           selected && s.musicTileSelected,
-          pressed && s.musicTilePressed,
+          away && s.libraryAway,
+          pressed && (away ? s.libraryAwayPressed : s.musicTilePressed),
         ]}
       >
         {body}
@@ -299,7 +302,7 @@ function usePaged(memory, initial, step) {
   ];
 }
 
-function ShowGrid({ shows, library, positions, cover, open, chosen, split, hold, favorite, canPlay, resume, toggle, more, forget, memory }) {
+function ShowGrid({ shows, library, positions, cover, open, chosen, split, missing, hold, favorite, canPlay, resume, toggle, more, forget, memory }) {
   const { s } = useDesign();
   const [shown, showMore] = usePaged(`${memory}:shows`, 60, 60);
   return (
@@ -316,6 +319,7 @@ function ShowGrid({ shows, library, positions, cover, open, chosen, split, hold,
               open={open}
               selected={chosen(show.id)}
               split={split}
+              away={missing(show)}
               hold={hold(show)}
               favorite={favorite(show)}
               canPlay={canPlay}
@@ -334,14 +338,14 @@ function ShowGrid({ shows, library, positions, cover, open, chosen, split, hold,
   );
 }
 
-function AlbumGrid({ albums, cover, open, hold, memory }) {
+function AlbumGrid({ albums, cover, open, missing, hold, memory }) {
   const { s } = useDesign();
   const [shown, showMore] = usePaged(`${memory}:albums`, 60, 60);
   return (
     <>
       <View style={s.musicGrid}>
         {albums.slice(0, shown).map((album) => (
-          <AlbumTile key={album.id} album={album} cover={cover} open={open} hold={hold(album)} />
+          <AlbumTile key={album.id} album={album} cover={cover} open={open} away={missing(album)} hold={hold(album)} />
         ))}
       </View>
       {albums.length > shown && (
@@ -928,11 +932,6 @@ export function MusicLibrary({
             />
           </View>
         )}
-        {indexing && (
-          <Text style={s.caption}>
-            The hub is still reading tags. The library fills in as it goes.
-          </Text>
-        )}
       </>
     ) : null;
   const open = (next) =>
@@ -953,6 +952,7 @@ export function MusicLibrary({
     };
   };
   const holdAlbum = (album) => hold("album", album.id, album.title, album.cover);
+  const missing = (item) => streamed && offline && !(item.ready ?? item.tracks.length);
   const playlistRow = (playlist, index, caption = playlistSummary(playlist)) => (
     <MusicRow
       key={playlist.id}
@@ -962,6 +962,7 @@ export function MusicLibrary({
       title={playlist.name}
       caption={caption}
       selected={chosen("playlist", playlist.id)}
+      away={missing(playlist)}
       hold={hold("playlist", playlist.id, playlist.name, playlist.cover)}
       onPress={() => openPlaylist(playlist)}
     />
@@ -975,6 +976,7 @@ export function MusicLibrary({
       title={album.title}
       caption={caption}
       selected={chosen("album", album.id)}
+      away={missing(album)}
       hold={holdAlbum(album)}
       onPress={() => openAlbum(album)}
     />
@@ -986,7 +988,7 @@ export function MusicLibrary({
     pane.detail ? (
       <PagedRows memory={memory} items={list} render={(album, index) => albumRow(album, index, caption(album))} />
     ) : (
-      <AlbumGrid memory={memory} albums={list} cover={cover} open={openAlbum} hold={holdAlbum} />
+      <AlbumGrid memory={memory} albums={list} cover={cover} open={openAlbum} missing={missing} hold={holdAlbum} />
     );
   const page = (item, flat = false) => {
     const memory = entryKey(folderId, [item]);
@@ -1003,6 +1005,7 @@ export function MusicLibrary({
               cover={cover(artist.cover, "small")}
               title={artist.name}
               caption={`${plural(artist.albums.length, "album", "albums")} · ${plural(artist.tracks, "track", "tracks")}`}
+              away={missing(artist)}
               hold={hold("artist", artist.id, artist.name, artist.cover)}
               onPress={() => push({ kind: "artist", id: artist.id })}
             />
@@ -1022,7 +1025,7 @@ export function MusicLibrary({
                   {artist.name}
                 </Text>
                 <Text style={s.caption}>
-                  {`${plural(artist.albums.length, "album", "albums")} · ${plural(ids.length, "track", "tracks")}`}
+                  {`${plural(artist.albums.length, "album", "albums")} · ${plural(artist.tracks, "track", "tracks")}`}
                 </Text>
               </View>
             </View>
@@ -1043,7 +1046,7 @@ export function MusicLibrary({
           )}
           {albums(
             albumsOf(artist.albums),
-            (album) => [album.year, plural(album.tracks.length, "track", "tracks")].filter(Boolean).join(" · "),
+            (album) => [album.year, plural(album.count, "track", "tracks")].filter(Boolean).join(" · "),
             memory,
           )}
         </Section>
@@ -1066,7 +1069,7 @@ export function MusicLibrary({
           <View style={s.group}>
             {played.map((entry, index) =>
               library.playlists.has(entry.id)
-                ? playlistRow(entry, index, plural(entry.tracks.length, "track", "tracks"))
+                ? playlistRow(entry, index, plural(entry.count, "track", "tracks"))
                 : albumRow(entry, index, entry.artist),
             )}
           </View>
@@ -1107,6 +1110,7 @@ export function MusicLibrary({
             toggle: () => favorite.toggle(showPin(value)),
           })}
           split={!!pane.detail}
+          missing={missing}
           canPlay={canPlay}
           resume={resumeShow}
           toggle={() => command("toggle")}
@@ -1361,7 +1365,7 @@ export function MusicSheet({ sheet, library, cover, locked, busy, open, change, 
             icon="playlist"
             cover={cover(playlist.cover, "small")}
             title={playlist.name}
-            caption={plural(playlist.tracks.length, "track", "tracks")}
+            caption={plural(playlist.count, "track", "tracks")}
             onPress={() => !locked && change("add", { playlist, track: sheet.track })}
           />
         ))}
@@ -1559,7 +1563,7 @@ export function MiniPlayer({ library, cover, open, command, sleep, stream }) {
           accessibilityState={{ busy: loading }}
           hitSlop={8}
           onPress={() => command("toggle")}
-          style={s.miniControl}
+          style={({ pressed }) => [s.miniControl, pressed && s.musicPressed]}
         >
           <ChangeFade token={loading ? "loading" : playing ? "pause" : "play"} ms={motion.fast}>
             {loading ? <Busy color={c.ink} /> : <Icon name={playing ? "pause" : "play"} size={22} color={c.ink} />}
@@ -1572,7 +1576,7 @@ export function MiniPlayer({ library, cover, open, command, sleep, stream }) {
           accessibilityState={{ disabled: !state.hasNext }}
           disabled={!state.hasNext}
           onPress={() => command("next")}
-          style={[s.miniControl, !state.hasNext && s.disabled]}
+          style={({ pressed }) => [s.miniControl, !state.hasNext && s.disabled, pressed && s.musicPressed]}
         >
           <Icon name="skip-forward" size={22} color={c.ink} />
         </Pressable>

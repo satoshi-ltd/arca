@@ -425,7 +425,7 @@ function Playback({ session, source, next, art, onClose, onNext, save, watchNetw
       )}
       {failed && (
         <View style={s.videoMessage}>
-          <Text style={s.videoMessageText}>{loadError?.message || error?.message || "This video can't play on this phone."}</Text>
+          <Text style={s.videoMessageText}>{loadError?.message || error?.message || "This video can’t play on this phone."}</Text>
           <View style={s.row}>
             <Button label="Try again" icon="refresh" primary onPress={tryAgain} />
             <Button label="Close" onPress={close} />

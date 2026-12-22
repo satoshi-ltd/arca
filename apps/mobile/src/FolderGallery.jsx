@@ -200,7 +200,7 @@ const PendingRow = memo(function PendingRow({ item, divider, onOpen, onRetry, on
         accessibilityRole="button"
         accessibilityLabel={`${item.name || "Photo"} · ${state}`}
         onPress={() => onOpen(item)}
-        style={s.rowThumb}
+        style={({ pressed }) => [s.rowThumb, pressed && s.pressedFade]}
       >
         {item.uri && !lost ? (
           <Image source={{ uri: item.uri }} style={s.rowThumbImage} resizeMode="cover" resizeMethod="resize" />
@@ -218,6 +218,7 @@ const PendingRow = memo(function PendingRow({ item, divider, onOpen, onRetry, on
           accessibilityLabel={`${action[0]} ${item.name || "photo"}`}
           onPress={() => action[1](item.id)}
           hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
+          style={({ pressed }) => pressed && s.pressedFade}
         >
           <Text style={s.infoLink}>{action[0]}</Text>
         </Pressable>

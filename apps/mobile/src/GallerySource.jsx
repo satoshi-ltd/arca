@@ -31,7 +31,7 @@ function GalleryDetails({ children }) {
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
-        style={s.settingRow}
+        style={({ pressed }) => [s.settingRow, pressed && s.pressed]}
       >
         <View style={s.row}>
           <Text style={[s.heading, s.flex]}>How it works</Text>

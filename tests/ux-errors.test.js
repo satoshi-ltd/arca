@@ -99,7 +99,7 @@ test("a hub refusing a pairing code or a credential never answers the browser wi
   assert.ok(code.status >= 400 && code.status < 500, code.body.error);
   const token = await replica.call("/v1/connect", { url, token: "a".repeat(64) });
   assert.equal(token.status, 409, token.body.error);
-  assert.match(token.body.error, /refused this device's credential/);
+  assert.match(token.body.error, /refused this device’s credential/);
 });
 
 test("a replica deleting on the hub in a plain folder is told which libraries allow it", async (t) => {
@@ -129,7 +129,7 @@ test("a revoked replica's own routes that reach the hub never answer the browser
 test("lost access and a refused credential become a revoked-access notice that offers pairing again", () => {
   for (const message of [
     ACCESS_LOST,
-    "The hub refused this device's credential. Pair it again with a new code.",
+    "The hub refused this device’s credential. Pair it again with a new code.",
     "The hub at that address does not accept this device: it was removed there. Pair this device again from that hub.",
   ]) {
     const notice = errorNotice(message);

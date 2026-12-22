@@ -81,7 +81,7 @@ export function GalleryYear({
   const summary = mediaSummary(year.count - (year.videos || 0), year.videos || 0);
   return (
     <Pressable
-      style={s.timelineGroup}
+      style={({ pressed }) => [s.timelineGroup, pressed && s.pressedFade]}
       onPress={onPress}
       onLayout={onLayout}
       accessibilityRole="button"

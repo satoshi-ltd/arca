@@ -464,14 +464,14 @@ test("closing folder actions retain their title after local removal without rend
     shownSheet,
     folder: null,
     folderIcon: "folder",
-    folderSubtitle: "",
+    headerLine: "",
     bytes: () => "",
   });
   assert.equal(shown.title, "photos-demo");
   assert.equal(shown.menu, true, "folder actions are a compact menu");
   assert.equal(shown.icon, "folder");
   assert.equal(
-    vm.runInNewContext(header, { shownSheet, folder: null, folderIcon: "podcast", folderSubtitle: "", bytes: () => "" }).icon,
+    vm.runInNewContext(header, { shownSheet, folder: null, folderIcon: "podcast", headerLine: "", bytes: () => "" }).icon,
     "podcast",
   );
   assert.equal(vm.runInNewContext(actions, { shownSheet, folder: volume }), true);
@@ -498,7 +498,7 @@ test("sheets share the desktop dialog header anatomy and menus stay compact", ()
       shownSheet: { kind, path: "a/b.jpg", volume: { name: "photos", bytes: 1 }, original: { path: "a/c.jpg" } },
       folder: { name: "photos" },
       folderIcon: "gallery",
-      folderSubtitle: "3598 photos · 13 GB local",
+      headerLine: "3598 photos · 13 GB local",
       bytes: () => "1 B",
       folderSize: () => "1 file · 1 B",
       isVideoFolder: () => false,
@@ -508,7 +508,7 @@ test("sheets share the desktop dialog header anatomy and menus stay compact", ()
   }
   for (const kind of ["track-actions", "add-to-playlist", "new-playlist", "playlist-actions", "rename-playlist"]) {
     const shown = vm.runInNewContext(header, {
-      shownSheet: { kind, track: { title: "So What", artist: "Miles Davis", album: "Kind of Blue" }, playlist: { name: "Road trip", tracks: [], duration: 0 } },
+      shownSheet: { kind, track: { title: "So What", artist: "Miles Davis", album: "Kind of Blue" }, playlist: { name: "Road trip", tracks: [], count: 0, duration: 0 } },
       musicSheet,
     });
     assert.ok(shown.title && shown.icon, kind);
@@ -658,7 +658,7 @@ test("folder rows show the gallery icon the hub assigns and selection states the
   assert.match(app, /const folderKind = \(f\) => \(galleryFolder\(f\) \? "photos"/);
   assert.match(app, /\{folderSections\(\s*\[\s*\.\.\.folderRows\.map\(\(row\) => row\.item\)\.filter\(\(f\) => !pinnedFolders\.has\(f\.id\)\),\s*\.\.\.streamedVolumes\.map\(\(v\) => \(\{ \.\.\.v, streamed: true \}\)\),\s*\],\s*\(f\) => \(f\.streamed \? \(isVideoFolder\(catalog, f\.id\) \? "video" : "audio"\) : folderKind\(f\)\),\s*\)\.map/);
   assert.match(app, /available\s+icon=\{v\.gallery \? "gallery" : isVideoFolder\(catalog, v\.id\) \? "clapperboard" : v\.music && catalog\?\.music \? "music" : "folders"\}/);
-  assert.match(app, /`Needs \$\{bytes\(shownSheet\.volume\.bytes\)\} · `/);
+  assert.match(app, /Number\.isFinite\(shownSheet\.volume\.bytes\) && `Needs \$\{bytes\(shownSheet\.volume\.bytes\)\}`,\s+Number\.isFinite\(status\.free\) && `\$\{bytes\(status\.free\)\} free`/);
   assert.match(app, /shownSheet\.kind === "select"\s*\?\s*\{\s*title: shownSheet\.volume\.name,\s*icon: shownSheet\.volume\.gallery \? "gallery" : isVideoFolder\(catalog, shownSheet\.volume\.id\) \? "clapperboard" : shownSheet\.volume\.music && catalog\?\.music \? "music" : "folder",/);
   assert.doesNotMatch(app, /free here/);
 });

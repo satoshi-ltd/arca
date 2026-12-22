@@ -99,7 +99,7 @@ test("a track still downloading stays in its album, dimmed, labelled and not pla
 test("playlists get their tab, screen, search group and Recent rows, and every track row ends in a ⋯", () => {
   assert.match(read("src/music-library.js"), /playlists: "Playlists",/);
   assert.match(library, /item\.kind === "playlists"\)\s+return \(\s+<PagedRows\s+memory=\{memory\}\s+items=\{library\.playlistOrder\.map\(\(id\) => library\.playlists\.get\(id\)\)\}/);
-  assert.match(library, /library\.playlists\.has\(entry\.id\)\s+\? playlistRow\(entry, index, plural\(entry\.tracks\.length, "track", "tracks"\)\)/, "Recent lists played playlists with albums");
+  assert.match(library, /library\.playlists\.has\(entry\.id\)\s+\? playlistRow\(entry, index, plural\(entry\.count, "track", "tracks"\)\)/, "Recent lists played playlists with albums");
   const screen = library.slice(library.indexOf('const playlist = item.kind === "playlist"'), library.indexOf("const gone ="));
   assert.match(screen, /subtitle=\{playlistSummary\(playlist\)\}/);
   assert.match(screen, /coverUri=\{cover\(playlist\.cover, "large"\)\}\s+icon="playlist"\s+rows=\{playlistRows\(library, playlist\)\}/);
@@ -372,7 +372,7 @@ test("from 1100 dp a show, album or playlist opens beside its list under one hea
   assert.match(library, /\{pane\.detail \? \(\s+<View style=\{s\.musicSplit\}>\s+<View style=\{s\.musicSplitList\}>\{main\}<\/View>\s+<View style=\{s\.musicSplitPane\}>/);
   assert.match(library, /selected && s\.musicSelected/);
   assert.match(library, /pane\.detail \? \(\s+<PagedRows memory=\{memory\} items=\{list\} render=\{\(album, index\) => albumRow\(album, index, caption\(album\)\)\} \/>/, "albums list as rows beside the open album");
-  assert.match(library, /\[album\.year, plural\(album\.tracks\.length, "track", "tracks"\)\]\.filter\(Boolean\)\.join\(" · "\)/, "an artist's albums read year and track count");
+  assert.match(library, /\[album\.year, plural\(album\.count, "track", "tracks"\)\]\.filter\(Boolean\)\.join\(" · "\)/, "an artist's albums read year and track count");
   const theme = read("src/theme.js");
   assert.match(theme, /musicSplitList: \{ width: compact \? undefined : g\.detailSideWidth, flexShrink: 0, gap: sp\[4\] \}/);
   assert.match(theme, /musicSelected: \{ backgroundColor: c\.tint \}/);
@@ -454,4 +454,12 @@ test("an album's Play and Shuffle take their own row under the header, an equal 
   const theme = read("src/theme.js");
   assert.match(theme, /collectionActions: \{ flexDirection: "row", flexWrap: "wrap", gap: sp\[2\] \},/);
   assert.match(theme, /collectionAction: \{ flexGrow: 1, flexBasis: 0, minWidth: Math\.ceil\(128 \* fontScale \* textScale\) \},/, "with large text the two wrap to full-width rows");
+});
+
+test("offline, a streamed library dims the artists, albums, playlists and shows with nothing on the phone", () => {
+  const library = read("src/MusicLibrary.jsx");
+  assert.match(library, /const missing = \(item\) => streamed && offline && !\(item\.ready \?\? item\.tracks\.length\);/);
+  for (const item of ["playlist", "album", "artist", "show"]) assert.match(library, new RegExp(`away=\\{missing\\(${item}\\)\\}`), item);
+  assert.equal((library.match(/away && s\.libraryAway/g) || []).length, 3, "rows, album tiles and show tiles");
+  assert.equal((library.match(/away && "not on this phone"/g) || []).length, 3, "and TalkBack hears why");
 });

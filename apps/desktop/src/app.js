@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.48";
+const APP_VERSION = "0.10.49";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -317,7 +317,7 @@ function paletteActions() {
     ...(paused ? [] : [{ type: "action", name: "sync", label: "Sync now", symbol: "refresh-cw" }]),
     { type: "action", name: "pause", label: paused ? "Resume sync" : "Pause sync", symbol: paused ? "play" : "pause" },
     status.role === "hub"
-      ? { type: "action", name: "share", label: "Create shared folder", symbol: "folder-plus" }
+      ? { type: "action", name: "share", label: "Create shared folder…", symbol: "folder-plus" }
       : { type: "action", name: "add", label: "Choose folders…", symbol: "folder-plus" },
     { type: "action", name: "settings", label: "Open Settings", symbol: "settings" },
   ];
@@ -2431,7 +2431,7 @@ const folderRetentionChoices = [
   },
 ];
 function hubCopyPanel(v) {
-  return `<div class="panel"><h3>${status.role === "hub" ? "Hub working copy" : `Stop syncing on ${machineLabel()}`}</h3><p>${status.role === "hub" ? "Controls this hub’s folder on disk. Stopping it keeps the shared folder and history available to other devices; files remain on disk." : "Stops syncing this folder here. The hub keeps the shared folder, its files and history. You choose whether this device's copy is kept or deleted."}</p>${button(v.selected ? (status.role === "hub" ? "Stop syncing here…" : "Stop syncing…") : "Start syncing", v.selected ? "unselect" : "add", v.id, v.selected ? "secondary" : "secondary", v.selected ? "unlink" : "refresh-cw")}</div>`;
+  return `<div class="panel"><h3>${status.role === "hub" ? "Hub working copy" : `Stop syncing on ${machineLabel()}`}</h3><p>${status.role === "hub" ? "Controls this hub’s folder on disk. Stopping it keeps the shared folder and history available to other devices; files remain on disk." : "Stops syncing this folder here. The hub keeps the shared folder, its files and history. You choose whether this device’s copy is kept or deleted."}</p>${button(v.selected ? (status.role === "hub" ? "Stop syncing here…" : "Stop syncing…") : "Start syncing", v.selected ? "unselect" : "add", v.id, v.selected ? "secondary" : "secondary", v.selected ? "unlink" : "refresh-cw")}</div>`;
 }
 function folderRetentionMode(volume) {
   return (
@@ -2600,7 +2600,9 @@ function homeLead(v, state, p) {
   return `<div class="home-lead"${ring !== null ? ` role="status" aria-label="${escape(ringLabel(p))}"` : ""}>${svg}${tile}</div>`;
 }
 function streamedOffline(v) {
-  if (v.mode === "keep" || !hubOffline()) return "";
+  return v.mode === "keep" || !hubOffline() ? "" : downloadedLine(v);
+}
+function downloadedLine(v) {
   const count = status.downloaded?.[v.id] || 0;
   if (!count) return "Nothing downloaded";
   return v.video ? `${countLabel(count, "download")} to watch` : `${countLabel(count, "track")} downloaded`;
@@ -2658,7 +2660,7 @@ function folderRow(v, available = false) {
     ? available === "streamed"
       ? `${streaming ? '<span class="tag">Streaming</span>' : ""}${icon("chevron-right")}`
       : selectFolderButton(v.id)
-    : `${problemAction || (v.conflicts ? button("Review", "folder-conflicts", v.id, "secondary small-button") : "")}${icon("chevron-right")}`;
+    : `${problemAction || (v.conflicts ? button("Review", "folder-conflicts", v.id, "secondary small-button", "triangle-alert") : "")}${icon("chevron-right")}`;
   if (inline)
     return `<article class="folder-card${offered ? " unselected" : ""}" data-id="${escape(v.id)}">${lead.replace('class="home-lead"', `class="home-lead" ${open}`)}<div class="row-main" ${open} tabindex="0" role="button" ${label}><strong>${escape(v.name)}</strong><p class="meta" data-tooltip="${escape(folderMetaText(v, state, p))}">${meta}</p></div>${trailing}</article>`;
   return `<article class="folder-card ${available && available !== "streamed" ? "unselected" : ""}" ${available === true || (available && !videoAvailable(v) && !musicAvailable(v)) ? "" : `${open} tabindex="0" role="button" ${label}`}>${lead}<div class="row-main"><strong>${escape(v.name)}</strong><p class="meta"${available ? "" : ` data-tooltip="${escape(folderMetaText(v, state, p))}"`}>${meta}</p></div>${trailing}</article>`;
@@ -3224,6 +3226,7 @@ async function renderView(
   const content = $("#content");
   if (view !== "devices") stopDevicesWatch();
   if (view !== "folders" || !detailId) delete content.dataset.detail;
+  if (view !== "folders" || detailId !== spokenLibrary.volume) speakLibrary(null, "");
   if (view === "folders") {
     if (status.role === "hub" || !catalog.length) catalog = status.volumes;
     if (detailId) {
@@ -3241,7 +3244,7 @@ async function renderView(
       status.role !== "hub" && !status.hub
         ? connectButton()
         : button(
-            status.role === "hub" ? "Create shared folder" : "Choose folders",
+            status.role === "hub" ? "Create shared folder…" : "Choose folders…",
             status.role === "hub" ? "share" : "add",
             "",
             "primary",
@@ -3462,14 +3465,15 @@ function currentFileRev() {
 }
 function fileHistorySummary() {
   const current = historyVersions[0];
-  if (current && !current.created)
+  if (!current) return "";
+  if (!current.created)
     return `<div class="file-history-summary"><p class="hint">Local copy · ${bytes(current.size)} · ${historyOffline ? "hub history unavailable" : "waiting to sync"}</p></div>`;
-  const available = current && !current.deleted;
+  const available = !current.deleted;
   const hero =
     available && current.hash && previewKind(historyPath) !== "none" && previewKind(historyPath) !== "audio"
       ? `<div class="file-hero" aria-busy="true" data-volume="${escape(historyVolume)}" data-path="${escape(historyPath)}" data-hash="${escape(current.hash)}"><div class="file-hero-stage"><span class="ql-icon">${icon(fileIcon(historyPath))}</span></div></div>`
       : "";
-  return `<div class="file-history-summary">${hero}<div class="stats"><div class="stat"><span>Status on hub</span><strong>${current ? (current.deleted ? "Deleted" : current.resolved ? "Resolved" : "Available") : "Unknown"}</strong></div><div class="stat"><span>File size</span><strong>${available ? bytes(current.size) : "—"}</strong><p>Latest accepted version</p></div><div class="stat"><span>Latest version</span><strong class="mono">${current ? `rev ${current.rev}` : "—"}</strong><p>${current ? escape(authorName(current.author)) : historyOffline ? "No saved versions" : "No retained versions"}</p></div><div class="stat"><span>Last changed</span><strong>${current ? date(current.created) : "—"}</strong><p>Accepted by the hub</p></div></div></div>`;
+  return `<div class="file-history-summary">${hero}<div class="stats"><div class="stat"><span>Status on hub</span><strong>${current.deleted ? "Deleted" : current.resolved ? "Resolved" : "Available"}</strong></div><div class="stat"><span>File size</span><strong>${available ? bytes(current.size) : "—"}</strong><p>Latest accepted version</p></div><div class="stat"><span>Latest version</span><strong class="mono">rev ${current.rev}</strong><p>${escape(authorName(current.author))}</p></div><div class="stat"><span>Last changed</span><strong>${date(current.created)}</strong><p>Accepted by the hub</p></div></div></div>`;
 }
 
 function fileHistorySide() {
@@ -5929,14 +5933,18 @@ function musicCover(volume, key, symbol = "arca", cls = "", extra = "") {
   const query = key ? new URLSearchParams({ volume, key }).toString() : "";
   return `<span class="music-cover${cls}"${query ? ` data-music-cover="${escape(query)}"` : ""}>${symbol === "arca" ? brandArch() : symbol ? icon(symbol) : ""}${extra}</span>`;
 }
-function musicCard(volume, action, id, cover, title, subtitle, symbol = "arca") {
-  return `<button type="button" class="music-card" data-action="${action}" data-id="${escape(id)}">${musicCover(volume, cover, symbol)}<strong>${escape(title)}</strong><span>${escape(subtitle)}</span></button>`;
+function musicCard(volume, action, id, cover, title, subtitle, symbol = "arca", held = true) {
+  return `<button type="button" class="music-card${awayClass(held)}" data-action="${action}" data-id="${escape(id)}"${awayLabel(held, title, subtitle)}>${musicCover(volume, cover, symbol)}<strong>${escape(title)}</strong><span>${escape(subtitle)}</span></button>`;
 }
-const albumCard = (volume, album, subtitle = album.artist) =>
-  musicCard(volume, "music-album", album.id, album.cover, album.title, subtitle);
-const playlistCard = (volume, list) =>
-  musicCard(volume, "music-playlist", list.id, list.cover, list.name, musicCount(list.entries.length, "track"), "list-music");
+const albumCard = (v, album, subtitle = album.artist) =>
+  musicCard(v.id, "music-album", album.id, album.cover, album.title, subtitle, "arca", musicHeld(v, album.tracks));
+const playlistCard = (v, list) =>
+  musicCard(v.id, "music-playlist", list.id, list.cover, list.name, musicCount(list.entries.length, "track"), "list-music", musicHeld(v, list.tracks));
 const musicEditable = (v) => !!v.selected;
+const musicAway = (v) => v.mode === "stream" && hubOffline() && (musicDownloadRows.has(musicKey(v.id)) || !status.downloaded?.[v.id]);
+const musicHeld = (v, tracks) => !musicAway(v) || tracks.some((track) => musicDownloadOf(v.id, track)?.state === "done");
+const awayClass = (held) => (held ? "" : " music-away");
+const awayLabel = (held, ...parts) => (held ? "" : ` aria-label="${escape([...parts, "not on this device"].filter(Boolean).join(", "))}"`);
 const musicDownloadRows = new Map();
 const musicDownloadTimers = new Map();
 const musicDownloadPending = new Set();
@@ -6088,7 +6096,8 @@ function musicRows(v, rows, action, { head = "", playlist = "", album = false, e
       const progress = resume
         ? `<progress class="music-progress" max="100" value="${Math.round((resume.position / resume.duration) * 100)}" aria-label="Played"></progress>`
         : "";
-      return `<div class="music-track${row.track.podcast ? " music-track-episode" : ""}" data-path="${escape(row.track.path)}"${position}><button type="button" class="music-track-play" data-action="${action}" data-id="${escape(row.id)}" aria-label="${escape(`Play ${row.track.title}`)}">${number}<strong>${escape(row.track.title)}</strong><span class="music-sub"><span class="music-sub-text">${escape(row.subtitle)}</span>${progress}</span>${album ? `<span>${escape(row.track.album)}</span>` : ""}${length}</button>${slot ? downloadState(musicDownloadOf(v.id, row.track)) || "<span></span>" : ""}${items ? musicMenu(items) : "<span></span>"}</div>`;
+      const held = musicHeld(v, [row.track]);
+      return `<div class="music-track${row.track.podcast ? " music-track-episode" : ""}${awayClass(held)}" data-path="${escape(row.track.path)}"${position}><button type="button" class="music-track-play" data-action="${action}" data-id="${escape(row.id)}" aria-label="${escape(`Play ${row.track.title}${held ? "" : ", not on this device"}`)}">${number}<strong>${escape(row.track.title)}</strong><span class="music-sub"><span class="music-sub-text">${escape(row.subtitle)}</span>${progress}</span>${album ? `<span>${escape(row.track.album)}</span>` : ""}${length}</button>${slot ? downloadState(musicDownloadOf(v.id, row.track)) || "<span></span>" : ""}${items ? musicMenu(items) : "<span></span>"}</div>`;
     })
     .join("")}</div>`;
 }
@@ -6103,8 +6112,10 @@ function musicArtists(v, library) {
         group.letter,
         `<div class="history-group">${group.artists
           .map((artist) => {
-            const tracks = artist.albums.reduce((total, album) => total + album.tracks.length, 0);
-            return `<button type="button" class="music-row music-artist-row" data-action="music-artist" data-id="${escape(artist.id)}">${musicCover(v.id, artist.cover, "mic-vocal")}<span><strong>${escape(artist.name)}</strong><span>${musicCount(artist.albums.length, "album")} · ${musicCount(tracks, "track")}</span></span><span class="music-artist-albums" aria-hidden="true">${artist.covers
+            const tracks = artist.albums.flatMap((album) => album.tracks);
+            const held = musicHeld(v, tracks);
+            const caption = `${musicCount(artist.albums.length, "album")} · ${musicCount(tracks.length, "track")}`;
+            return `<button type="button" class="music-row music-artist-row${awayClass(held)}" data-action="music-artist" data-id="${escape(artist.id)}"${awayLabel(held, artist.name, caption)}>${musicCover(v.id, artist.cover, "mic-vocal")}<span><strong>${escape(artist.name)}</strong><span>${caption}</span></span><span class="music-artist-albums" aria-hidden="true">${artist.covers
               .slice(1, 6)
               .map((key) => musicCover(v.id, key, null))
               .join("")}</span>${icon("chevron-right")}</button>`;
@@ -6117,7 +6128,7 @@ function musicArtists(v, library) {
 function musicArtist(v, artist) {
   const tracks = artist.albums.reduce((total, album) => total + album.tracks.length, 0);
   return `<div class="music-head">${musicCover(v.id, artist.cover, "mic-vocal", " large")}<div class="music-head-info"><div><h2>${escape(artist.name)}</h2><p>${musicCount(artist.albums.length, "album")} · ${musicCount(tracks, "track")}</p><div class="heading-actions">${favoriteStar()}${button("Shuffle", "music-shuffle-artist", "", "secondary", "shuffle")}${musicGroupMenu(v, artist.albums.flatMap((album) => album.tracks), "Artist actions")}</div></div></div></div>${musicGrid(
-    artist.albums.map((item) => albumCard(v.id, item, item.year ? String(item.year) : musicCount(item.tracks.length, "track"))),
+    artist.albums.map((item) => albumCard(v, item, item.year ? String(item.year) : musicCount(item.tracks.length, "track"))),
     musicView.pages * MUSIC_GRID_PAGE,
   )}`;
 }
@@ -6163,9 +6174,9 @@ function musicPlaylist(v, list) {
 function musicRecent(v, library) {
   const played = playedItems(library, musicHistory(v.id));
   if (played.length)
-    return musicGrid(played.map(({ kind, item }) => (kind === "album" ? albumCard(v.id, item) : playlistCard(v.id, item))));
+    return musicGrid(played.map(({ kind, item }) => (kind === "album" ? albumCard(v, item) : playlistCard(v, item))));
   if (library.recent.length)
-    return `<p class="music-caption">Recently added · Albums and playlists you play on this device appear here.</p>${musicGrid(library.recent.map((album) => albumCard(v.id, album)))}`;
+    return `<p class="music-caption">Recently added · Albums and playlists you play on this device appear here.</p>${musicGrid(library.recent.map((album) => albumCard(v, album)))}`;
   return empty("Nothing played yet", "Albums and playlists you play on this device appear here.", "", "clock");
 }
 function musicResumeCard(v, library) {
@@ -6255,12 +6266,14 @@ function shownShows(v, library) {
 function showTile(v, show) {
   const newest = showSaved(v, show);
   const caption = showCaption(v, show);
+  const held = musicHeld(v, show.tracks);
+  const away = held ? "" : ", not on this device";
   if (!newest)
-    return `<button type="button" class="music-card" data-action="music-show" data-id="${escape(show.id)}" aria-label="${escape(`${show.name}, ${caption.text}`)}">${musicCover(v.id, show.cover, "arca", "", caption.fresh ? '<span class="pill music-cover-new">New</span>' : "")}<strong class="music-two">${escape(show.name)}</strong><span>${escape(caption.line)}</span></button>`;
+    return `<button type="button" class="music-card${awayClass(held)}" data-action="music-show" data-id="${escape(show.id)}" aria-label="${escape(`${show.name}, ${caption.text}${away}`)}">${musicCover(v.id, show.cover, "arca", "", caption.fresh ? '<span class="pill music-cover-new">New</span>' : "")}<strong class="music-two">${escape(show.name)}</strong><span>${escape(caption.line)}</span></button>`;
   const { track, saved } = newest;
   const left = timeLeft(saved.duration - saved.position);
   const menu = `<details class="details-menu file-actions-menu music-continue-menu"><summary class="ghost icon-button" aria-label="${escape(`${show.name} actions`)}" data-tooltip="${escape(`${show.name} actions`)}">${icon("ellipsis")}</summary><div class="menu-items" role="menu">${button("Continue", "music-resume", track.path, "secondary", "play")}${button("Start over", "music-resume-start", track.path, "secondary", "rotate-ccw")}${button("Remove from Continue", "music-resume-clear", track.path, "secondary", "x")}${button("Open show", "music-show", show.id, "secondary", "podcast")}</div></details>`;
-  return `<div class="music-continue"><button type="button" class="music-card" data-action="music-show" data-id="${escape(show.id)}" aria-label="${escape(`${show.name}, ${left}`)}">${musicCover(v.id, show.cover, "arca", "", showProgress(saved, "Episode in progress"))}<strong class="music-two">${escape(show.name)}</strong><span>${escape(left)}</span></button><button type="button" class="music-continue-play" data-action="music-tile-play" data-id="${escape(track.path)}" data-volume="${escape(v.id)}" data-title="${escape(track.title)}" data-left="${escape(left)}" data-tooltip="${escape(track.title)}" aria-label="${escape(`Continue ${track.title}, ${left}`)}">${icon("play")}</button>${menu}</div>`;
+  return `<div class="music-continue"><button type="button" class="music-card${awayClass(held)}" data-action="music-show" data-id="${escape(show.id)}" aria-label="${escape(`${show.name}, ${left}${away}`)}">${musicCover(v.id, show.cover, "arca", "", showProgress(saved, "Episode in progress"))}<strong class="music-two">${escape(show.name)}</strong><span>${escape(left)}</span></button><button type="button" class="music-continue-play" data-action="music-tile-play" data-id="${escape(track.path)}" data-volume="${escape(v.id)}" data-title="${escape(track.title)}" data-left="${escape(left)}" data-tooltip="${escape(track.title)}" aria-label="${escape(`Continue ${track.title}, ${left}`)}">${icon("play")}</button>${menu}</div>`;
 }
 function musicShows(v, library) {
   return musicGrid(shownShows(v, library).map((show) => showTile(v, show)), musicView.pages * MUSIC_GRID_PAGE);
@@ -6343,20 +6356,49 @@ function musicContent(v, library) {
   if (musicView.tab === "artists") return musicArtists(v, library);
   if (musicView.tab === "podcasts") return musicShows(v, library);
   if (musicView.tab === "recent") return musicRecent(v, library);
-  if (musicView.tab === "playlists") return musicGrid(library.playlists.map((item) => playlistCard(v.id, item)), size);
-  return musicGrid(library.albumList.map((item) => albumCard(v.id, item)), size);
+  if (musicView.tab === "playlists") return musicGrid(library.playlists.map((item) => playlistCard(v, item)), size);
+  return musicGrid(library.albumList.map((item) => albumCard(v, item)), size);
 }
 const musicPlace = (v) => JSON.stringify([v.id, musicView.tab, musicView.artist, musicView.album, musicView.playlist, musicView.show]);
 const musicState = (v, entry, failure) =>
-  JSON.stringify([musicPlace(v), musicView.pages, entry?.version, entry?.indexing, failure, audioSignature(v.id), musicDownloadable(v) ? musicDownloadStamp(v.id) : ""]);
-function musicHeading(v, entry) {
+  JSON.stringify([musicPlace(v), musicView.pages, entry?.version, entry?.indexing, failure, audioSignature(v.id), musicDownloadable(v) ? musicDownloadStamp(v.id) : "", musicAway(v)]);
+const readingMusic = (library) => {
+  const episodes = library.shows.length && !library.albumList.length;
+  return library.tracks.size ? `Reading… ${musicCount(library.tracks.size, episodes ? "episode" : "track")} so far` : "Reading…";
+};
+function musicLine(v, entry) {
   const library = entry?.library;
-  const summary = library
+  const away = v.mode === "stream" && hubOffline();
+  if (away) return `Offline · ${downloadedLine(v)}`;
+  if (library && entry.indexing) return readingMusic(library);
+  return library
     ? library.shows.length && !library.albumList.length
       ? `${musicCount(library.tracks.size, "episode")} · ${musicCount(library.shows.length, "show")} · ${bytes(v.bytes || 0)}`
       : `${musicCount(library.tracks.size, "track")} · ${musicCount(library.albumList.length, "album")} · ${bytes(v.bytes || 0)}`
     : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`;
-  return folderHeading(v, summary, favoriteStar() + musicModeButton(v) + folderActionsMenu(v));
+}
+function musicHeading(v, entry) {
+  return folderHeading(v, musicLine(v, entry), favoriteStar() + musicModeButton(v) + folderActionsMenu(v), v.mode === "stream" && hubOffline());
+}
+let spokenLibrary = { volume: null, state: "" };
+function speakLibrary(volume, line) {
+  const state = /^(Offline|Reading|Matching)/.exec(line)?.[0] || "";
+  if (spokenLibrary.volume === volume && spokenLibrary.state === state) return;
+  $("#library-status").textContent = state || spokenLibrary.volume === volume ? line : "";
+  spokenLibrary = { volume, state };
+}
+function repaintLibraryHead(shown, head, line) {
+  if (shown.head === head) return;
+  const box = $("#content .detail-head");
+  const text = box.querySelector(".detail-title p");
+  const frame = (html, value) => html.replace(`<p>${value}</p>`, "<p></p>");
+  if (text && frame(shown.head, shown.line) === frame(head, line)) text.innerHTML = line;
+  else {
+    box.innerHTML = head;
+    icons();
+  }
+  shown.head = head;
+  shown.line = line;
 }
 function renderMusic(v, scroll = null) {
   if (!v) return;
@@ -6369,13 +6411,10 @@ function renderMusic(v, scroll = null) {
   const place = () => musicPlace(v);
   const state = () => musicState(v, entry, failure);
   const heading = () => musicTrail(v, entry?.library) + (entry && musicDeep() ? "" : musicHeading(v, entry));
+  const line = musicLine(v, entry);
+  speakLibrary(v.id, line);
   if (scroll === null && page && content.dataset.detail === v.id && musicShown.state === state()) {
-    const head = heading();
-    if (musicShown.head !== head) {
-      content.querySelector(".detail-head").innerHTML = head;
-      musicShown.head = head;
-      icons();
-    }
+    repaintLibraryHead(musicShown, heading(), line);
     markNav();
     return;
   }
@@ -6394,7 +6433,7 @@ function renderMusic(v, scroll = null) {
       easing: motionEase(),
     });
   content.dataset.detail = v.id;
-  musicShown = { place: place(), state: state(), head };
+  musicShown = { place: place(), state: state(), head, line };
   icons();
   mountMusicCovers();
   markMusicPlaying();
@@ -6822,7 +6861,7 @@ function sleepNow() {
   }, 200);
   paintSleep();
 }
-const MUSIC_FAILED = "Can't play this track";
+const MUSIC_FAILED = "Can’t play this track";
 function paintMusicFailure() {
   const failed = Boolean(musicPlayer?.failed);
   for (const host of document.querySelectorAll("#music-player .music-player-track > div, #music-mini .music-mini-text")) {
@@ -7404,7 +7443,7 @@ async function handleMusic(name, id) {
     const track = library.tracks.get(id);
     if (!track) return;
     modal(
-      modalHeader(`Delete ${escape(track.title)}?`, "It is removed from every device. History keeps it for the folder's retention and you can restore it from History.", "trash-2"),
+      modalHeader(`Delete ${escape(track.title)}?`, "It is removed from every device. History keeps it for the folder’s retention and you can restore it from History.", "trash-2"),
       async () => {
         const rev = v.mode === "stream" ? undefined : (await api(`/v1/history?${new URLSearchParams({ volume: v.id, path: id, limit: "1" })}`)).versions[0]?.rev;
         await api("/v1/delete-file", { volume: v.id, path: id, rev });
@@ -7824,10 +7863,6 @@ function videoCaptionText(entry) {
       : `${verb} ${noun}…`;
   return reading ? counted(reading, "Reading", "videos") : matching ? counted(matching, "Matching", "titles") : "";
 }
-function videoCaption(entry) {
-  const text = videoCaptionText(entry);
-  return text ? `<p class="music-caption" role="status">${escape(text)}</p>` : "";
-}
 function videoDownloadCard(v, item) {
   const badge = `<span class="video-watched" role="img" aria-label="Downloaded">${icon("circle-arrow-down")}</span>`;
   return videoCard(v, "video-play", item.id, videoArt(v.id, item.still || null, "video", " video-poster", "small", badge), item.title, videoLength(itemDuration(item)));
@@ -7976,8 +8011,11 @@ function videoTrail(v, library) {
   return trailNav(crumbs);
 }
 const videoDeep = () => !!videoView.title;
-function videoHeading(v, entry) {
+function videoLine(v, entry) {
   const library = entry?.library;
+  if (videoAway(v, entry) || (streamedVideo(v) && hubOffline())) return `Offline · ${downloadedLine(v)}`;
+  const working = entry?.offline || hubOffline() ? "" : videoCaptionText(entry);
+  if (working) return escape(working);
   const summary = library
     ? [
         library.movies.length ? countLabel(library.movies.length, "movie") : "",
@@ -7988,10 +8026,13 @@ function videoHeading(v, entry) {
         .filter(Boolean)
         .join(" · ") || "No videos yet"
     : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)}`;
-  return folderHeading(v, escape(summary), favoriteStar() + videoModeButton(v) + folderActionsMenu(v), videoAway(v, entry));
+  return escape(summary);
 }
-const VIDEO_OFFLINE_DOWNLOADS = "Offline · showing your downloads";
-const videoAway = (v, entry) => !v.selected && status.media?.[v.id] !== "keep" && videoDownloadable() && (!!entry?.offline || hubOffline());
+function videoHeading(v, entry) {
+  return folderHeading(v, videoLine(v, entry), favoriteStar() + videoModeButton(v) + folderActionsMenu(v), videoAway(v, entry));
+}
+const streamedVideo = (v) => !v.selected && status.media?.[v.id] !== "keep";
+const videoAway = (v, entry) => streamedVideo(v) && videoDownloadable() && (!!entry?.offline || hubOffline());
 const videoHeldTitles = (v, library) => {
   const rows = videoDownloadList(v.id);
   const done = downloadedTitles(library, rows);
@@ -8002,7 +8043,7 @@ function videoDownloadsOnly(v, library) {
   const { done, all } = videoHeldTitles(v, library);
   if (!all.length) return empty("Nothing downloaded", "Movies and shows you download play here while the hub is away.", "", "wifi-off");
   const cards = all.map((item) => (item.kind === "movie" || item.kind === "show" ? videoPosterCard(v, item, done.includes(item)) : videoDownloadCard(v, item)));
-  return `<p class="music-caption" role="status">${VIDEO_OFFLINE_DOWNLOADS}</p><div class="music-view video-view">${videoGrid(cards, " video-poster-grid")}</div>`;
+  return `<div class="music-view video-view">${videoGrid(cards, " video-poster-grid")}</div>`;
 }
 function videoBody(v, entry) {
   const library = entry.library;
@@ -8017,14 +8058,11 @@ function videoBody(v, entry) {
   if (away) return videoDownloadsOnly(v, library);
   const tabs = videoTabs(library);
   if (!tabs.length)
-    return (
-      videoCaption(entry) +
-      (videoWorking(entry)
-        ? empty("Reading this library", "Movies and shows appear as their files are read.", "", "arca")
-        : empty("No videos yet", "Movies, shows and other videos added to this folder appear here.", "", "arca"))
-    );
+    return videoWorking(entry)
+      ? empty("Reading this library", "Movies and shows appear as their files are read.", "", "arca")
+      : empty("No videos yet", "Movies, shows and other videos added to this folder appear here.", "", "arca");
   if (!tabs.includes(videoView.tab)) videoView = { ...videoView, tab: tabs[0] };
-  return `${videoTabsMarkup(tabs)}${videoCaption(entry)}<div class="music-view video-view">${videoTabContent(v, library)}</div>`;
+  return `${videoTabsMarkup(tabs)}<div class="music-view video-view">${videoTabContent(v, library)}</div>`;
 }
 const videoPlace = (v) => JSON.stringify([v.id, videoView.tab, videoView.title, videoView.season, videoView.sort]);
 const videoState = (v, entry, failure) => JSON.stringify([videoPlace(v), entry?.version, entry?.stamp, videoWorking(entry), failure, videoDownloadStamp(v.id), videoLive(entry), videoAway(v, entry)]);
@@ -8040,16 +8078,10 @@ function renderVideo(v, scroll = null) {
   const content = $("#content");
   const page = content.querySelector(".video-page");
   const heading = () => videoTrail(v, entry?.library) + (entry && videoDeep() ? "" : videoHeading(v, entry));
+  const line = videoLine(v, entry);
+  speakLibrary(v.id, line);
   if (scroll === null && page && content.dataset.detail === v.id && videoShown.state === videoState(v, entry, failure)) {
-    const head = heading();
-    if (videoShown.head !== head) {
-      content.querySelector(".detail-head").innerHTML = head;
-      videoShown.head = head;
-      icons();
-    }
-    const caption = content.querySelector(".video-page .music-caption");
-    const text = videoAway(v, entry) ? VIDEO_OFFLINE_DOWNLOADS : videoCaptionText(entry);
-    if (caption && caption.textContent !== text) caption.textContent = text;
+    repaintLibraryHead(videoShown, heading(), line);
     markNav();
     return;
   }
@@ -8062,7 +8094,7 @@ function renderVideo(v, scroll = null) {
   const head = heading();
   content.innerHTML = `<div class="detail-head">${head}</div><div class="page music-page video-page">${body}</div>`;
   content.dataset.detail = v.id;
-  videoShown = { place: videoPlace(v), state: videoState(v, entry, failure), head };
+  videoShown = { place: videoPlace(v), state: videoState(v, entry, failure), head, line };
   icons();
   mountVideoArt();
   markNav();
@@ -9458,7 +9490,7 @@ async function renderDetail(pending = false) {
     !Number.isFinite(v.files) ||
     (v.sync?.state === "error" && !v.sync.lastCompleted);
   $("#content").innerHTML =
-    `<div class="detail-head">${folderTrail(v)}${folderHeading(v, unscanned ? "Not counted yet" : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)} ${v.path ? "local" : "on hub"}`, favoriteStar() + (native && v.path && folderTab !== "gallery" ? button(status.platform === "darwin" ? "Open in Finder" : "Open folder", "open", v.id, "secondary", "external-link") : "") + galleryModeButton(v) + musicModeButton(v) + videoModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page ${folderTab === "gallery" ? "gallery-page" : ""}"><div class="stats folder-stats"><div class="stat"><span>Status</span><strong class="stat-status ${state[1]}">${state[2] === "busy" ? busyIcon() : icon(state[2])}${escape(state[0])}</strong><p${relativeAttrs(v.sync?.lastCompleted, "Completed ")}>${v.sync?.lastCompleted ? `Completed ${relative(v.sync.lastCompleted)}` : "No completed sync yet"}</p></div><div class="stat stat-last-change"><span>Last change</span>${lastChangeCell(known)}</div>${folderRetentionSummary(v)}</div><div class="detail-grid"><div class="detail-revisions">${browser}</div><div class="detail-side">${section(status.role === "hub" ? `Path on ${escape(status.name)}` : "Local destination", `<div class="panel"><p class="path">${escape(v.path || "Not on this device")}</p>${native && status.role !== "hub" && v.path ? button("Change location…", "move-folder", v.id, "secondary small-button", "folder-input") : ""}</div>`)}${section("Copies", '<div class="copies-card" id="folder-copies"></div>')}${status.role === "hub" ? section("Version history", folderRetentionPanel(v)) : ""}${status.role === "hub" && v.video ? "" : hubCopyPanel(v)}${status.role === "hub" ? `<div class="panel"><h3>Delete shared folder</h3><p>Stops sharing on all devices and deletes this shared folder’s history from the hub. Physical files and existing backups are kept.</p>${button("Delete shared folder…", "delete-share", v.id, "secondary", "trash-2")}</div>` : ""}</div></div></div>`;
+    `<div class="detail-head">${folderTrail(v)}${folderHeading(v, unscanned ? "Not counted yet" : `${(v.files || 0).toLocaleString("en")} files · ${bytes(v.bytes || 0)} ${v.path ? "local" : "on hub"}`, favoriteStar() + (native && v.path && folderTab !== "gallery" ? button(status.platform === "darwin" ? "Open in Finder" : "Open folder", "open", v.id, "secondary", "external-link") : "") + galleryModeButton(v) + musicModeButton(v) + videoModeButton(v) + folderActionsMenu(v))}</div><div class="page detail-page ${folderTab === "gallery" ? "gallery-page" : ""}"><div class="stats folder-stats"><div class="stat"><span>Status</span><strong class="stat-status ${state[1]}">${state[2] === "busy" ? busyIcon() : icon(state[2])}${escape(state[0])}</strong><p${relativeAttrs(v.sync?.lastCompleted, "Completed ")}>${v.sync?.lastCompleted ? `Completed ${relative(v.sync.lastCompleted)}` : "No completed sync yet"}</p></div><div class="stat stat-last-change"><span>Last change</span>${lastChangeCell(known)}</div>${folderRetentionSummary(v)}</div><div class="detail-grid"><div class="detail-revisions">${browser}</div><div class="detail-side">${section(status.role === "hub" ? `Path on ${escape(status.name)}` : "Local copy", `<div class="panel"><p class="path">${escape(v.path || "Not on this device")}</p>${native && status.role !== "hub" && v.path ? button("Change location…", "move-folder", v.id, "secondary small-button", "folder-input") : ""}</div>`)}${section("Copies", '<div class="copies-card" id="folder-copies"></div>')}${status.role === "hub" ? section("Version history", folderRetentionPanel(v)) : ""}${status.role === "hub" && v.video ? "" : hubCopyPanel(v)}${status.role === "hub" ? `<div class="panel"><h3>Delete shared folder</h3><p>Stops sharing on all devices and deletes this shared folder’s history from the hub. Physical files and existing backups are kept.</p>${button("Delete shared folder…", "delete-share", v.id, "secondary", "trash-2")}</div>` : ""}</div></div></div>`;
   $("#content").dataset.detail = v.id;
   refreshCopies();
   void refreshConflictCard(v, current, pending);
@@ -9576,7 +9608,7 @@ async function renderHistory(
       section(
         "File versions",
         historyVersions.length
-          ? `<div class="history-group">${historyVersions.map((v, index) => `<div class="history-row file-version-row">${rowPreview({ ...v, volume: historyVolume, path: historyPath }, v.deleted ? "trash-2" : "git-commit-horizontal", true)}<div><strong>${v.created ? date(v.created) : "This device"}</strong><p>${v.deleted ? "Deleted file" : bytes(v.size)} · ${v.created ? escape(authorName(v.author)) : "Local copy"}</p></div><span class="mono revision">${v.created ? `rev ${v.rev}` : ""}</span><div class="row-actions">${index === 0 ? (v.deleted ? pill("Deleted", "id", "trash-2") : pill("Current", "id", "check")) : v.deleted ? "" : button("Restore", "restore", String(v.rev), "ghost small-button", "undo-2", v.kept === false ? "Cleanup removed this version’s content" : "")}</div></div>`).join("")}</div>`
+          ? `<div class="history-group">${historyVersions.map((v, index) => `<div class="history-row file-version-row">${rowPreview({ ...v, volume: historyVolume, path: historyPath }, v.deleted ? "trash-2" : "git-commit-horizontal", true)}<div><strong>${v.created ? date(v.created) : "This device"}</strong><p>${v.deleted ? "Deleted file" : bytes(v.size)} · ${v.created ? escape(authorName(v.author)) : "Local copy"}</p></div><span class="mono revision">${v.created ? `rev ${v.rev}` : ""}</span><div class="row-actions">${index === 0 ? (v.deleted ? pill("Deleted", "id", "trash-2") : pill("Current", "id", "check")) : v.deleted ? "" : button("Restore…", "restore", String(v.rev), "ghost small-button", "undo-2", v.kept === false ? "Cleanup removed this version’s content" : "")}</div></div>`).join("")}</div>`
           : data.offline
             ? empty(
                 "No saved versions for this file",
@@ -10006,7 +10038,7 @@ async function renderMachines(serial = renderSerial, fetchData = true) {
       "Devices",
       summary,
       status.role === "hub"
-        ? button("Pair a device", "invite", "", "primary", "key-round")
+        ? button("Pair a device…", "invite", "", "primary", "key-round")
         : "",
     ) + `<div class="page" id="devices-list">${html}</div>`;
   icons();
@@ -10148,7 +10180,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
     setting("Default folder location", `<span class="path">${escape(status.root)}</span>`, button("Copy path", "copy", status.root, "secondary small-button", "copy")) +
     (native
       ? (status.platform === "darwin" ? setting("Launch at login", "Start synchronization when you sign in to this Mac.", '<div id="service-control"><span class="hint">Checking service…</span></div>') : "") +
-        setting("System notifications", "Show system notifications for conflicts, hub errors and stopped backups.", toggleControl("notifications-enabled", "Enable system notifications"))
+        setting("System notifications", "Show system notifications for conflicts, hub errors and stopped backups.", toggleControl("notifications-enabled", "System notifications"))
       : "") +
     themeRow;
   const networkRows =
@@ -10174,7 +10206,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
     ) +
     setting("Tailscale addresses", `<span class="path">${escape(network?.tailscale?.self?.addresses?.join(" · ") || "No Tailscale address")}${status.port ? ` · port ${status.port}` : ""}</span>`, pill(network?.publishing ? "Discoverable" : "Not advertised", "id", "wifi")) +
     (hub
-      ? setting("Allow HTTP connections", "Pair and sync over your local network without Tailscale. Anyone on that network could read your files and sign-in details, so use it only on a network you trust.", toggleControl("allow-lan-http", "Allow HTTP on local network", network?.allowLanHttp === true, network ? "" : "disabled"))
+      ? setting("Allow HTTP connections", "Pair and sync over your local network without Tailscale. Anyone on that network could read your files and sign-in details, so use it only on a network you trust.", toggleControl("allow-lan-http", "Allow HTTP connections", network?.allowLanHttp === true, network ? "" : "disabled"))
       : "") +
     setting("Find devices on Tailscale", "Look for Arca on connected devices. Finding a device does not link it.", button("Refresh", "network-refresh", "", "secondary small-button", "refresh-cw"));
   const serviceRows =
@@ -10195,14 +10227,14 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
       `<div class="settings-card">${setting("This browser", `Signed in to ${escape(status.name)}. Signing out does not stop synchronization.`, button("Sign out", "logout", "", "secondary small-button", "log-out"))}${setting("Other browser sessions", `Sign out every browser managing ${escape(status.name)}. Device connections are kept.`, button("Sign out all browsers…", "logout-all", "", "secondary small-button", "log-out"))}</div>`,
     );
   html += section(
-    hub ? "Hub backup" : "Full backup on this device",
+    hub ? "Hub backup" : "Backup",
     hub
       ? backupSummary()
       : !status.hub
         ? '<div class="panel"><p>Connect to a hub first.</p></div>'
         : card(
-            setting(`Keep a full backup of the hub here`, "Every shared folder and its retained history, in a dedicated folder outside your synced folders. Your own folders keep syncing. This copy never publishes edits.", toggleControl("backup-enabled", "Full backup on this device", status.backup?.enabled, "data-backup-toggle")) +
-              setting("Backup location", `<span class="path">${escape(status.backup?.path || "Not configured")}</span>`, status.backup?.path ? button("Copy path", "copy", status.backup.path, "secondary small-button", "copy") : button("Choose…", "enable-backup", "", "secondary small-button", "folder-input")) +
+            setting("Full backup on this device", "Every shared folder and its retained history, in a dedicated folder outside your synced folders. Your own folders keep syncing. This copy never publishes edits.", toggleControl("backup-enabled", "Full backup on this device", status.backup?.enabled, "data-backup-toggle")) +
+              setting("Location", `<span class="path">${escape(status.backup?.path || "Not configured")}</span>`, status.backup?.path ? button("Copy path", "copy", status.backup.path, "secondary small-button", "copy") : button("Choose…", "enable-backup", "", "secondary small-button", "folder-input")) +
               backupCompletionSetting(),
           ),
   );
@@ -10832,7 +10864,7 @@ function disconnectAnyway() {
   modal(
     modalHeader(
       `Disconnect from ${hub}?`,
-      `${hub} cannot be reached, so it cannot be told. This device stops syncing and keeps its local files and saved destinations; ${hub} keeps a stale entry for it that its administrator can remove in Devices.`,
+      `${hub} cannot be reached, so it cannot be told. This device stops syncing and keeps its local files and saved locations; ${hub} keeps a stale entry for it that its administrator can remove in Devices.`,
       "unplug",
     ) + '<p class="hint">If the hub only moved to another address, use Change address… instead and keep syncing.</p>',
     async () => {
@@ -11725,7 +11757,7 @@ async function handle(name, id, control) {
   if (name === "logout-all") {
     modal(
       modalHeader(
-        "Sign out all web sessions?",
+        "Sign out all browsers?",
         "Every browser managing this service will need a new access code. Device synchronization credentials stay linked.",
         "log-out",
       ),
@@ -11736,9 +11768,9 @@ async function handle(name, id, control) {
           await showLogin();
           return false;
         }
-        notice("All web sessions signed out.");
+        notice("All browsers signed out.");
       },
-      "Sign out all",
+      "Sign out all browsers",
     );
     $("#submit-dialog").classList.add("danger");
     return;
@@ -11860,7 +11892,7 @@ async function handle(name, id, control) {
     modal(
       modalHeader(
         `Disconnect from hub?`,
-        "Stops synchronization and any full backup on this device. Local files, saved destinations and hub history are kept. Reconnecting requires a new pairing code.",
+        "Stops synchronization and any full backup on this device. Local files, saved locations and hub history are kept. Reconnecting requires a new pairing code.",
         "unplug",
       ) +
         '<p class="hint">Disconnects this device on both sides. If the hub cannot be reached, you can disconnect anyway.</p>',
@@ -12034,7 +12066,7 @@ async function handle(name, id, control) {
         `Locate “${escape(v.name)}”`,
         "Choose the original folder with its Arca marker. Existing files stay intact.",
         "folder-input",
-      ) + pathInput("Folder location", "path", v.path),
+      ) + pathInput("Location", "path", v.path),
       async (f) => {
         await api("/v1/locate-folder", { id, path: f.get("path") });
       },
@@ -12052,12 +12084,12 @@ async function handle(name, id, control) {
         "folder-input",
       ) +
         `<div class="share-summary"><strong>${escape(v.name)}</strong><p class="path">${escape(v.path)}</p></div>` +
-        pathInput("New destination", "path") +
-        '<p class="hint">The destination must be a new directory.</p>',
+        pathInput("New location", "path") +
+        '<p class="hint">The new location must be a new folder.</p>',
       async (f) => {
         const r = await api("/v1/move-folder", { id, path: f.get("path") });
         notice(
-          `Folder relocated. Original retained at ${r.originalRetained || v.path}.`,
+          `Location changed. Original retained at ${r.originalRetained || v.path}.`,
         );
       },
       "Copy and switch",
@@ -12070,7 +12102,7 @@ async function handle(name, id, control) {
     modal(
       modalHeader(
         `Create a shared folder on hub ${escape(status.name)}`,
-        "Only the hub creates shared folders. Devices then start syncing it and choose their own destination.",
+        "Only the hub creates shared folders. Devices then start syncing it and choose their own location.",
         "folder-plus",
       ) +
         textField("Name", "name") +
@@ -12170,7 +12202,7 @@ async function handle(name, id, control) {
     modal(
       '<div class="folder-selection">' +
         modalHeader(
-          `Sync “${escape(remote.name)}” on ${escape(status.name)}`,
+          `Sync “${escape(remote.name)}” on ${machineLabel()}`,
           media
             ? "Choose how this device plays this library."
             : "Files sync both ways between this folder and the hub. Existing local files are uploaded too.",
@@ -12181,8 +12213,8 @@ async function handle(name, id, control) {
           ? modeCard("stream", "Stream from the hub", remote.music ? "Download tracks or albums to listen offline." : "Download titles to watch offline.", !!remote.video) +
             modeCard("keep", "Keep on this device", "A full copy that syncs both ways.", !!remote.music)
           : "") +
-        ('<div id="selection-copy"><label for="selection-path">Local destination</label>' +
-            `<div class="field-with-icon selection-path">${native && !local?.path ? pathPicker("path", "local destination") : icon("folder")}<input id="selection-path" class="mono" name="path" value="${escape(destination)}" ${local?.path ? "readonly" : ""} required></div>` +
+        ('<div id="selection-copy"><label for="selection-path">Location</label>' +
+            `<div class="field-with-icon selection-path">${native && !local?.path ? pathPicker("path", "location") : icon("folder")}<input id="selection-path" class="mono" name="path" value="${escape(destination)}" ${local?.path ? "readonly" : ""} required></div>` +
             (local?.path
               ? '<p class="hint">Change this location from folder details.</p>'
               : "") +
@@ -12229,7 +12261,7 @@ async function handle(name, id, control) {
         "Keep every shared folder and retained version in a separate location on this device while your folders keep syncing.",
         "shield-check",
       ) +
-        pathInput("Backup location", "path", status.backup?.path || "") +
+        pathInput("Location", "path", status.backup?.path || "") +
         '<p class="hint">Use an empty dedicated folder outside synchronized folders and the state directory; in Docker, a mounted folder. Turning full backup off keeps its data.</p>',
       async (f) => {
         await api("/v1/backup", { enabled: true, path: f.get("path") });
@@ -13035,14 +13067,14 @@ function renderOnboarding() {
       )
       .join("")}</div>`;
   if (o.step === "access")
-    body = `<h1>Confirm server access</h1><p>Enter a web access code to save this server's configuration.</p><p>On the server, run:</p><div class="settings-card">${setting("Command", `<span class="mono">${escape(WEB_CODE_DOCKER)}</span>`, button("Copy", "copy", WEB_CODE_DOCKER, "secondary small-button", "copy"))}</div><p class="hint">The command prints a result that includes a six-digit code. Enter that code below.</p><label>Web access code</label>${codeFields("setup-access")}<p class="hint">Single use · valid ten minutes. This is not a hub pairing code.</p>`;
+    body = `<h1>Confirm server access</h1><p>Enter a web access code to save this server’s configuration.</p><p>On the server, run:</p><div class="settings-card">${setting("Command", `<span class="mono">${escape(WEB_CODE_DOCKER)}</span>`, button("Copy", "copy", WEB_CODE_DOCKER, "secondary small-button", "copy"))}</div><p class="hint">The command prints a result that includes a six-digit code. Enter that code below.</p><label>Web access code</label>${codeFields("setup-access")}<p class="hint">Single use · valid ten minutes. This is not a hub pairing code.</p>`;
   if (o.step === 2 && !o.paired)
     body = `<h1>Pair with your hub</h1><p>Connect with a single-use code from your hub.</p>${textField("Hub address", "url", o.url, "server", true, "https://arca.your-network")}<label>Pairing code</label>${codeFields("onboarding")}<p class="hint">${icon("clock")}Single use · valid ten minutes.</p>`;
   if (o.step === 2 && o.paired)
     body = `<h1>Finish setup</h1><p>Paired with ${escape(o.hubName || "your hub")}. Your connection is saved.</p><p>No folders have been downloaded. Choose them after setup.</p>`;
   const choosing = o.step === 3 && o.role === "replica" && !!o.volumes?.length;
   if (o.step === 3)
-    body = `<h1>A home for your folders</h1><p>${choosing ? "Folders are kept here as ordinary folders; music and movies stream or stay here, as you choose." : o.role === "replica" ? "Folders you select from the hub live here, as ordinary folders." : "Choose a default location for the folders you share."}</p><div class="root-selection"><div class="tile large">${icon("folder")}</div><div class="row-main"><strong>Folder root</strong><input aria-label="Folder root" class="mono" name="root" value="${escape(o.root)}" required></div>${native ? button("Change…", "pick-path", "root", "secondary small-button", "folder-input") : ""}</div>${choosing ? `<label>On the hub</label><div class="settings-card" id="setup-folders">${setupFolders(o)}</div><div id="setup-space" role="status"></div><p class="hint">Must be empty or new.</p>` : '<div id="setup-space"></div><p class="hint">Must be empty or new. Nothing is downloaded until you select folders.</p>'}${native ? "" : '<p class="hint">This path is on the server. In Docker, use persistent mounted storage; the default is /data/files.</p>'}`;
+    body = `<h1>A home for your folders</h1><p>${choosing ? "Folders are kept here as ordinary folders; music and movies stream or stay here, as you choose." : o.role === "replica" ? "Folders you select from the hub live here, as ordinary folders." : "Choose a default location for the folders you share."}</p><div class="root-selection"><div class="tile large">${icon("folder")}</div><div class="row-main"><strong>Default folder location</strong><input aria-label="Default folder location" class="mono" name="root" value="${escape(o.root)}" required></div>${native ? button("Change…", "pick-path", "root", "secondary small-button", "folder-input") : ""}</div>${choosing ? `<label>On the hub</label><div class="settings-card" id="setup-folders">${setupFolders(o)}</div><div id="setup-space" role="status"></div><p class="hint">Must be empty or new.</p>` : '<div id="setup-space"></div><p class="hint">Must be empty or new. Nothing is downloaded until you select folders.</p>'}${native ? "" : '<p class="hint">This path is on the server. In Docker, use persistent mounted storage; the default is /data/files.</p>'}`;
   $("#content").innerHTML =
     `<div class="onboarding"><div class="onboarding-rail"><div class="brand"><img src="assets/arca-icon-small.svg" width="28" height="28" alt="Arca"><b>arca</b></div><div class="steps">${steps.map((label, i) => `<div class="step ${activeStep === i ? "current" : activeStep > i && !(connectSkipped && i === 1) ? "done" : ""}" ${activeStep === i ? 'aria-current="step"' : ""}><span>${activeStep > i && !(connectSkipped && i === 1) ? icon("check") : i + 1}</span>${label}${i === 1 && connectSkipped ? " · Not needed" : ""}</div>`).join("")}</div></div><form id="setup-form" class="onboarding-body" novalidate>${body}<p id="setup-error" class="dialog-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" id="setup-back" class="ghost" ${o.step < 0 || o.initialized ? "disabled" : ""}>${icon("chevron-left")}Back</button>${choosing ? '<button type="button" id="setup-skip" class="secondary">Skip for now</button><button type="submit" class="primary"></button>' : `<button type="submit" class="primary">${o.step < 0 ? "Get started" : o.step === 3 ? "Finish" : "Continue"}${icon("chevron-right")}</button>`}</div></form></div>`;
   $("#setup-back").onclick = () => {

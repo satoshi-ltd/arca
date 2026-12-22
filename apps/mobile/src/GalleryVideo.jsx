@@ -154,7 +154,7 @@ export function GalleryVideo({ item, active, held, resolveVideo, frame, onDrag, 
                 accessibilityRole="button"
                 accessibilityLabel="Play video"
                 {...actions}
-                style={s.viewerPlay}
+                style={({ pressed }) => [s.viewerPlay, pressed && s.pressedFade]}
                 onPress={() => {
                   if (!video) {
                     setError(

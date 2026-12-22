@@ -23,7 +23,7 @@
         <a href="auto.html">Auto</a>
         <a href="proposals.html">Proposals</a>
       </nav>
-      <span class="kit-version">v0.10.48 · production</span>
+      <span class="kit-version">v0.10.49 · production</span>
       <div class="segmented" role="group" aria-label="Theme">
         <button type="button" data-kit-theme="light"><span data-icon="sun"></span>Light</button>
         <button type="button" data-kit-theme="dark"><span data-icon="moon"></span>Dark</button>
@@ -296,7 +296,7 @@
             </div>
             <div class="kit-row">
               <button type="button" class="back"><span data-icon="chevron-left"></span>History</button>
-              <button type="button" class="ghost small-button"><span data-icon="undo-2"></span>Restore</button>
+              <button type="button" class="ghost small-button"><span data-icon="undo-2"></span>Restore…</button>
               <button type="button" class="ghost icon-button" aria-label="Sync now"><span data-icon="refresh-cw"></span></button>
             </div>
             <p class="kit-note">Four kinds in two sizes, the same on desktop and phone: primary (the brand fill with a white label, one per screen), secondary (surface with the control border), ghost (no fill or border, ink text or icon, a hover fill) and danger (the danger fill, only on the button that confirms a destructive dialog). Regular and small are both 32 px, small with 12 px text; an icon-only button is square at its size. A menu entry that deletes stays a menu row in danger text, and the trigger outside a menu is a secondary. Pressed: secondary, ghost and icon buttons fill with --press at once, primary drops to 85% opacity; on a touch screen icon buttons grow to 44 px.</p>
@@ -331,7 +331,7 @@
           </div>
           <div class="kit-card">
             <h3>Fields · invalid and multi-line</h3>
-            <div class="field-with-icon selection-path"><span data-icon="folder"></span><input class="mono" aria-label="Local destination" aria-invalid="true" aria-describedby="kit-path-error" value="/Users/javi/Library/Application Support/Arca" /></div>
+            <div class="field-with-icon selection-path"><span data-icon="folder"></span><input class="mono" aria-label="Location" aria-invalid="true" aria-describedby="kit-path-error" value="/Users/javi/Library/Application Support/Arca" /></div>
             <div class="message message-error" id="kit-path-error" role="status"><span data-icon="circle-alert"></span><span>Choose a folder outside the application data.</span></div>
             <label for="kit-rules">Exclusion rules</label>
             <textarea id="kit-rules" class="ignore-editor mono" spellcheck="false" aria-describedby="kit-rules-hint">node_modules/
@@ -412,10 +412,10 @@
             <h3>Dialog anatomy</h3>
             <div class="kit-dialog-stage">
               <dialog open aria-labelledby="kit-dialog-title">
-                <div class="modal-title"><div class="tile"><span data-icon="refresh-cw"></span></div><div><h2 id="kit-dialog-title">Sync “photos-yuri” on macbook-pro</h2><p>Files sync both ways between this folder and the hub. Existing local files are uploaded too.</p></div></div>
+                <div class="modal-title"><div class="tile"><span data-icon="refresh-cw"></span></div><div><h2 id="kit-dialog-title">Sync “photos-yuri” on this Mac</h2><p>Files sync both ways between this folder and the hub. Existing local files are uploaded too.</p></div></div>
                 <div class="folder-selection">
                   <div class="selection-summary"><div class="tile"><span data-icon="folder"></span></div><div class="row-main"><strong>photos-yuri</strong><p>138 files · 1.6 GB · on the hub</p></div><span class="mono">id addc</span></div>
-                  <label for="kit-destination">Local destination</label>
+                  <label for="kit-destination">Location</label>
                   <div class="field-with-icon selection-path"><span data-icon="folder"></span><input id="kit-destination" class="mono" value="/Users/javi/arca/photos-yuri" /></div>
                   <div class="message" role="status"><span data-icon="info"></span><span>New folder · Needs 1.6 GB · 589.0 GB free</span></div>
                   
@@ -565,7 +565,7 @@
             <div class="kit-stack">
               <article class="folder-card" role="button" tabindex="0"><div class="home-lead"><div class="tile large"><span data-icon="images"></span></div></div><div class="row-main"><strong>photos</strong><p class="meta">3,598 files · 26.0 GB · /Users/javi/Pictures</p></div><span data-icon="chevron-right" class="chevron"></span></article>
               <article class="folder-card unselected"><div class="tile large"><span data-icon="images"></span></div><div class="row-main"><strong>photos-yuri</strong><p class="meta">138 files · 1.6 GB</p></div><button type="button" class="secondary small-button"><span data-icon="refresh-cw"></span>Start syncing</button></article>
-              <div class="kit-row"><button type="button" class="primary">Choose folders</button><button type="button" class="secondary">Sync now</button><span class="pill ok"><span data-icon="circle-check"></span>Up to date</span><span class="pill id"><span data-icon="wifi-off"></span>Offline</span><span class="tag hub">Hub</span></div>
+              <div class="kit-row"><button type="button" class="primary">Choose folders…</button><button type="button" class="secondary">Sync now</button><span class="pill ok"><span data-icon="circle-check"></span>Up to date</span><span class="pill id"><span data-icon="wifi-off"></span>Offline</span><span class="tag hub">Hub</span></div>
             </div>
             <div class="kit-stack">
               <div class="kit-dialog-stage">
@@ -609,7 +609,7 @@
           <div><strong>Scroll in galleries, Show more in lists</strong><p>Galleries load as you scroll, in both directions, with no button. Files, History and a file's versions append rows under one Show more button.</p></div>
           <div><strong>One placeholder</strong><p>Media without a thumbnail, and music or shows without art, use the placeholder token and the arch in line (a play glyph for video) on every surface, desktop and mobile.</p></div>
           <div><strong>Devices show their own files</strong><p>Thumbnails, the viewer and video always read the copy on this device or phone. The hub provides synchronization and metadata, never the pixels of a current photo; what is not downloaded yet stays a placeholder.</p></div>
-          <div><strong>Hub creates, devices start syncing</strong><p>“Create shared folder”, “Pair a device” and “Remove device” appear only while managing the hub. Everywhere else the verb is “Start syncing”, and it always asks for a local destination and shows what it needs.</p></div>
+          <div><strong>Hub creates, devices start syncing</strong><p>“Create shared folder…”, “Pair a device…” and “Remove device…” appear only while managing the hub. Everywhere else the verb is “Start syncing”, and it always asks for a location and shows what it needs.</p></div>
           <div><strong>Destructive actions say what stays</strong><p>Stop syncing, delete and cleanup confirm in a dialog with a red, named action and state what is kept: files on disk, on the hub, in history.</p></div>
           <div><strong>Notices, dialogs, banners</strong><p>Notice: transient, never blocks. Dialog or sheet: a decision now, always with an explicit Cancel or Close. Banner: a persistent condition of the current screen. Mobile has no standing “Offline” line; the connection notice covers it.</p></div>
           <div><strong>Codes, not passwords</strong><p>Pairing and web access use separate six-digit, single-use, ten-minute codes. Credentials stay long-lived and revocable.</p></div>

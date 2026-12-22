@@ -1280,7 +1280,7 @@ test("a replica's folder header offers Open in Finder alone: no Enable gallery a
   assert.equal(w.document.querySelector(".folder-history-status strong").textContent, "On · 30 days");
   assert.deepEqual(
     [...w.document.querySelectorAll(".detail-side .section-label")].map((label) => label.textContent),
-    ["Local destination", "Copies"],
+    ["Local copy", "Copies"],
     "a replica's side column has no Version history panel",
   );
 });
@@ -1924,6 +1924,7 @@ test("offline labels: this machine reads Offline, saved machines say last known 
   await openFile("nothing-saved.txt", /No saved versions for this file/);
   assert.match(body(), /Offline\. Connect to the hub to load its history\./);
   assert.doesNotMatch(body(), /Your local file is still available|No retained versions/, "no local row, so it does not promise one");
+  assert.equal(w.document.querySelector(".file-history-summary"), null, "no boxes saying that nothing is known");
   await openFile("local-only.txt", /Your local file is still available/);
   assert.match(body(), /No saved versions for this file/);
   assert.match(body(), /Local copy/);

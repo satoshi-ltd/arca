@@ -223,7 +223,7 @@ test("Start syncing an Audio library asks Stream or Keep: Keep shows today's des
   const ui = await boot(t, { status: replicaStatus() });
   await until(() => row(ui, "music"));
   await ui.click(row(ui, "music").querySelector('[data-action="add"]'), () => ui.$("#dialog[open] .folder-selection"));
-  assert.equal(ui.$("#dialog h2").textContent, "Sync “music” on macbook-pro");
+  assert.equal(ui.$("#dialog h2").textContent, "Sync “music” on this Mac");
   const cards = ui.$$("#dialog .role-card");
   assert.deepEqual(cards.map((card) => card.querySelector("strong").textContent), ["Stream from the hub", "Keep on this device"]);
   assert.deepEqual(cards.map((card) => card.querySelector("p").textContent), ["Download tracks or albums to listen offline.", "A full copy that syncs both ways."]);
@@ -634,6 +634,44 @@ test("with the hub away a kept library still deletes, as a local edit that syncs
   assert.equal(streamed.posts.some(([path]) => path === "/v1/delete-file"), false);
 });
 
+test("with the hub away a streamed Audio library says what is downloaded and dims what is not, which still opens", async (t) => {
+  const other = { path: "Art Blakey/Moanin/01 Moanin.mp3", hash: "c".repeat(64), title: "Moanin", artist: "Art Blakey", album: "Moanin", track: 1, duration: 570 };
+  const musicDownloads = { rows: [{ path: tracks[0].path, hash: tracks[0].hash, size: 100, done: 100, state: "done", kind: "music" }] };
+  const status = { ...replicaStatus({ aud: "stream" }), hubUnavailable: true, downloaded: { aud: 1 } };
+  const ui = await boot(t, { status, musicDownloads, library: [...tracks, other] });
+  await until(() => row(ui, "music"));
+  await ui.click(row(ui, "music"), () => ui.$$("#content .music-artist-row").length === 2);
+  assert.equal(ui.$(".detail-title p").textContent, "Offline · 1 track downloaded");
+  assert.ok(ui.$(".detail-head .tile").classList.contains("id"));
+  const away = (selector) => ui.$$(selector).map((el) => el.classList.contains("music-away"));
+  await until(() => away("#content .music-artist-row").includes(true));
+  assert.deepEqual(away("#content .music-artist-row"), [true, false], "Art Blakey has nothing here, Miles Davis has a track");
+  assert.match(ui.$("#content .music-away").getAttribute("aria-label"), /^Art Blakey, 1 album · 1 track, not on this device$/);
+  await ui.click('#content [data-action="music-tab"][data-id="albums"]', () => ui.$$("#content .music-card").length === 2);
+  assert.deepEqual(ui.$$("#content .music-card").map((el) => [el.querySelector("strong").textContent, el.classList.contains("music-away")]), [["Kind of Blue", false], ["Moanin", true]]);
+  await ui.click("#content .music-card:not(.music-away)", () => ui.$$("#content .music-track:not(.music-track-head)").length === 2);
+  assert.deepEqual(away("#content .music-track:not(.music-track-head)"), [false, true]);
+  await ui.click('#content [data-action="music-crumb"][data-id="0"]', () => ui.$('#content [data-action="music-tab"][data-id="albums"]'));
+  await ui.click('#content [data-action="music-tab"][data-id="albums"]', () => ui.$("#content .music-card.music-away"));
+  await ui.click("#content .music-card.music-away", () => /Moanin/.test(ui.$("#content .music-track:not(.music-track-head)")?.textContent || ""));
+  const web = await boot(t, { status, web: true, library: [...tracks, other] });
+  await until(() => row(web, "music"));
+  await web.click(row(web, "music"), () => web.$$("#content .music-artist-row").length === 2);
+  assert.equal(web.$(".detail-title p").textContent, "Offline · 1 track downloaded");
+  assert.equal(web.$("#content .music-away"), null, "a browser cannot tell which tracks the computer holds, so it dims none");
+  const copy = { ...catalog[0], selected: 1, path: "/Users/javi/Arca/music", sync: { state: "synced" } };
+  for (const [name, value] of [
+    ["kept, hub away", { ...replicaStatus({ aud: "keep" }), hubUnavailable: true, volumes: [copy] }],
+    ["streamed, hub here", replicaStatus({ aud: "stream" })],
+  ]) {
+    const usual = await boot(t, { status: value, musicDownloads, library: [...tracks, other] });
+    await until(() => row(usual, "music"));
+    await usual.click(row(usual, "music"), () => usual.$$("#content .music-artist-row").length === 2);
+    assert.match(usual.$(".detail-title p").textContent, /^3 tracks/, name);
+    assert.equal(usual.$("#content .music-away"), null);
+  }
+});
+
 test("with the hub away a streamed Movies & TV library shows only its finished downloads, and returns to the full library when the hub answers", async (t) => {
   const library = sampleLibrary();
   const movie = library.movies[0];
@@ -642,13 +680,15 @@ test("with the hub away a streamed Movies & TV library shows only its finished d
   const ui = await boot(t, { status, downloads: done });
   await until(() => row(ui, "videos"));
   await ui.click(row(ui, "videos"), () => ui.$(".video-page .music-card"));
-  assert.equal(ui.$(".video-page .music-caption").textContent, "Offline · showing your downloads");
+  assert.equal(ui.$(".detail-title p").textContent, "Offline · 1 download to watch");
+  assert.equal(ui.$(".video-page .music-caption"), null, "nothing under the header can push the posters");
+  assert.equal(ui.$("#library-status").textContent, "Offline · 1 download to watch");
   assert.deepEqual(ui.$$(".video-page .music-card strong").map((el) => el.textContent), [movie.title]);
   assert.equal(ui.$(".video-page .segmented"), null, "no tabs or sort");
   assert.ok(ui.$(".detail-head .tile").classList.contains("id"));
   ui.w.dispatchEvent(new ui.w.Event("online"));
   await until(() => ui.idle());
-  assert.equal(ui.$(".video-page .music-caption").textContent, "Offline · showing your downloads", "a repaint keeps the offline line");
+  assert.equal(ui.$(".detail-title p").textContent, "Offline · 1 download to watch", "a repaint keeps the offline line");
   const empty = await boot(t, { status: { ...status, downloaded: {} } });
   await until(() => row(empty, "videos"));
   await empty.click(row(empty, "videos"), () => empty.$(".video-page .empty"));
@@ -656,7 +696,7 @@ test("with the hub away a streamed Movies & TV library shows only its finished d
   const kept = await boot(t, { status: { ...replicaStatus({ vid: "keep" }), hubUnavailable: true }, downloads: done });
   await until(() => row(kept, "videos"));
   await kept.click(row(kept, "videos"), () => kept.$(".video-page .music-card"));
-  assert.equal(kept.$(".video-page .music-caption")?.textContent === "Offline · showing your downloads", false, "a kept library plays everything offline");
+  assert.doesNotMatch(kept.$(".detail-title p").textContent, /Offline/, "a kept library plays everything offline and keeps its usual line");
   assert.ok(kept.$$(".video-page .music-card").length > 1);
   const online = await boot(t, { status: { ...status, hubUnavailable: false }, downloads: done });
   await until(() => row(online, "videos"));

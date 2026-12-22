@@ -25,7 +25,7 @@ export const deleteFile = (name, unsynced, offline) => ({
 export const deleteTrack = (title, offline) => ({
   title: `Delete “${title}”?`,
   message:
-    "It is removed from every device. History keeps it for the folder's retention and you can restore it from History." +
+    "It is removed from every device. History keeps it for the folder’s retention and you can restore it from History." +
     (offline ? " Deletion will sync when connected and resumed." : ""),
   label: "Delete track",
   icon: "trash",

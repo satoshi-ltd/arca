@@ -58,5 +58,7 @@ test("a version the hub no longer keeps offers no Restore, like a deletion", () 
   assert.equal(restorable({ ...row(4), kept: false }), false, "a Movies & TV version whose content is gone");
   assert.equal(restorable({ ...row(4), deleted: 1 }), false);
   const screen = fs.readFileSync(new URL("../apps/mobile/src/FileHistory.jsx", import.meta.url), "utf8");
-  assert.match(screen, /restorable\(row\) && \(\s*<Button[\s\S]*?label="Restore"/, "the history screen asks before offering Restore");
+  assert.match(screen, /restorable\(row\) && \(\s*<Button[\s\S]*?label="Restore…"/, "the history screen asks before offering Restore");
+  assert.match(screen, /\{!!current && \(\s+<View style=\{\[s\.group, s\.statsGrid\]\}>/, "without a version there are no boxes");
+  assert.doesNotMatch(screen, /"Unknown"|"Not verified"|Local file size/);
 });

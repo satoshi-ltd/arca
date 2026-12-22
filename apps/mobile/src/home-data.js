@@ -86,6 +86,15 @@ export function streamedOfflineCaption(volume, video, downloads) {
   if (!done) return "Nothing downloaded";
   return video ? `${count(done, "download", "downloads")} to watch` : `${count(done, "track", "tracks")} downloaded`;
 }
+export function libraryLine({ video = false, offline = false, live = true, volume, downloads, indexing, matching, tracks = 0, episodes = false }) {
+  if (offline) return `Offline · ${streamedOfflineCaption(volume, video, downloads)}`;
+  if (!live) return "";
+  if (!video) return !indexing ? "" : tracks ? `Reading… ${episodes ? count(tracks, "episode", "episodes") : count(tracks, "track", "tracks")} so far` : "Reading…";
+  const counted = (state, verb, noun) =>
+    state?.total > 0 ? `${verb} ${(state.done || 0).toLocaleString("en")} of ${count(state.total, noun, noun)}…` : `${verb} ${noun}…`;
+  return indexing ? counted(indexing, "Reading", "videos") : matching ? counted(matching, "Matching", "titles") : "";
+}
+export const libraryState = (line) => /^(Offline|Reading|Matching)/.exec(line || "")?.[0] || "";
 export function machineTone(state) {
   if (["Needs attention", "Removed"].includes(state)) return "danger";
   if (QUIET_STATES.includes(state)) return "neutral";

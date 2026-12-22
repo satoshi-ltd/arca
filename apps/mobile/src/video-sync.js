@@ -51,8 +51,9 @@ async function readVideoLibrary(replica, volume, { signal } = {}) {
   const saved = await replica.store.videoLibrary(scope, volume).catch(() => null);
   const value = await replica.client.api(libraryRoute(volume, saved?.version), undefined, signal ? { signal } : {});
   if (value?.unchanged && saved) {
-    if (!!saved.value.indexing !== !!value.indexing || !!saved.value.matching !== !!value.matching) {
-      const next = { ...saved.value, indexing: !!value.indexing, matching: !!value.matching };
+    const work = { indexing: value.indexing || false, matching: value.matching || false };
+    if (JSON.stringify([saved.value.indexing || false, saved.value.matching || false]) !== JSON.stringify([work.indexing, work.matching])) {
+      const next = { ...saved.value, ...work };
       if (!(await videoWrite(replica, scope, () => replica.store.saveVideoLibrary(scope, volume, next)))) throw new Error(ERASED);
       return { changed: true, library: normalizeLibrary(next) };
     }

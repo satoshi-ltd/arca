@@ -69,7 +69,7 @@ export async function verifyPrivateURL(value, native, nativeFetch) {
     }
     if (info.access.allowLanHttp !== true)
       throw new Error(
-        "Enable Allow HTTP on local network in the hub's Settings first.",
+        "Turn on Allow HTTP connections in the hub’s Settings first.",
       );
     return url.origin;
   }

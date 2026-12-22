@@ -68,6 +68,7 @@ function SectionHead({ label, editing, setEditing, editable }) {
           accessibilityLabel={editing ? "Done editing Favorites" : "Edit Favorites"}
           hitSlop={12}
           onPress={() => setEditing(!editing)}
+          style={({ pressed }) => pressed && s.pressedFade}
         >
           <Text style={s.favoritesEdit}>{editing ? "Done" : "Edit"}</Text>
         </Pressable>

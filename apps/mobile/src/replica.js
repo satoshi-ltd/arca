@@ -2044,7 +2044,7 @@ export class Replica {
           this.ignoreHead(folder.id).catch((error) => ({ error })),
         ]),
       );
-      const outageIssue = "The hub did not complete this folder's requests. Arca retries it shortly.";
+      const outageIssue = "The hub did not complete this folder’s requests. Arca retries it shortly.";
       const ready = new Map();
       const settle = (folder) => {
         settled.add(folder.id);

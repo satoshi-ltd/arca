@@ -73,7 +73,7 @@ test("a folder the hub stopped syncing here cannot become a video library, so it
   assert.equal(fs.existsSync(f.s.filePath(f.v, name)), false, "the film lives only in the hub's objects");
   await assert.rejects(f.call("/v1/video/mark", { volume: f.v.id }), {
     status: 409,
-    message: "Start syncing this folder on this hub first: Movies & TV plays the files in the hub's own folder.",
+    message: "Start syncing this folder on this hub first: Movies & TV plays the files in the hub’s own folder.",
   });
   assert.equal(f.s.videoFolder(f.v.id), false);
   const orphan = f.s.blob("f".repeat(64));
@@ -94,7 +94,7 @@ test("a folder whose directory is gone from the hub cannot become a video librar
   fs.rmSync(f.v.path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await assert.rejects(f.call("/v1/video/mark", { volume: f.v.id }), {
     status: 409,
-    message: "This folder's files are not reachable on this hub. Reconnect its disk or locate the folder, then set it up.",
+    message: "This folder’s files are not reachable on this hub. Reconnect its disk or locate the folder, then set it up.",
   });
   assert.equal(f.s.videoFolder(f.v.id), false);
   aged(f.s.blob(hash));
@@ -114,7 +114,7 @@ test("Stop syncing here that queued behind a library being set up is refused, so
   release();
   await held;
   await mark;
-  await assert.rejects(unselect, { status: 409, message: /can't stop syncing here/ });
+  await assert.rejects(unselect, { status: 409, message: /can’t stop syncing here/ });
   assert.equal(f.s.volume(f.v.id).selected, 1);
   assert.equal(f.s.videoFolder(f.v.id), true);
 });

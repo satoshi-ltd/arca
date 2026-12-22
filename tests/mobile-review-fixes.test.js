@@ -304,9 +304,9 @@ test("before the playing library loads, the mini player names an episode by its 
   assert.equal(playingNoun({}, null), "track");
   assert.equal(playingNoun(null, trackNodeId("show:0123456789abcdef", "a:ep.mp3", 2)), "episode");
   assert.equal(playingNoun(null, trackNodeId("album:x", "a:song.mp3", 0)), null);
-  assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }, { noun: null }), "Couldn't play this.");
-  assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }, { noun: null, streamed: true, reachable: true, hubName: "Casa" }), "Couldn't stream this from Casa.");
-  assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }, { noun: "episode" }), "This episode couldn't be played.");
+  assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }, { noun: null }), "Couldn’t play this.");
+  assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }, { noun: null, streamed: true, reachable: true, hubName: "Casa" }), "Couldn’t stream this from Casa.");
+  assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }, { noun: "episode" }), "This episode couldn’t be played.");
   const music = read("MusicLibrary.jsx");
   const mini = music.slice(music.indexOf("export function MiniPlayer("));
   assert.match(mini, /const noun = playingNoun\(track, state\.id\);/);

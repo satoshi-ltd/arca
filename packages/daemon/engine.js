@@ -70,7 +70,7 @@ export const ACCESS_LOST =
 const EXCLUSIVE_GRACE_MS = 1000;
 const INDEX_BUSY_RETRIES = 2;
 const INDEX_BUSY_WAIT_MS = 200;
-const FOLDER_OUTAGE = "The hub did not complete this folder's requests. Arca retries it shortly.";
+const FOLDER_OUTAGE = "The hub did not complete this folder’s requests. Arca retries it shortly.";
 const FOLDER_OUTAGE_TRIES = 3;
 const FOLDER_OUTAGE_WAIT_MS = 2000;
 const indexBusy = (error) => /^database is locked$/i.test(error?.message || "");
@@ -110,7 +110,7 @@ function fileDate(file) {
 export const MEDIA_MODES = ["stream", "keep"];
 export const MEDIA_SWITCH = "Stop syncing this library before choosing again.";
 export const STREAMED_EDIT = "Keep this folder on this device to edit it";
-export const STREAM_ONLY_EDIT = "Rename or move files of a Movies & TV folder on the hub's disk; the library picks the change up.";
+export const STREAM_ONLY_EDIT = "Rename or move files of a Movies & TV folder on the hub’s disk; the library picks the change up.";
 export class Engine {
   constructor(home) {
     this.store = new Store(home);
@@ -3048,7 +3048,7 @@ export class Engine {
       v = s.volume(id);
     // Edit only an active working copy so the existing policy safety rules apply.
     if (!v.selected)
-      fail("Enable the hub's local copy before editing exclusions", 409);
+      fail("Enable the hub’s local copy before editing exclusions", 409);
     s.assertVolume(v);
     const text = readIgnore(v.path);
     const exists = fs.existsSync(path.join(v.path, IGNORE_FILE));
@@ -3090,7 +3090,7 @@ export class Engine {
   async publish(name, location) {
     if (this.config.role !== "hub")
       fail(
-        "Only the hub can create shared folders. Choose a shared folder and its local destination on this device.",
+        "Only the hub can create shared folders. Choose a shared folder and its location on this device.",
         403,
       );
     const volume = this.store.addVolume(name, location);
@@ -3379,7 +3379,7 @@ export class Engine {
       s.resolveLocation(location) !== existing.path
     )
       fail(
-        "This folder already has a local destination. Moving an existing device requires a separate migration.",
+        "This folder already has a location on this device. Moving an existing device requires a separate migration.",
         409,
       );
     this.rememberCatalogVolume(v);

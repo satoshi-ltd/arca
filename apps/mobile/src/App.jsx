@@ -224,7 +224,7 @@ import { bytes, count, fileCount, folderSize, unbroken } from "./format";
 import { neededBytes, notEnoughSpace, spaceShort } from "./space";
 import { deviceCells, deviceIcon, deviceSegments, presence, rosterPresence } from "./device-line.js";
 import { FIRST_ROWS, browseEntries, entryLabel, revealWindow } from "./browse";
-import { bytesLeft, deviceStatus, downloadQueued, folderCaption, folderGlance, folderSections, folderStatus, historyCaption, historyPath, hubChecking, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
+import { bytesLeft, deviceStatus, downloadQueued, folderCaption, folderGlance, folderSections, folderStatus, historyCaption, historyPath, hubChecking, libraryLine, libraryState, localCopyNote, pullHeld, streamedOfflineCaption } from "./home-data";
 import { FavoritesDrawer, FavoritesSection } from "./Favorites";
 import {
   FAVORITE_ICONS,
@@ -1293,11 +1293,20 @@ export default function App() {
       videoArtLoader.current?.request(folder.id, key, size);
     return uri;
   };
-  const videoSubtitle = !videoView
-    ? ""
-    : shownVideo?.library
-      ? videoSummary(shownVideo.library)
-      : "Streams from hub · not on this phone";
+  const hubAway = !!status.offline || !connected;
+  const videoAway = hubAway || !!shownVideo?.offline;
+  const videoLine = videoView
+    ? libraryLine({
+        video: true,
+        offline: !currentFolder?.selected && videoAway,
+        live: !videoAway,
+        volume: folder.id,
+        downloads: videoDownloads,
+        indexing: shownVideo?.library?.indexing,
+        matching: shownVideo?.library?.matching,
+      })
+    : "";
+  const videoSubtitle = !videoView ? "" : videoLine || (shownVideo?.library ? videoSummary(shownVideo.library) : folderSize(folder));
   const videoTitleOpen = videoDeep && !!shownVideo?.library;
   videoBackPress.current = videoTitleOpen ? () => setVideoRoute(videoBack(videoRoute, shownVideo.library)) : null;
   async function networkType() {
@@ -2477,7 +2486,28 @@ export default function App() {
     }),
     [entries],
   );
+  const musicLine =
+    musicView && shownMusic
+      ? libraryLine({
+          offline: audioStreaming && hubAway,
+          live: !hubAway && !status.paused,
+          volume: folder.id,
+          downloads: audioDownloads,
+          indexing: shownMusic.indexing,
+          tracks: shownMusic.library.read,
+          episodes: librarySymbol(shownMusic.library) === "podcast",
+        })
+      : "";
   const folderSubtitle = unbroken(`${photoFolder ? (mediaCounts ? mediaSummary(mediaCounts.photos, mediaCounts.videos) : "— photos") : musicView && shownMusic ? librarySummary(shownMusic.library) : fileCount(entrySummary.files)} · ${bytes(audioStreaming ? audioLocal.reduce((total, row) => total + (row.size || 0), 0) : entrySummary.bytes)} local${status.paused ? " · Paused" : ""}`);
+  const spokenLine = useRef({ folder: null, state: "" });
+  const lineFolder = videoView || musicView ? folder.id : null;
+  const lineState = libraryState(videoLine || musicLine);
+  const headerLine = videoView ? unbroken(videoSubtitle) : musicLine ? unbroken(musicLine) : folderSubtitle;
+  useEffect(() => {
+    const before = spokenLine.current;
+    spokenLine.current = { folder: lineFolder, state: lineState };
+    if (lineFolder && (lineState ? before.folder !== lineFolder || before.state !== lineState : before.folder === lineFolder && before.state)) announce(headerLine);
+  }, [lineFolder, lineState]);
   const musicShown = musicView && shownMusic?.library?.tracks.size ? shownMusic.library : null;
   const searchable = !!connection && locals.some((f) => f.selected);
   const musicAt = musicShown ? musicPane(musicRoute, musicSplit) : null;
@@ -2891,14 +2921,14 @@ export default function App() {
             ),
         )
     : null;
-  const historyFolderName = volumes.find((v) => v.id === historyVolume)?.name || "All";
+  const historyFolderName = volumes.find((v) => v.id === historyVolume)?.name || "All folders";
   const historyControls = (
     <View style={wide ? s.historyTools : s.folderTools}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Shared folder, ${historyFolderName}`}
         onPress={() => setSheet({ kind: "history-filter" })}
-        style={[s.button, s.historyFolderFilter]}
+        style={({ pressed }) => [s.button, s.historyFolderFilter, pressed && s.pressed]}
       >
         <Text numberOfLines={1} style={[s.buttonLabel, s.flex]}>
           {historyFolderName}
@@ -2953,10 +2983,11 @@ export default function App() {
               }}
               disabled={actionLocked}
               hitSlop={8}
-              style={[
+              style={({ pressed }) => [
                 s.button,
                 s.smallIconButton,
                 actionLocked && s.disabled,
+                pressed && s.pressed,
               ]}
               onPress={() => {
                 if (fileActionsOpen) {
@@ -3198,7 +3229,7 @@ export default function App() {
                             <ScreenTitle
                               detail={compactAndroid}
                               contentIcon={folderIcon}
-                              subtitle={videoView ? unbroken(videoSubtitle) : folderSubtitle}
+                              subtitle={headerLine}
                             >
                               {folder.name}
                             </ScreenTitle>
@@ -3372,7 +3403,7 @@ export default function App() {
                                   }
                                 : undefined
                             }
-                            offline={!!shownVideo?.offline || !connected}
+                            offline={videoAway}
                             live={!!shownVideo?.live && connected}
                             hubName={catalog?.name}
                             route={videoRoute}
@@ -3407,7 +3438,7 @@ export default function App() {
                             saved={!!shownMusic?.saved}
                             indexing={!!shownMusic?.indexing}
                             error={shownMusic?.error || ""}
-                            offline={!!status.offline || !connected}
+                            offline={hubAway}
                             hubName={catalog?.name}
                             devices={connected ? () => setView("Devices") : undefined}
                             route={musicRoute}
@@ -3557,11 +3588,12 @@ export default function App() {
                                             else if (action === "favorite" && e.directory)
                                               toggleFavoriteEntry({ folder: folder.id, kind: "directory", target: e.path, label: e.label });
                                           }}
-                                          style={[
+                                          style={({ pressed }) => [
                                             s.settingRow,
                                             s.settingRowTall,
                                             s.separator,
                                             ((previewEntry?.path === e.path && wide && !compact) || focusPath === e.path) && s.historyRowChosen,
+                                            pressed && s.pressed,
                                           ]}
                                         >
                                           <View style={s.row}>
@@ -4132,11 +4164,12 @@ export default function App() {
                                         path: row.path,
                                       }).catch((e) => setError(e.message))
                                     }
-                                    style={[
+                                    style={({ pressed }) => [
                                       s.settingRow,
                                       s.settingRowTall,
                                       index > 0 && s.separator,
                                       s.row,
+                                      pressed && s.pressed,
                                     ]}
                                   >
                                     <HistoryGlyph row={row} />
@@ -4702,7 +4735,7 @@ export default function App() {
                       ? {
                           title: shownSheet.volume.name,
                           icon: folderIcon,
-                          subtitle: folderSubtitle,
+                          subtitle: headerLine,
                           menu: true,
                         }
                       : shownSheet.kind === "select"
@@ -5214,7 +5247,10 @@ export default function App() {
                         <Text style={[s.caption, tooBig && s.errorText]}>
                           {tooBig
                             ? notEnoughSpace(sheetNeeds, status.free)
-                            : `${Number.isFinite(shownSheet.volume.bytes) ? `Needs ${bytes(shownSheet.volume.bytes)} · ` : ""}${bytes(status.free)} free`}
+                            : [
+                                Number.isFinite(shownSheet.volume.bytes) && `Needs ${bytes(shownSheet.volume.bytes)}`,
+                                Number.isFinite(status.free) && `${bytes(status.free)} free`,
+                              ].filter(Boolean).join(" · ")}
                         </Text>
                       </View>
                       <SheetFooter>
@@ -5256,11 +5292,12 @@ export default function App() {
                       }}
                       disabled={actionLocked || !!row.deleted}
                       onPress={() => setSheet({ ...shownSheet, choice })}
-                      style={[
+                      style={({ pressed }) => [
                         s.card,
                         s.conflictChoice,
                         shownSheet.choice === choice &&
                           s.conflictChoiceSelected,
+                        pressed && s.pressed,
                       ]}
                     >
                       <View style={s.row}>

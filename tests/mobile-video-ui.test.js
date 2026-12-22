@@ -69,10 +69,10 @@ test("title pages own their header: the backdrop band carries back and the menu,
   assert.match(library, /\{wide \? \(\s+<View style=\{s\.videoSplit\}>/, "unfolded, the page splits in two columns");
 });
 
-test("tabs show only with two or more, the Kids tab stays, and the caption says where the videos come from", () => {
+test("tabs show only with two or more, the Kids tab stays, and nothing between the tabs and the posters can move them", () => {
   assert.match(library, /\{tabs\.length > 1 && \(\s+<View style=\{s\.videoToolbar\}>\s+<View style=\{!wide && s\.flex\}>\s+<SegmentedControl\s+scroll=\{!wide\}\s+options=\{tabs\.map/, "five tabs scroll sideways on a narrow phone instead of wrapping");
   assert.match(library, /const sorting = current !== "home";/, "Movies, TV Shows, Kids and Others all show the sort that orders them");
-  assert.match(library, /const caption = !kept && <Text style=\{s\.caption\}>Streaming from hub<\/Text>;/, "online, a streamed library's caption says the videos come from the hub");
+  assert.doesNotMatch(library, /Streaming from hub|const caption|library\.indexing && /, "the header line carries the state");
   assert.doesNotMatch(library, /localCaption|streaming/);
   assert.match(read("video-library.js"), /if \(hasKids\(library\)\) tabs\.push\("kids"\);/);
   assert.match(library, /return offline \|\| error \? \(\s+<LibraryState kind="video" state=\{offline \? "offline" : "failed"\}/);
@@ -201,7 +201,7 @@ test("sort and season pickers use the app's segmented control, there is no genre
 test("library kinds read Photos, Audio and Movies & TV to people", () => {
   assert.match(app, /\{ label: "Photos", value: "gallery" \}/, "the folder view toggle says Photos");
   assert.doesNotMatch(app, /label: "Gallery"|"Video library"|shared gallery/);
-  assert.match(app, /: "Streams from hub · not on this phone";/);
+  assert.match(app, /videoLine \|\| \(shownVideo\?\.library \? videoSummary\(shownVideo\.library\) : folderSize\(folder\)\);/);
   assert.match(read("search-local.js"), /videos: \["Movies & TV", "title", "Movies & TV"\]/);
   for (const file of ["gallery.js", "gallery-deletions.js"]) assert.doesNotMatch(read(file), /"[^"]*\bgallery (items|source|photos)\b[^"]*"/, file);
 });
@@ -282,10 +282,10 @@ test("a movie page offers Download in its dock and every episode row shows only 
 });
 
 test("offline, the library shows its downloads, or asks to connect when there are none", () => {
-  const offline = library.slice(library.indexOf("  if (offline) {"), library.indexOf("const caption ="));
+  const offline = library.slice(library.indexOf("  if (offline) {"), library.indexOf("const tabs = videoTabs(shown)"));
   assert.match(offline, /const saved = downloadedTitles\(shown, download\);/);
   assert.match(offline, /if \(!saved\.length\) return <LibraryState kind="video" state="offline" hubName=\{hubName\} retry=\{retry\} devices=\{openDevices\} \/>;/);
-  assert.match(offline, /<Text style=\{s\.caption\}>\{OFFLINE_DOWNLOADS\}<\/Text>\s+<Grid key="downloads" cards=\{saved\} art=\{art\} open=\{open\} more=\{actions\} scrollRef=\{scrollRef\} scrollY=\{scrollY\} \/>/);
+  assert.match(offline, /<View style=\{s\.musicPage\}>\s+<Grid key="downloads" cards=\{saved\} art=\{art\} open=\{open\} more=\{actions\} scrollRef=\{scrollRef\} scrollY=\{scrollY\} \/>/);
   const opened = library.indexOf('if (at?.kind === "title"');
   assert.ok(opened !== -1 && opened < library.indexOf("  if (offline) {"), "a downloaded title still opens offline");
   assert.match(library, /videoShelves\(shown, download\)\.map/);
@@ -406,7 +406,7 @@ test("a title with a TMDB trailer offers Trailer on the phone and the Fold, open
   assert.match(library, /onPress=\{\(\) => mark\(item, !watched\)\} \/>\s+\{!!trailer && <DockTile label="Trailer" icon="external" spoken="Watch the trailer on YouTube" onPress=\{watchTrailer\} \/>\}/, "the phone's dock tile comes after Watched");
   assert.equal((library.match(/\{trailerButton\}/g) || []).length, 2, "the Fold's hero offers it for movies and shows");
   assert.match(library, /cancelDownload=\{cancelDownload\}\s+online=\{!!live && !offline\}/);
-  assert.match(app, /offline=\{!!shownVideo\?\.offline \|\| !connected\}\s+live=\{!!shownVideo\?\.live && connected\}/);
+  assert.match(app, /offline=\{videoAway\}\s+live=\{!!shownVideo\?\.live && connected\}/);
   assert.match(app, /\{ key, library: cached, offline: false, live: false \}/, "the cached library shown before the hub answers offers no trailer");
   assert.equal((app.match(/\{ key, library: fresh\.library, offline: false, live: true \}/g) || []).length, 2, "only a fresh answer does");
 });

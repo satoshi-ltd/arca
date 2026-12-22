@@ -353,7 +353,7 @@ async function compatible(context) {
     const tracks = item.audioTracks || [];
     if (chosen !== null && !tracks.some((track) => track.stream === chosen)) fail("Invalid audio track");
     const audio = tracks.length ? (chosen ?? tracks.find((track) => track.default)?.stream ?? tracks[0].stream) : null;
-    if (item.videoCodec && !STREAMABLE_VIDEO.has(item.videoCodec)) fail("This video's format can't be streamed. Play it in an app that opens the file directly.", 415);
+    if (item.videoCodec && !STREAMABLE_VIDEO.has(item.videoCodec)) fail("This video’s format can’t be streamed. Play it in an app that opens the file directly.", 415);
     probes.get(owner)?.abort();
     const controller = new AbortController();
     probes.set(owner, controller);

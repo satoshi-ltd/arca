@@ -51,7 +51,7 @@ import {
   videoTabs,
   watchedLine,
 } from "./video-library.js";
-import { OFFLINE_DOWNLOADS, OFFLINE_KEPT, downloadAction, downloadFraction, downloadGlyph, downloadNote, downloadTile } from "./video-downloads.js";
+import { downloadAction, downloadFraction, downloadGlyph, downloadNote, downloadTile } from "./video-downloads.js";
 
 
 function Art({ uri, shape, icon }) {
@@ -674,7 +674,6 @@ export function VideoLibrary({
   if (keptCards.length)
     return (
       <View style={s.musicPage}>
-        <Text style={s.caption}>{OFFLINE_KEPT}</Text>
         <Grid key="kept" cards={keptCards} art={art} open={open} more={actions} scrollRef={scrollRef} scrollY={scrollY} />
       </View>
     );
@@ -683,12 +682,10 @@ export function VideoLibrary({
     if (!saved.length) return <LibraryState kind="video" state="offline" hubName={hubName} retry={retry} devices={openDevices} />;
     return (
       <View style={s.musicPage}>
-        <Text style={s.caption}>{OFFLINE_DOWNLOADS}</Text>
         <Grid key="downloads" cards={saved} art={art} open={open} more={actions} scrollRef={scrollRef} scrollY={scrollY} />
       </View>
     );
   }
-  const caption = !kept && <Text style={s.caption}>Streaming from hub</Text>;
   const tabs = videoTabs(shown);
   if (!tabs.length)
     return <LibraryState kind="video" state={library.indexing ? "reading" : "empty"} />;
@@ -727,8 +724,6 @@ export function VideoLibrary({
           {wide && sorting && sorter}
         </View>
       )}
-      {caption}
-      {library.indexing && <Text style={s.caption}>The hub is still reading this folder. The library fills in as it goes.</Text>}
       {body}
     </View>
   );

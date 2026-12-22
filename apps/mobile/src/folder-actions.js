@@ -14,9 +14,9 @@ export const albumNote = ({ source, locked, connected, offline, completed, issue
         : offline
           ? HUB_ONLY_REASON
           : issue
-            ? "Fix this folder's sync problem first."
+            ? "Fix this folder’s sync problem first."
             : !completed
-              ? "Available after this folder's first sync."
+              ? "Available after this folder’s first sync."
               : undefined;
 
 export const historyNote = ({ busy, connected }) => (busy ? RUNNING : !connected ? CONNECT : undefined);

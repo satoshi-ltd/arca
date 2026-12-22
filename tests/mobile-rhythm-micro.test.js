@@ -57,7 +57,7 @@ test("music presses share the .98 scale, album tiles dim to 85 % and the playing
   assert.match(read("components.jsx"), /export function PressScale\(/);
   assert.match(library, /<PressScale[\s\S]{0,900}?style=\{\(\{ pressed \}\) => \[\.\.\.style, pressed && s\.pressed\]\}/, "track rows");
   assert.match(library, /<PressScale[\s\S]{0,900}?style=\{\(\{ pressed \}\) => \[s\.miniPlayer, pressed && s\.pressed\]\}/, "mini player");
-  assert.match(library, /style=\{\(\{ pressed \}\) => \[s\.musicAlbum, pressed && s\.musicTilePressed\]\}/, "album tiles");
+  assert.match(library, /style=\{\(\{ pressed \}\) => \[s\.musicAlbum, away && s\.libraryAway, pressed && \(away \? s\.libraryAwayPressed : s\.musicTilePressed\)\]\}/, "album tiles");
   assert.match(rule("musicTilePressed"), /opacity: 0\.85/);
   assert.match(library, /<ChangeFade token=\{playing \? "playing" : "paused"\} ms=\{motion\.fast\} style=\{s\.musicGlyph\}>\s+<Icon name=\{playing \? "audio-lines" : "music"\}/);
   assert.match(library, /<ChangeFade token=\{loading \? "loading" : playing \? "pause" : "play"\} ms=\{motion\.fast\}>/, "the mini player's play, pause and buffering marks cross-fade");

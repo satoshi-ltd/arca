@@ -52,13 +52,13 @@ function SleepButton({ sleep, podcast, onPress }) {
   const now = useNow(sleep?.mode === "duration");
   if (!active)
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel="Sleep timer" onPress={onPress} style={s.viewerIconButtonDark}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Sleep timer" onPress={onPress} style={({ pressed }) => [s.viewerIconButtonDark, pressed && s.pressedRound]}>
         <Icon name="moon" color={c.ink} />
       </Pressable>
     );
   const label = sleepLabel(sleep, now, podcast);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Sleep timer, ${label}`} hitSlop={touchSlop(Platform.OS, g.buttonSmallHeight)} onPress={onPress} style={s.sleepChip}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Sleep timer, ${label}`} hitSlop={touchSlop(Platform.OS, g.buttonSmallHeight)} onPress={onPress} style={({ pressed }) => [s.sleepChip, pressed && s.pressedFade]}>
       <Icon name="moon" size={g.chipIcon} color={c.ink} />
       <Text style={s.sleepChipText}>{label}</Text>
     </Pressable>
@@ -217,14 +217,14 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
         </Text>
         <View style={s.nowLinks}>
           {podcast && (
-            <Pressable accessibilityRole="link" accessibilityLabel={`Show ${track.artist}`} hitSlop={linkSlop} onPress={() => openShow(track)}>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Show ${track.artist}`} hitSlop={linkSlop} onPress={() => openShow(track)} style={({ pressed }) => pressed && s.pressedFade}>
               <Text numberOfLines={1} style={s.text}>
                 {[track.artist, formatDay(track.date)].filter(Boolean).join(" · ")}
               </Text>
             </Pressable>
           )}
           {!podcast && !!(track?.artist || state.artist) && (
-            <Pressable accessibilityRole="link" accessibilityLabel={`Artist ${track?.artist || state.artist}`} disabled={!artist} onPress={() => artist && openArtist(artist)} hitSlop={linkSlop}>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Artist ${track?.artist || state.artist}`} disabled={!artist} onPress={() => artist && openArtist(artist)} hitSlop={linkSlop} style={({ pressed }) => pressed && s.pressedFade}>
               <Text numberOfLines={1} style={s.text}>
                 {track?.artist || state.artist}
               </Text>
@@ -232,7 +232,7 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
           )}
           {bothLinks && <Text style={s.text}>·</Text>}
           {!podcast && !!(track?.album || state.album) && (
-            <Pressable accessibilityRole="link" accessibilityLabel={`Album ${track?.album || state.album}`} disabled={!track} onPress={() => track && openAlbum(track)} hitSlop={linkSlop}>
+            <Pressable accessibilityRole="link" accessibilityLabel={`Album ${track?.album || state.album}`} disabled={!track} onPress={() => track && openAlbum(track)} hitSlop={linkSlop} style={({ pressed }) => pressed && s.pressedFade}>
               <Text numberOfLines={1} style={s.text}>
                 {track?.album || state.album}
               </Text>
@@ -312,7 +312,7 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
       >
         <SafeAreaView style={s.flex}>
           <View style={s.nowHeader} {...swipe.panHandlers}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close now playing" onPress={onClose} style={s.viewerIconButtonDark}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close now playing" onPress={onClose} style={({ pressed }) => [s.viewerIconButtonDark, pressed && s.pressedRound]}>
               <Icon name="chevron-down" color={c.ink} />
             </Pressable>
             <View style={s.nowFrom}>

@@ -104,7 +104,7 @@ test("Sync now keeps its place while a sync runs: dimmed, aria-disabled, tooltip
 test("while paused Sync now is not offered in the palette and a Retry now that maps to sync sends nothing", async (t) => {
   const ui = await boot(t, hub([{ ...base, id: "docs", name: "docs" }], { phase: "paused" }), { expose: "window.__handle = handle; window.__paletteActions = paletteActions;" });
   await until(() => ui.w.__handle && ui.q(".folder-card"));
-  assert.deepEqual([...ui.w.__paletteActions().map((row) => row.label)], ["Resume sync", "Create shared folder", "Open Settings"]);
+  assert.deepEqual([...ui.w.__paletteActions().map((row) => row.label)], ["Resume sync", "Create shared folder…", "Open Settings"]);
   await ui.w.__handle("sync", "");
   await settleUI();
   assert.equal(ui.calls.some(([route]) => route === "/v1/sync"), false);
@@ -358,7 +358,7 @@ test("a Devices load failure shows one notice with Retry and a hint naming the m
 test("the replica's Stop syncing panel names the local choice", async (t) => {
   const ui = await boot(t, replica([{ ...base, id: "docs", name: "docs" }]), { hash: "#/folders/docs" });
   await until(() => ui.q(".detail-side .panel"));
-  assert.match(ui.q("body").textContent.replace(/\s+/g, " "), /You choose whether this device's copy is kept or deleted\./);
+  assert.match(ui.q("body").textContent.replace(/\s+/g, " "), /You choose whether this device’s copy is kept or deleted\./);
 });
 
 test("the palette ignores Enter until its results are current", async (t) => {
@@ -480,7 +480,7 @@ test("library failures share one Retry empty state; Show more says how many are 
   assert.equal((app.match(/music-more", "", "secondary"\)/g) || []).length, 5);
   assert.doesNotMatch(app, /button\("Show more(?: tracks| episodes)?", "music-more"/);
   assert.match(app, /music-length music-played" role="img" aria-label="Played"/);
-  assert.match(app, /const MUSIC_FAILED = "Can't play this track";/);
+  assert.match(app, /const MUSIC_FAILED = "Can’t play this track";/);
   assert.match(app, /#music-player \.music-player-track > div, #music-mini \.music-mini-text/);
 });
 
@@ -516,7 +516,7 @@ test("Settings groups a device in six sections and a hub in seven, with every co
   assert.deepEqual(sectionLabels(onHub), ["This device", "Network", "Hub backup", "History", "Media", "Service", "Danger zone"]);
   const onDevice = await boot(t, replica(volumes), { hash: "#/settings" });
   await until(() => onDevice.q("#machine-name"));
-  assert.deepEqual(sectionLabels(onDevice), ["Hub connection", "This device", "Network", "Full backup on this device", "Service", "Danger zone"]);
+  assert.deepEqual(sectionLabels(onDevice), ["Hub connection", "This device", "Network", "Backup", "Service", "Danger zone"]);
   const rowsOf = (page, label) => {
     const section = page.qa("#content section").find((el) => el.querySelector(".section-label")?.textContent === label);
     return [...section.querySelectorAll(".setting-row > .row-main > strong")].map((el) => el.textContent);

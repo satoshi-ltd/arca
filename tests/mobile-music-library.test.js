@@ -378,7 +378,7 @@ test("track node ids round-trip with an optional position and repeat cycles off,
 
 test("track and playlist sheets carry their own header", () => {
   const track = { title: "So What", artist: "Miles Davis", album: "Kind of Blue" };
-  const playlist = { name: "Road trip", tracks: ["a", "b"], duration: 125 };
+  const playlist = { name: "Road trip", tracks: ["a", "b"], count: 2, duration: 125 };
   assert.deepEqual(musicSheet({ kind: "track-actions", track }), { title: "So What", icon: "music", subtitle: "Miles Davis · Kind of Blue", menu: true });
   assert.deepEqual(musicSheet({ kind: "add-to-playlist", track }), { title: "Add to playlist", icon: "list-plus", subtitle: "So What · Miles Davis" });
   assert.deepEqual(musicSheet({ kind: "new-playlist", track }), { title: "New playlist", icon: "list-plus", subtitle: "So What" });

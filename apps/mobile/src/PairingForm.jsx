@@ -50,6 +50,7 @@ export function PairingForm({
         accessibilityState={{ expanded: details }}
         hitSlop={touchSlop(Platform.OS, g.touchCaptionLine)}
         onPress={() => setDetails((value) => !value)}
+        style={({ pressed }) => pressed && s.pressedFade}
       >
         <Text style={[s.caption, s.active]}>Using local Wi-Fi?</Text>
       </Pressable>

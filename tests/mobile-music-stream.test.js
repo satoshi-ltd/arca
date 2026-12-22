@@ -9,7 +9,7 @@ import { ReplicaStore } from "../apps/mobile/src/replica-store.js";
 import { DOWNLOAD_NAME, MISMATCH, downloadAction } from "../apps/mobile/src/video-downloads.js";
 import { AUDIO_KIND, audioActions, audioRows, audioTargets, createAudioDownloads } from "../apps/mobile/src/audio-downloads.js";
 import { folderLibrary, localLibrary, refreshMusic, streamedKey, streamedMusic } from "../apps/mobile/src/music-sync.js";
-import { musicMenu, nativeLibrary } from "../apps/mobile/src/music-library.js";
+import { musicMenu, nativeLibrary, playlistSummary } from "../apps/mobile/src/music-library.js";
 import { selectFirstFolders } from "../apps/mobile/src/onboarding.js";
 import { Replica } from "../apps/mobile/src/replica.js";
 import { stopStreaming } from "../apps/mobile/src/confirm-copy.js";
@@ -173,7 +173,7 @@ test("a streamed library reads the hub's answer whole online, only its downloads
   const list = tracks(one, two);
   const { client } = hub(new Map([[list[0].path, one]]), () => ({ version: "1", tracks: list }));
   const replica = { scope: "hub-a", store, files, client, hubUnavailable: false };
-  await store.saveMusicLibrary("hub-a", "v", { version: "1", tracks: list, playlists: [{ path: "Playlists/Mix.m3u8", name: "Mix", entries: [list[0].path] }] });
+  await store.saveMusicLibrary("hub-a", "v", { version: "1", tracks: list, playlists: [{ path: "Playlists/Mix.m3u8", name: "Mix", entries: [list[1].path, list[0].path] }] });
   assert.equal((await folderLibrary(replica, "v")).streamed, undefined, "a library not started stays as it was");
   await store.set(streamedKey("hub-a"), ["v"]);
   const downloads = createAudioDownloads({ replica, client, chunk: 4096 });
@@ -188,6 +188,19 @@ test("a streamed library reads the hub's answer whole online, only its downloads
   const offline = await folderLibrary(replica, "v", false);
   assert.deepEqual([...offline.library.tracks.values()].map((track) => track.path), [list[0].path]);
   assert.deepEqual([...offline.library.pending.values()].map((track) => track.path), [list[1].path]);
+  const whole = (value) => ({ playlists: [...value.playlists.values()].map((list) => [list.name, playlistSummary(list), list.cover]), artists: value.artists.map((artist) => [artist.name, artist.tracks]), albums: value.albumOrder.map((id) => [id, value.albums.get(id).rows.length, value.albums.get(id).count]) });
+  assert.deepEqual(whole(offline.library), whole(online.library), "offline the library keeps every artist, album and playlist, with the counts it had");
+  assert.match(whole(offline.library).playlists[0][1], /^2 tracks/);
+  await store.saveMusicLibrary("hub-a", "v", { version: "2", tracks: [list[0], { ...list[1], path: "Bea/Second/1.mp3", artist: "Bea", album: "Second", added: "2026-01-01T00:00:00Z" }] });
+  await store.saveMusicLibrary("hub-a", "v", { version: "3", indexing: true, tracks: [list[0], { path: "New/a.mp3", hash: list[1].hash, size: 1, rev: 5, title: null, artist: null, duration: null }] });
+  assert.equal((await folderLibrary(replica, "v", true)).library.read, 1, "a listed file whose tags nobody has read is not progress");
+  await store.saveMusicLibrary("hub-a", "v", { version: "2", tracks: [list[0], { ...list[1], path: "Bea/Second/1.mp3", artist: "Bea", album: "Second", added: "2026-01-01T00:00:00Z" }] });
+  const away = (await folderLibrary(replica, "v", false)).library;
+  const second = [...away.albums.values()].find((album) => album.title === "Second");
+  assert.deepEqual([second.tracks, second.rows.length, second.count], [[], 1, 1]);
+  assert.deepEqual(away.artists.map((artist) => [artist.name, artist.ready, artist.tracks]), [["Ann", 1, 1], ["Bea", 0, 1]]);
+  assert.ok(away.recent.includes(second.id));
+  await store.saveMusicLibrary("hub-a", "v", { version: "1", tracks: list, playlists: [{ path: "Playlists/Mix.m3u8", name: "Mix", entries: [list[0].path] }] });
 
   const published = nativeLibrary(await localLibrary(replica, [], await streamedMusic(replica)), "hub-a");
   const [local, remote] = published.tracks;
@@ -376,7 +389,7 @@ test("streamed library screens: Start streaming, the downloaded-only caption, th
   assert.match(select, /\{!!selectMedia && \(\s+<SegmentedControl\s+fit\s+options=\{\[\s+\{ value: "stream", label: "Stream" \},\s+\{ value: "keep", label: "Keep" \},\s+\]\}\s+value=\{selectMode\}\s+onChange=\{\(value\) => !sheetBusy && setSheet\(\{ \.\.\.shownSheet, mode: value \}\)\}/);
   assert.doesNotMatch(select, /<Card/, "the sheet's text sits in the content, never in a card repeating the header");
   assert.match(select, /"Download titles to watch offline\."\s+: "Download tracks or albums to listen offline\."[\s\S]{0,200}<SheetFooter>\s+<Button\s+label="Start streaming"\s+icon="play"[\s\S]{0,300}if \(selectMedia === "video"\) await engine\.current\.streamVideo\(shownSheet\.volume\);\s+else await engine\.current\.streamMusic\(shownSheet\.volume\);/);
-  assert.match(select, /\{selectMedia\s+\? "A full copy that syncs both ways\."\s+: "Download this folder and keep it in sync\."\}[\s\S]{0,500}`Needs \$\{bytes\(shownSheet\.volume\.bytes\)\} · `[\s\S]{0,200}<SheetFooter>/, "a Movies & TV library is kept like an Audio library");
+  assert.match(select, /\{selectMedia\s+\? "A full copy that syncs both ways\."\s+: "Download this folder and keep it in sync\."\}[\s\S]{0,500}`Needs \$\{bytes\(shownSheet\.volume\.bytes\)\}`[\s\S]{0,300}<SheetFooter>/, "a Movies & TV library is kept like an Audio library");
   assert.match(select, /label="Start syncing"\s+icon="refresh"[\s\S]{0,240}run\(async \(\) => \{\s+await engine\.current\.select\(shownSheet\.volume\);/);
   assert.match(app, /saved\.length \? `\$\{fileCount\(saved\.length\)\} · \$\{bytes\(saved\.reduce\(\(total, row\) => total \+ \(row\.size \|\| 0\), 0\)\)\} local` : folderSize\(v\)/, "its Folders caption counts only what is downloaded, else the hub's size");
   assert.match(app, /\{!audioStreaming && !videoStarted && \(\s+<View style=\{s\.actionGroup\}>/, "its folder ⋯ holds only Stop syncing…");
@@ -624,7 +637,7 @@ test("the primary button pauses and resumes the page's track, finished episodes 
   assert.match(music, /const played = track\.podcast && !current && isFinished\(playedRow\(positions, track\)\);/);
   assert.match(music, /\$\{played \? ", played" : ""\}/);
   assert.match(music, /\{played && <Icon name="check" size=\{20\} color=\{c\.mute\} \/>\}\s+\{actions && \(/);
-  assert.match(music, /disabled=\{!state\.hasNext\}\s+onPress=\{\(\) => command\("next"\)\}\s+style=\{\[s\.miniControl, !state\.hasNext && s\.disabled\]\}/);
+  assert.match(music, /disabled=\{!state\.hasNext\}\s+onPress=\{\(\) => command\("next"\)\}\s+style=\{\(\{ pressed \}\) => \[s\.miniControl, !state\.hasNext && s\.disabled, pressed && s\.musicPressed\]\}/);
   assert.match(now, /"skip-forward", \(\) => command\("next"\), false, false, false, !state\.hasNext\)/);
   assert.match(now, /disabled=\{disabled\}[\s\S]{0,160}disabled && s\.disabled\]/);
   assert.doesNotMatch(read("GlobalSearch.jsx") + read("theme.js"), /searchCoverRound/, "an artist keeps its square cover in Search");

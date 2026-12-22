@@ -435,7 +435,7 @@ function InfoPanel({ item, state, folderName, onClose, history }) {
                   <Pressable
                     accessibilityRole="link"
                     accessibilityLabel="Open in Maps"
-                    style={s.row}
+                    style={({ pressed }) => [s.row, pressed && s.pressedFade]}
                     onPress={() => Linking.openURL(info.location.url)}
                   >
                     <Text style={s.infoLink}>Open in Maps</Text>
@@ -764,7 +764,7 @@ export function PhotoViewer({
               accessibilityRole="button"
               accessibilityLabel="Close"
               hitSlop={barSlop}
-              style={s.viewerIconButton}
+              style={({ pressed }) => [s.viewerIconButton, pressed && s.pressedMedia]}
               onPress={closeToOrigin}
             >
               <Icon name="back" color={c.onMedia} />
@@ -788,7 +788,7 @@ export function PhotoViewer({
               }
               disabled={!canShare}
               hitSlop={barSlop}
-              style={[s.viewerIconButton, !canShare && s.disabled]}
+              style={({ pressed }) => [s.viewerIconButton, !canShare && s.disabled, pressed && s.pressedMedia]}
               onPress={() => share(item)}
             >
               <Icon name="export" color={c.onMedia} />
@@ -798,7 +798,7 @@ export function PhotoViewer({
               accessibilityLabel={words.details}
               accessibilityState={{ expanded: infoOpen }}
               hitSlop={barSlop}
-              style={s.viewerIconButton}
+              style={({ pressed }) => [s.viewerIconButton, pressed && s.pressedMedia]}
               onPress={() => setInfoOpen((value) => !value)}
             >
               <Icon name="info" color={c.onMedia} />
@@ -815,7 +815,7 @@ export function PhotoViewer({
               }
               disabled={!canDelete}
               hitSlop={barSlop}
-              style={[s.viewerIconButton, !canDelete && s.disabled]}
+              style={({ pressed }) => [s.viewerIconButton, !canDelete && s.disabled, pressed && s.pressedMedia]}
               onPress={() => remove(item)}
             >
               <Icon name="trash" color={c.onMedia} />
@@ -847,7 +847,7 @@ export function PhotoViewer({
                   accessibilityLabel={positionLabel(entry, position + 1, items.length)}
                   accessibilityState={{ selected: position === index }}
                   onPress={() => onIndexChange(position)}
-                  style={[s.viewerThumb, position === index && s.viewerThumbOn]}
+                  style={({ pressed }) => [s.viewerThumb, position === index && s.viewerThumbOn, pressed && s.pressedFade]}
                 >
                   {!!(entry.preview || entry.uri) && (
                     <Image source={{ uri: entry.preview || entry.uri }} resizeMethod="resize" style={s.viewerThumbImage} />

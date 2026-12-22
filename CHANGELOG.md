@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.49 — 2026-12-22
+
+- Audio and Movies & TV: the line under the folder's name says how the library is, "Reading… 1,204 tracks so far" or "Offline · 84 tracks downloaded", and the captions under the tabs are gone, so covers no longer jump when the hub finishes reading.
+- Offline, a streamed Audio library on the phone keeps every artist and album instead of hiding those with nothing downloaded. On every client what cannot play is dimmed and still opens.
+- Phone: every row and button answers while you hold it, and a setting with a switch responds across its whole row.
+- One name per thing: Backup, Local copy, Location and Default folder location everywhere, "All folders" in the phone's History filter, and … on every button that opens a dialog.
+- A file with no saved history shows only the reason, without four boxes of Unknown and dashes.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.48 — 2026-12-22
 
 - Desktop and web: renaming a file keeps you on its page, with the new name and its versions, instead of dropping you at the folder's root. On a replica the page shows the local copy until the hub receives the new name.

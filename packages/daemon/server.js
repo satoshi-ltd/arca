@@ -230,7 +230,7 @@ export async function start(home, options = {}) {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10000),
     });
-    if (response.status === 401) fail("The hub refused this device's credential. Pair it again with a new code.", 409, "HUB_REFUSED");
+    if (response.status === 401) fail("The hub refused this device’s credential. Pair it again with a new code.", 409, "HUB_REFUSED");
     if (!response.ok) {
       const reason = await response.json().then((body) => (typeof body?.error === "string" ? body.error.slice(0, 300) : ""), () => "");
       if (response.status >= 500) fail(reason || `The hub at ${origin} did not answer (${response.status}). Try again when it is running.`, 503);
@@ -240,7 +240,7 @@ export async function start(home, options = {}) {
     let received = 0;
     for await (const chunk of response.body) {
       received += chunk.length;
-      if (received > 16 * 1024 * 1024) fail("The hub's catalog is too large", 502);
+      if (received > 16 * 1024 * 1024) fail("The hub’s catalog is too large", 502);
       chunks.push(chunk);
     }
     let catalog;
@@ -528,7 +528,7 @@ export async function start(home, options = {}) {
       const requireLanAccess = () => {
         if (untrustedHttp && !(config.role === "hub" && config.network?.allowLanHttp === true))
           fail(
-            "Enable Allow HTTP on local network in the hub's Settings to connect from this address",
+            "Turn on Allow HTTP connections in the hub’s Settings to connect from this address",
             412,
           );
       };
@@ -2255,7 +2255,7 @@ export async function start(home, options = {}) {
             requireHub();
             validPath(b.path);
             if (b.path.toLowerCase() === IGNORE_FILE)
-              fail("A linked device cannot change the folder's ignore rules", 403);
+              fail("A linked device cannot change the folder’s ignore rules", 403);
             if (s.db.prepare("SELECT 1 FROM gallery_folders WHERE volume=?").get(b.volume))
               fail("Delete gallery photos with /v1/gallery/delete", 409);
             s.volume(b.volume);
@@ -2548,7 +2548,7 @@ export async function start(home, options = {}) {
           s.volume(b.id);
           if (s.streamOnly(b.id))
             fail(
-              "A Movies & TV folder lives in this hub's folder; it can't stop syncing here.",
+              "A Movies & TV folder lives in this hub’s folder; it can’t stop syncing here.",
               409,
             );
           if (b.deleteFiles !== undefined && typeof b.deleteFiles !== "boolean")
@@ -2567,7 +2567,7 @@ export async function start(home, options = {}) {
                 // Checked again inside the queue: a library set up while this request waited must not lose its working copy.
                 if (s.streamOnly(b.id))
                   fail(
-                    "A Movies & TV folder lives in this hub's folder; it can't stop syncing here.",
+                    "A Movies & TV folder lives in this hub’s folder; it can’t stop syncing here.",
                     409,
                   );
                 const plan = b.deleteFiles ? s.syncedCopyPlan(b.id) : null;
@@ -2723,7 +2723,7 @@ export async function start(home, options = {}) {
           const remote = await reach(b.url, () => hubAddress(b));
           const hub = config.hub;
           const older = (name) =>
-            fail(`The hub at that address does not have this device's latest copy of “${name}”: it is an older or different copy, or it is still finishing a change (try again in a minute). Otherwise use replacement-hub recovery to switch existing folders.`, 409);
+            fail(`The hub at that address does not have this device’s latest copy of “${name}”: it is an older or different copy, or it is still finishing a change (try again in a minute). Otherwise use replacement-hub recovery to switch existing folders.`, 409);
           const ask = async (route) => {
             const answer = await reach(remote.origin, () =>
               fetch(`${remote.origin}${route}`, {

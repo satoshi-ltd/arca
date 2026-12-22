@@ -62,7 +62,7 @@ function Row({ item, subtitle, active, grouped, divider, onPress, onLongPress, t
       accessibilityLabel={[item.type === "more" || item.type === "page" ? "" : kind, title, subtitle].filter(Boolean).join(", ")}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={[s.folderRow, grouped && s.groupedFolderRow, divider && s.separator, active && s.historyRowChosen]}
+      style={({ pressed }) => [s.folderRow, grouped && s.groupedFolderRow, divider && s.separator, active && s.historyRowChosen, pressed && s.pressed]}
     >
       <Lead item={item} cover={cover} />
       <View style={[s.flex, s.stack]}>
@@ -240,7 +240,7 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
                   divider={divider}
                   onPress={() => setQuery(text)}
                   trailing={
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${text}`} onPress={() => onForget(text)} style={s.searchForget}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${text}`} onPress={() => onForget(text)} style={({ pressed }) => [s.searchForget, pressed && s.pressedRound]}>
                       <Icon name="close" size={16} color={c.mute} />
                     </Pressable>
                   }
@@ -289,7 +289,7 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
                       accessibilityLabel={["Photo", day || item.name, item.folder].join(", ")}
                       onPress={() => press(item, index)}
                       onLongPress={() => hold(item)}
-                      style={s.searchCell}
+                      style={({ pressed }) => [s.searchCell, pressed && s.pressedFade]}
                     >
                       <View style={[s.searchThumb, twoPane && selected === index && s.searchThumbChosen]}>
                         <SearchThumb item={item} thumbnail={thumbnail} />
@@ -378,7 +378,7 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
             {!!type && (
               <View style={s.searchChip}>
                 <Text style={s.searchChipText}>{SEARCH_LABELS[type][0]}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${SEARCH_LABELS[type][0]} filter`} onPress={() => setType("")} style={s.searchChipRemove}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${SEARCH_LABELS[type][0]} filter`} onPress={() => setType("")} style={({ pressed }) => [s.searchChipRemove, pressed && s.pressedFade]}>
                   <Icon name="close" size={14} color={c.okFg} />
                 </Pressable>
               </View>
@@ -399,11 +399,11 @@ export function GlobalSearch({ visible, twoPane, search, recents, onForget, acti
               style={s.searchInput}
             />
             {!!query && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} style={s.searchForget}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} style={({ pressed }) => [s.searchForget, pressed && s.pressedRound]}>
                 <Icon name="close" size={16} color={c.mute} />
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel search" onPress={onClose} style={s.searchCancel}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel search" onPress={onClose} style={({ pressed }) => [s.searchCancel, pressed && s.pressedFade]}>
               <Text style={s.heading}>Cancel</Text>
             </Pressable>
           </View>

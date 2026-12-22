@@ -130,7 +130,7 @@ test("a replica folder whose requests keep losing the connection while the hub a
   const seen = [];
   const state = replica.engine.folderStates.set.bind(replica.engine.folderStates);
   replica.engine.folderStates.set = (id, value) => (id === broken.id && seen.push(value.state), state(id, value));
-  await assert.rejects(replica.sync(), (error) => error.folderOnly === true && !error.hubUnavailable && /Broken: The hub did not complete this folder's requests/.test(error.message));
+  await assert.rejects(replica.sync(), (error) => error.folderOnly === true && !error.hubUnavailable && /Broken: The hub did not complete this folder’s requests/.test(error.message));
   replica.engine.folderStates.set = state;
   assert.equal(folder.attempts, 3, "the folder is tried three times in the cycle");
   assert.deepEqual(seen, ["syncing", "pending", "syncing", "pending", "syncing", "error"], "and reads pending, not failed, between tries");

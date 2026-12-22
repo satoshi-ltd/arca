@@ -642,7 +642,7 @@ test("a gateway error marks the hub offline, and a body lost while the hub still
   });
   replica.engine.config.hub.url = cut.url;
   replica.engine.outageWaitMs = 1;
-  await assert.rejects(replica.sync(), (error) => !error.hubUnavailable && error.folderOnly === true && /did not complete this folder's requests/.test(error.message));
+  await assert.rejects(replica.sync(), (error) => !error.hubUnavailable && error.folderOnly === true && /did not complete this folder’s requests/.test(error.message));
   assert.equal(replica.engine.status().phase, "error");
   assert.equal(replica.engine.hubUnavailable, false);
   assert.equal(replica.engine.status().volumes[0].sync.state, "error");

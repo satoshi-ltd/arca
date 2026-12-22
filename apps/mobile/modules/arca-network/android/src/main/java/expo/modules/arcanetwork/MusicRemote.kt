@@ -154,7 +154,7 @@ class MusicRemote(private val context: Context, private val emit: (Map<String, A
     PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "This track is no longer on this phone. Sync the folder and try again."
     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "This track's format can't play on this phone."
-    else -> "This track couldn't be played."
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "This track’s format can’t play on this phone."
+    else -> "This track couldn’t be played."
   }
 }

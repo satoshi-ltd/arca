@@ -154,7 +154,6 @@ test("hit slop brings small targets to 48 dp on Android only", () => {
 test("the listed small targets reach 48 dp on Android", () => {
   const targets = [
     ["NowPlayingPage.jsx", /accessibilityLabel=\{`Sleep timer, \$\{label\}`\} hitSlop=\{touchSlop\(Platform\.OS, g\.buttonSmallHeight\)\}/, g.buttonSmallHeight, rule("sleepChip").includes("minHeight: g.buttonSmallHeight")],
-    ["components.jsx", /hitSlop=\{touchSlop\(Platform\.OS, g\.touchHeight, g\.touchHeight\)\}\s+onPress=\{\(\) => onChange\(!value\)\}/, g.touchHeight, rule("switchTarget").includes("minHeight: g.touchHeight")],
     ["components.jsx", /"Tap again to clear" : undefined\}\s+hitSlop=\{touchSlop\(Platform\.OS, g\.touchHeight\)\}/, g.touchHeight, rule("segment").includes("minHeight: g.touchHeight")],
     ["PairingForm.jsx", /accessibilityLabel="Using local Wi-Fi\?"[\s\S]{0,80}hitSlop=\{touchSlop\(Platform\.OS, g\.touchCaptionLine\)\}/, g.touchCaptionLine, true],
   ];
@@ -165,7 +164,7 @@ test("the listed small targets reach 48 dp on Android", () => {
   }
   const viewer = read("PhotoViewer.jsx");
   assert.match(viewer, /const barSlop = touchSlop\(Platform\.OS, g\.touchHeight, g\.touchHeight\);/);
-  assert.equal((viewer.match(/hitSlop=\{barSlop\}\s+style=\{\[?s\.viewerIconButton/g) || []).length, 4, "every viewer bar button");
+  assert.equal((viewer.match(/hitSlop=\{barSlop\}\s+style=\{\(\{ pressed \}\) => \[s\.viewerIconButton/g) || []).length, 4, "every viewer bar button");
   assert.match(rule("viewerIconButton"), /width: g\.touchHeight,\s+height: g\.touchHeight/);
   const bar = reach(touchSlop("android", g.touchHeight, g.touchHeight), g.touchHeight, g.touchHeight);
   assert.ok(bar.height >= ANDROID_TOUCH && bar.width >= ANDROID_TOUCH);

@@ -317,7 +317,7 @@ class ArcaNetworkModule : Module() {
       (parts[0] == 10 || (parts[0] == 172 && parts[1] in 16..31) || (parts[0] == 192 && parts[1] == 168))
   }
   private fun lanNetwork(host: String, excluded: Set<android.net.Network> = emptySet()): android.net.Network {
-    check(isLanAddress(host)) { "Use the hub's private IPv4 address" }
+    check(isLanAddress(host)) { "Use the hub’s private IPv4 address" }
     val context = appContext.reactContext ?: error("App is unavailable")
     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val target = java.net.InetAddress.getByName(host)
@@ -330,7 +330,7 @@ class ArcaNetworkModule : Module() {
         manager.getLinkProperties(network)?.routes?.any { it.matches(target) } == true
     }
     return manager.activeNetwork?.takeIf(usable) ?: manager.allNetworks.firstOrNull(usable)
-      ?: error("Connect this device to the hub's local Wi-Fi network")
+      ?: error("Connect this device to the hub’s local Wi-Fi network")
   }
   private fun privateNetwork(host: String): android.net.Network {
       val context = appContext.reactContext ?: throw IllegalStateException("App is unavailable")
@@ -341,7 +341,7 @@ class ArcaNetworkModule : Module() {
       check(capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true && properties != null) { "Connect Tailscale on this device and the hub" }
       check(properties!!.linkAddresses.any { isTailAddress(it.address.hostAddress ?: "") }) { "Use your Tailscale network" }
       val addresses = network.getAllByName(host)
-      check(addresses.isNotEmpty() && addresses.all { isTailAddress(it.hostAddress ?: "") && properties.routes.any { route -> route.matches(it) } }) { "Use the hub's Tailscale address" }
+      check(addresses.isNotEmpty() && addresses.all { isTailAddress(it.hostAddress ?: "") && properties.routes.any { route -> route.matches(it) } }) { "Use the hub’s Tailscale address" }
       return network
   }
   private fun isTailAddress(address: String): Boolean {

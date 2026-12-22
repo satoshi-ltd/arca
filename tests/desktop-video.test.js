@@ -355,14 +355,15 @@ test("a Watch next card is removed with a cross and Undo restores it", async (t)
   assert.deepEqual(ui.posts.find(([route]) => route === "/v1/video/watch-next/restore")[1], { volume: "vid", id: cross.dataset.id });
 });
 
-test("the hub reading or matching shows a caption, and a folder with only home videos has no tab row", async (t) => {
+test("the hub reading or matching says so in the header line, and a folder with only home videos has no tab row", async (t) => {
   const reading = await boot(t, { library: () => ({ ...sampleLibrary(), indexing: { done: 42, total: 310 } }) });
   await library(reading);
-  assert.equal(reading.text(".video-page .music-caption"), "Reading 42 of 310 videos…");
+  assert.equal(reading.text(".detail-title p"), "Reading 42 of 310 videos…");
+  assert.equal(reading.$(".video-page .music-caption"), null);
   const other = await boot(t, { library: () => ({ version: "v2", other: sampleLibrary().other, matching: true }) });
   await library(other);
   assert.equal(other.$('.video-page .segmented[aria-label="Library"]'), null);
-  assert.equal(other.text(".video-page .music-caption"), "Matching titles…");
+  assert.equal(other.text(".detail-title p"), "Matching titles…");
   assert.deepEqual(cardTitles(other), ["Beach"]);
   assert.ok(other.$(".video-still-grid .music-cover.video-still"));
 });
@@ -1862,16 +1863,29 @@ test("Cmd+K does not open Search over the player", async (t) => {
   await until(() => ui.$("#palette[open]"));
 });
 
-test("while the hub reads, a new count patches the caption and keeps focus and open menus", async (t) => {
+test("a kept library whose hub left in the middle of a reading shows its usual line", async (t) => {
+  for (const working of [{ indexing: { done: 42, total: 310 } }, { matching: { done: 3, total: 8 } }]) {
+    const ui = await boot(t, { library: () => ({ ...sampleLibrary(), ...working, offline: true }) });
+    await library(ui);
+    assert.match(ui.text(".detail-title p"), /^\d+ movies? · /);
+    assert.equal(ui.$("#library-status").textContent, "");
+  }
+});
+
+test("while the hub reads, a new count patches the header line and keeps focus and open menus", async (t) => {
   const data = { ...sampleLibrary(), indexing: { done: 42, total: 310 } };
   const ui = await boot(t, { library: () => data });
   await library(ui);
-  assert.equal(ui.text(".video-page .music-caption"), "Reading 42 of 310 videos…");
+  const line = ui.$(".detail-title p");
+  assert.equal(line.textContent, "Reading 42 of 310 videos…");
+  assert.equal(ui.$("#library-status").textContent, "Reading 42 of 310 videos…");
   const card = ui.$(".video-page .music-card");
   card.focus();
   data.indexing = { done: 43, total: 310 };
   ui.fire(5000);
-  await until(() => ui.text(".video-page .music-caption") === "Reading 43 of 310 videos…" && ui.idle());
+  await until(() => ui.text(".detail-title p") === "Reading 43 of 310 videos…" && ui.idle());
+  assert.equal(ui.$(".detail-title p"), line, "only the text changes");
+  assert.equal(ui.$("#library-status").textContent, "Reading 42 of 310 videos…", "a screen reader hears the state, not each count");
   assert.equal(card.isConnected, true);
   assert.equal(ui.w.document.activeElement, card);
   await openMovie(ui);

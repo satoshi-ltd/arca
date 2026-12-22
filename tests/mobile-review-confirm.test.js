@@ -306,8 +306,8 @@ test("disabled folder actions say why", async () => {
   assert.equal(albumNote({ ...album, offline: true }), "Needs the hub, which is unavailable.");
   assert.equal(albumNote({ ...album, locked: true }), "Another action is still running.");
   assert.equal(albumNote({ ...album, connected: false }), "Connect to the hub first.");
-  assert.equal(albumNote({ ...album, issue: "x" }), "Fix this folder's sync problem first.");
-  assert.equal(albumNote({ ...album, completed: null }), "Available after this folder's first sync.");
+  assert.equal(albumNote({ ...album, issue: "x" }), "Fix this folder’s sync problem first.");
+  assert.equal(albumNote({ ...album, completed: null }), "Available after this folder’s first sync.");
   assert.equal(albumNote({ ...album, source: { mode: "source" }, completed: null }), undefined);
   assert.equal(historyNote({ busy: false, connected: true }), undefined);
   assert.equal(historyNote({ busy: true, connected: true }), "Another action is still running.");
@@ -441,7 +441,7 @@ test("phone notices have one dismiss control: the 44 dp cross on cards, none on 
   const notice = read("Notice.jsx");
   assert.doesNotMatch(notice, /Dismiss<\/Text>/);
   assert.match(notice, /\{!!item\.action && \(\s+<View style=\{\[s\.noticeActions, pill && s\.noticePillActions\]\} onStartShouldSetResponder=\{\(\) => true\}>\s+<Pressable/);
-  assert.match(notice, /\{\(!pill \|\| reader\) && \(\s+<Pressable\s+accessibilityRole="button"\s+accessibilityLabel="Dismiss notification"[\s\S]*?style=\{s\.noticeClose\}\s+>/);
+  assert.match(notice, /\{\(!pill \|\| reader\) && \(\s+<Pressable\s+accessibilityRole="button"\s+accessibilityLabel="Dismiss notification"[\s\S]*?style=\{\(\{ pressed \}\) => \[s\.noticeClose, pressed && s\.pressedRound\]\}\s+>/);
   assert.match(read("theme.js"), /noticeClose: \{\s+width: g\.touchHeight,\s+height: g\.touchHeight,/);
   assert.match(notice, /onMoveShouldSetPanResponder: \(_, g\) =>\s+g\.dy > 12/, "the swipe is unchanged");
 });

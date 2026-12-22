@@ -5245,6 +5245,11 @@ kbd.key {
   font-size: var(--text-body);
   color: var(--soft);
 }
+.music-card.music-away,
+.music-row.music-away,
+.music-away > .music-track-play {
+  opacity: 0.5;
+}
 .music-row {
   min-height: var(--row-height);
   display: grid;

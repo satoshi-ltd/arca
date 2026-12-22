@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { Tailscale, discoverPeers, tailAddress } from "./tailscale.js";
 import { fail } from "./storage.js";
 export const release = {
-  version: "0.10.48",
+  version: "0.10.49",
 };
 export function tuneServer(server) {
   server.requestTimeout = 65000;
@@ -22,14 +22,14 @@ export function lanAddress(address) {
 }
 export async function verifiedLanURL(remote, fetcher = fetch) {
   if (!lanAddress(remote.hostname))
-    fail("Use the hub's private IPv4 address", 400);
+    fail("Use the hub’s private IPv4 address", 400);
   const response = await fetcher(`${remote.origin}/.well-known/arca`, {
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
   const info = response.ok ? await response.json() : null;
   if (info?.access?.allowLanHttp !== true)
-    fail("Enable Allow HTTP on local network in the hub's Settings first", 412);
+    fail("Turn on Allow HTTP connections in the hub’s Settings first", 412);
   return remote;
 }
 export async function verifiedTailnetURL(remote, state, resolveHost = lookup) {

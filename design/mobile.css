@@ -483,6 +483,15 @@
 .m-tools-row > .m-filter {
   width: 140px;
 }
+.m-tools-row .m-segment {
+  padding: 0 12px;
+}
+.m-pressed {
+  background: var(--m-hover);
+}
+.m-away {
+  opacity: 0.5;
+}
 .m-history-folder {
   flex: none;
   width: 110px;

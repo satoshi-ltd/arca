@@ -259,7 +259,7 @@ test("connection outages are recognised by code or transport text, never by loca
     "Could not read offline-notes.txt from the app that provides it. Download it on this phone and add it again.",
     "ENOENT: no such file or directory, open '/storage/emulated/0/Download/offline-maps.zip'",
     "EACCES: permission denied, open '/Photos/unreachable peaks/timed out.jpg'",
-    "Enable Allow HTTP on local network in the hub's Settings first.",
+    "Turn on Allow HTTP connections in the hub’s Settings first.",
     Object.assign(new Error("Hub request timed out"), {
       code: "SOURCE_UNAVAILABLE",
     }),

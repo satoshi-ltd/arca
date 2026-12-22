@@ -69,43 +69,33 @@ export function FileHistory({
             />
           </Card>
         )}
-      <View style={[s.group, s.statsGrid]}>
-        {[
-          [
-            "Status on hub",
-            current
-              ? current.local
+      {!!current && (
+        <View style={[s.group, s.statsGrid]}>
+          {[
+            [
+              "Status on hub",
+              current.local
                 ? "Local copy"
                 : current.deleted
                   ? "Deleted"
                   : current.resolved
                     ? "Resolved"
-                    : "Available"
-              : loading
-                ? "Loading…"
-                : "Not verified",
-          ],
-          [
-            current ? "File size" : "Local file size",
-            current || localEntry
-              ? bytes(current?.size ?? localEntry?.size)
-              : "Unknown",
-          ],
-          ["Latest version", current ? `rev ${current.rev}` : "Unknown"],
-          [
-            "Last changed",
-            current?.created ? date(current.created) : "Unknown",
-          ],
-        ].map(([label, value], index) => (
-          <View
-            key={label}
-            style={[s.statCell, index % (wide ? 4 : 2) > 0 && s.statDivider]}
-          >
-            <Text style={s.caption}>{label}</Text>
-            <Text style={wide ? s.statValue : s.heading}>{value}</Text>
-          </View>
-        ))}
-      </View>
+                    : "Available",
+            ],
+            ["File size", bytes(current.size ?? localEntry?.size)],
+            ["Latest version", current.local ? "Not on the hub yet" : `rev ${current.rev}`],
+            ["Last changed", current.created ? date(current.created) : "Not on the hub yet"],
+          ].map(([label, value], index) => (
+            <View
+              key={label}
+              style={[s.statCell, index % (wide ? 4 : 2) > 0 && s.statDivider]}
+            >
+              <Text style={s.caption}>{label}</Text>
+              <Text style={wide ? s.statValue : s.heading}>{value}</Text>
+            </View>
+          ))}
+        </View>
+      )}
       <View style={s.detailGrid}>
         <View style={s.detailMain}>
           <Section>
@@ -145,7 +135,7 @@ export function FileHistory({
                             restorable(row) && (
                               <Button
                                 ghost
-                                label="Restore"
+                                label="Restore…"
                                 icon="restore"
                                 disabled={locked || !reachable}
                                 onPress={() => restore(row)}

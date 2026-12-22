@@ -200,6 +200,8 @@ function folderPlaylists(folder, tracks, pending) {
     const ready = entries
       .filter((entry) => entry.state === "ready")
       .map((entry) => entry.track);
+    const shown = folder.readOnly ? entries.filter((entry) => entry.track).map((entry) => entry.track) : ready;
+    const track = (id) => tracks.get(id) || pending.get(id);
     return {
       id: playlistKey(folder.id, path),
       folder: folder.id,
@@ -212,16 +214,21 @@ function folderPlaylists(folder, tracks, pending) {
       editable: !folder.readOnly && isEditablePlaylist(path),
       entries,
       tracks: ready,
-      cover: tracks.get(ready[0])?.cover || null,
-      duration: ready.reduce(
-        (total, id) => total + (tracks.get(id).duration || 0),
+      count: shown.length,
+      cover: track(shown[0])?.cover || null,
+      duration: shown.reduce(
+        (total, id) => total + (track(id).duration || 0),
         0,
       ),
     };
   });
 }
 
+const tagsRead = (item) =>
+  ["title", "artist", "albumArtist", "album", "duration", "codec"].some((name) => item[name] != null);
+
 export function buildLibrary(folders) {
+  let read = 0;
   const tracks = new Map();
   const pending = new Map();
   const albums = new Map();
@@ -234,6 +241,7 @@ export function buildLibrary(folders) {
     const showFolders = episodeFolders(raw.tracks);
     for (const item of raw.tracks) {
       if (typeof item?.path !== "string") continue;
+      if (tagsRead(item)) read++;
       const id = trackId(folder.id, item.path);
       const key = albumKey(folder.id, item);
       const albumName = item.album || base(albumDirectory(item.path)) || UNKNOWN_ALBUM;
@@ -279,13 +287,14 @@ export function buildLibrary(folders) {
         }
         continue;
       }
-      if (folder.present.get(item.path) !== item.hash) {
+      const here = folder.present.get(item.path) === item.hash;
+      if (here) tracks.set(id, track);
+      else {
         pending.set(id, track);
         if (!waiting.has(key)) waiting.set(key, []);
         waiting.get(key).push(track);
-        continue;
+        if (!folder.readOnly) continue;
       }
-      tracks.set(id, track);
       let album = albums.get(key);
       if (!album) {
         album = {
@@ -297,11 +306,12 @@ export function buildLibrary(folders) {
           cover: null,
           added: null,
           tracks: [],
+          whole: !!folder.readOnly,
         };
         albums.set(key, album);
       }
       album.artists.add(item.artist || UNKNOWN_ARTIST);
-      album.tracks.push(track);
+      if (here) album.tracks.push(track);
       if (track.year && (!album.year || track.year < album.year))
         album.year = track.year;
       if (track.added && (!album.added || track.added > album.added))
@@ -317,7 +327,7 @@ export function buildLibrary(folders) {
   const albumList = [];
   for (const album of albums.values()) {
     album.tracks.sort(order);
-    album.cover = album.tracks.find((track) => track.cover)?.cover || null;
+    album.cover = [...album.tracks, ...(album.whole ? waiting.get(album.id) || [] : [])].find((track) => track.cover)?.cover || null;
     album.artist =
       album.albumArtist ||
       (album.artists.size === 1 ? [...album.artists][0] : VARIOUS_ARTISTS);
@@ -329,6 +339,8 @@ export function buildLibrary(folders) {
       .sort(order)
       .map((track) => track.id);
     album.tracks = album.tracks.map((track) => track.id);
+    album.count = album.whole ? album.rows.length : album.tracks.length;
+    delete album.whole;
     delete album.artists;
     delete album.albumArtist;
     albumList.push(album);
@@ -346,12 +358,14 @@ export function buildLibrary(folders) {
         name: album.artist,
         albums: [],
         tracks: 0,
+        ready: 0,
         cover: null,
       };
       artistMap.set(key, artist);
     }
     artist.albums.push(album);
-    artist.tracks += album.tracks.length;
+    artist.tracks += album.count;
+    artist.ready += album.tracks.length;
   }
   const artists = [...artistMap.values()]
     .map((artist) => {
@@ -409,6 +423,7 @@ export function buildLibrary(folders) {
     showOrder: showList.map((show) => show.id),
     tracks,
     pending,
+    read,
     albums: new Map(albumList.map((album) => [album.id, album])),
     albumOrder: albumList.map((album) => album.id),
     artists,
@@ -670,7 +685,7 @@ export function albumSummary(album) {
 }
 
 export function playlistSummary(playlist) {
-  return [plural(playlist.tracks.length, "track", "tracks"), formatDuration(playlist.duration)]
+  return [plural(playlist.count, "track", "tracks"), formatDuration(playlist.duration)]
     .filter(Boolean)
     .join(" · ");
 }

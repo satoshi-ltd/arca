@@ -144,7 +144,7 @@ export function Notice({ item, onDismiss, onAction, onHold, onRelease, disabled,
                 accessibilityRole="button"
                 disabled={disabled}
                 onPress={() => onAction(item)}
-                style={s.noticeLinkTarget}
+                style={({ pressed }) => [s.noticeLinkTarget, pressed && s.pressedFade]}
               >
                 <Text style={s.noticeLink}>
                   {item.actionLabel}
@@ -158,7 +158,7 @@ export function Notice({ item, onDismiss, onAction, onHold, onRelease, disabled,
             accessibilityRole="button"
             accessibilityLabel="Dismiss notification"
             onPress={onDismiss}
-            style={s.noticeClose}
+            style={({ pressed }) => [s.noticeClose, pressed && s.pressedRound]}
           >
             <Icon name="close" size={noticeMetrics.icon} color={c.mute} />
           </Pressable>
@@ -171,14 +171,14 @@ export function Notice({ item, onDismiss, onAction, onHold, onRelease, disabled,
               accessibilityRole="button"
               accessibilityState={{ expanded }}
               onPress={() => setExpanded(!expanded)}
-              style={s.noticeDetailsToggle}
+              style={({ pressed }) => [s.noticeDetailsToggle, pressed && s.pressedFade]}
             >
               <Icon name={expanded ? "chevron-down" : "chevron"} size={14} />
               <Text style={s.noticeDetailsLabel}>Details</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              style={s.noticeLinkTarget}
+              style={({ pressed }) => [s.noticeLinkTarget, pressed && s.pressedFade]}
               onPress={async () => {
                 try {
                   if (!native.copyText) throw new Error();
@@ -265,7 +265,7 @@ export function StateBanner({ item, onAction, disabled }) {
         {!!item.body && <Text style={s.noticeText}>{item.body}</Text>}
       </View>
       {!!item.action && (
-        <Pressable accessibilityRole="button" disabled={disabled} onPress={() => onAction(item)} style={s.noticeLinkTarget}>
+        <Pressable accessibilityRole="button" disabled={disabled} onPress={() => onAction(item)} style={({ pressed }) => [s.noticeLinkTarget, pressed && s.pressedFade]}>
           <Text style={s.noticeLink}>{item.actionLabel || "Retry"}</Text>
         </Pressable>
       )}

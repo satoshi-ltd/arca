@@ -34,7 +34,7 @@ test("a video page keeps its bar and filmstrip, takes a downward drag and expose
   assert.match(spec, /One rule for the bar: a photo page opens without the bar[^\n]*a video page always shows the bar and the filmstrip/);
 });
 
-test("a kept Movies & TV library plays offline from its saved grid and never captions Streaming from hub", () => {
+test("a kept Movies & TV library plays offline from its saved grid and carries no caption of its own", () => {
   const library = normalizeLibrary({
     version: "1",
     movies: [{ id: "m2", path: "Up.mkv", title: "Up", year: 2009 }, { id: "m1", path: "Coco.mkv", title: "Coco", year: 2017 }],
@@ -46,9 +46,7 @@ test("a kept Movies & TV library plays offline from its saved grid and never cap
   assert.deepEqual(keptTitles(null), []);
   const kept = videoLibrary.indexOf("if (keptCards.length)");
   assert.ok(kept > 0 && kept < videoLibrary.indexOf("  if (offline) {"), "a kept library with playable titles never falls into the downloads-only branch");
-  assert.match(videoLibrary, /<Text style=\{s\.caption\}>\{OFFLINE_KEPT\}<\/Text>\s+<Grid key="kept" cards=\{keptCards\}/);
-  assert.match(read("video-downloads.js"), /OFFLINE_KEPT = "Offline · playing from this phone"/);
-  assert.match(videoLibrary, /const caption = !kept && <Text style=\{s\.caption\}>Streaming from hub<\/Text>;/);
+  assert.match(videoLibrary, /<View style=\{s\.musicPage\}>\s+<Grid key="kept" cards=\{keptCards\}/);
 });
 
 test("the video player can be closed while it resolves and retried after a failed resolve", () => {
@@ -67,11 +65,14 @@ test("a streamed track shows buffering, names the hub when it fails and never sa
   assert.equal(loadingControl({ buffering: true, error: "x" }), false);
   assert.equal(loadingControl({ buffering: false, playing: true }), false);
   assert.equal(loadingControl({ buffering: true, playWhenReady: false }), false, "a pause while loading shows Play");
+  const service = fs.readFileSync(new URL("../apps/mobile/modules/arca-network/android/src/main/java/expo/modules/arcanetwork/MusicRemote.kt", import.meta.url), "utf8");
+  assert.ok(service.includes(`else -> "${GENERIC_TRACK_ERROR}"`), "the phone recognises the service's own words");
   const failed = { error: GENERIC_TRACK_ERROR };
   assert.equal(playbackError(failed, { streamed: true, reachable: false, hubName: "Casa" }), "Hub Casa unreachable");
-  assert.equal(playbackError(failed, { streamed: true, reachable: true, hubName: "Casa" }), "Couldn't stream this track from Casa.");
-  assert.equal(playbackError(failed, { streamed: true, reachable: true, hubName: "Casa", podcast: true }), "Couldn't stream this episode from Casa.");
-  for (const error of [GENERIC_TRACK_ERROR, "This track's format can't play on this phone.", "This track is no longer on this phone. Sync the folder and try again."])
+  assert.equal(playbackError(failed, { streamed: true, reachable: true, hubName: "Casa" }), "Couldn’t stream this track from Casa.");
+  assert.equal(playbackError({ error: "This track couldn't be played." }, { streamed: true, reachable: true, hubName: "Casa" }), "Couldn’t stream this track from Casa.", "an app built before the apostrophe changed");
+  assert.equal(playbackError(failed, { streamed: true, reachable: true, hubName: "Casa", podcast: true }), "Couldn’t stream this episode from Casa.");
+  for (const error of [GENERIC_TRACK_ERROR, "This track’s format can’t play on this phone.", "This track is no longer on this phone. Sync the folder and try again."])
     assert.doesNotMatch(playbackError({ error }, { podcast: true }), /track/);
   assert.equal(playbackError({ error: GENERIC_TRACK_ERROR }), GENERIC_TRACK_ERROR, "a local track keeps the service's words");
   assert.equal(playbackError({}), "");

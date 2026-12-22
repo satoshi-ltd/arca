@@ -343,11 +343,11 @@ export class Video {
     // A library is read in place and its objects stop being protected, so a folder held only as objects would lose its content.
     const v = this.s.volume(volume);
     if (!v.selected)
-      fail("Start syncing this folder on this hub first: Movies & TV plays the files in the hub's own folder.", 409);
+      fail("Start syncing this folder on this hub first: Movies & TV plays the files in the hub’s own folder.", 409);
     try {
       this.s.assertVolume(v);
     } catch {
-      fail("This folder's files are not reachable on this hub. Reconnect its disk or locate the folder, then set it up.", 409);
+      fail("This folder’s files are not reachable on this hub. Reconnect its disk or locate the folder, then set it up.", 409);
     }
     if (this.s.db.prepare("SELECT 1 FROM gallery_folders WHERE volume=?").get(volume))
       fail("This folder is a gallery. A folder is a gallery, an audio library or a video library, not more than one.", 409);
@@ -1431,7 +1431,7 @@ export class Video {
       const id = body.tmdb?.id;
       if (!["movie", "tv"].includes(type) || !Number.isSafeInteger(id) || id <= 0) fail("Choose a title to match");
       if (item.kind === "show" ? type !== "tv" : type !== "movie")
-        fail(item.kind === "show" ? "Choose a TV show for this show" : "Choose a movie for this file. Episodes take their show's match.");
+        fail(item.kind === "show" ? "Choose a TV show for this show" : "Choose a movie for this file. Episodes take their show’s match.");
       if (item.kind === "episode") fail("Fix the match of the show instead");
       this.saveOverride(body.volume, key, { tmdb: `${type}:${id}`, kind: null, kids: null });
     }

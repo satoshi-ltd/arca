@@ -107,7 +107,7 @@ export function errorNotice(
     "",
   );
   const offline = isHubUnreachable(error);
-  const revoked = /\b401\b|revoked|unauthorized|no longer has access|refused this device's credential|was removed there/i.test(
+  const revoked = /\b401\b|revoked|unauthorized|no longer has access|refused this device['’]s credential|was removed there/i.test(
     details,
   );
   const forbidden =

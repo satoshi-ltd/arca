@@ -153,8 +153,8 @@ export function normalizeLibrary(value) {
   for (const item of other) items.set(item.id, item);
   return {
     version: text(value.version),
-    indexing: !!value.indexing,
-    matching: !!value.matching,
+    indexing: value.indexing || false,
+    matching: value.matching || false,
     movies,
     shows,
     other,

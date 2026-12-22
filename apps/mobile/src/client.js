@@ -435,7 +435,7 @@ export function createClient({
           throw new Error(`Could not reach a hub at ${url}. Check the address and that the hub is running.`);
         };
         const older = (name) => {
-          throw new Error(`The hub at that address does not have this phone's latest copy of “${name}”: it is an older or different copy, or it is still finishing a change (try again in a minute). Otherwise pair this phone again.`);
+          throw new Error(`The hub at that address does not have this phone’s latest copy of “${name}”: it is an older or different copy, or it is still finishing a change (try again in a minute). Otherwise pair this phone again.`);
         };
         const ask = (route) => request(url, route, token, undefined, { timeout: Math.min(timeout, 10000), probe: true }).catch(unreachable);
         const identity = await request(url, "/.well-known/arca", null, undefined, { timeout: Math.min(timeout, 10000), probe: true }).catch(unreachable);

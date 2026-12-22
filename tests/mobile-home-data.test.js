@@ -78,6 +78,29 @@ test("with the hub away a streamed library's caption counts what still plays on 
   assert.match(app.slice(app.indexOf("const streamedCaption = "), app.indexOf("const streamedRow = ")), /if \(status\.offline\) return streamedOfflineCaption/);
 });
 
+test("a library's header line says what it is reading or what is downloaded, and offline wins", async () => {
+  const { libraryLine, libraryState } = await import("../apps/mobile/src/home-data.js");
+  const downloads = new Map([["m:a", { volume: "m", state: "done" }]]);
+  assert.equal(libraryLine({ volume: "m", downloads }), "", "nothing to say leaves the usual counts");
+  assert.equal(libraryLine({ indexing: true, tracks: 1204 }), "Reading… 1,204 tracks so far");
+  assert.equal(libraryLine({ indexing: true, tracks: 1, episodes: true }), "Reading… 1 episode so far");
+  assert.equal(libraryLine({ indexing: true }), "Reading…");
+  assert.equal(libraryLine({ video: true, indexing: { done: 412, total: 1280 }, matching: { done: 1, total: 2 } }), "Reading 412 of 1,280 videos…");
+  assert.equal(libraryLine({ video: true, matching: { done: 3, total: 8 } }), "Matching 3 of 8 titles…");
+  assert.equal(libraryLine({ video: true, indexing: true }), "Reading videos…");
+  assert.equal(libraryLine({ offline: true, indexing: true, tracks: 9, volume: "m", downloads }), "Offline · 1 track downloaded");
+  assert.equal(libraryLine({ video: true, offline: true, volume: "v", downloads }), "Offline · Nothing downloaded");
+  assert.deepEqual(["Offline · 1 track downloaded", "Reading… 3 tracks so far", "Matching titles…", "3 tracks", ""].map(libraryState), ["Offline", "Reading", "Matching", "", ""]);
+  for (const kept of [{ indexing: true, tracks: 9 }, { video: true, indexing: { done: 412, total: 1280 } }, { video: true, matching: { done: 3, total: 8 } }])
+    assert.equal(libraryLine({ ...kept, live: false }), "", "a reading the hub left halfway is not announced as going on");
+  const app = fs.readFileSync(new URL("../apps/mobile/src/App.jsx", import.meta.url), "utf8");
+  assert.match(app, /const hubAway = !!status\.offline \|\| !connected;\s+const videoAway = hubAway \|\| !!shownVideo\?\.offline;/, "a reload with the hub away does not flip the line");
+  assert.match(app, /offline: !currentFolder\?\.selected && videoAway,\s+live: !videoAway,/, "a kept Movies & TV library keeps its usual line offline");
+  assert.match(app, /offline: audioStreaming && hubAway,\s+live: !hubAway && !status\.paused,/, "so does a kept Audio library, and a paused one");
+  assert.match(app, /tracks: shownMusic\.library\.read,/);
+  assert.match(app, /announce\(headerLine\);\s+\}, \[lineFolder, lineState\]\);/, "a screen reader hears the state, not each count");
+});
+
 test("an up-to-date folder sums up in three short facts, and anything else keeps the full summary", async () => {
   const { folderGlance } = await import("../apps/mobile/src/home-data.js");
   const now = new Date(2026, 11, 17, 12).getTime();

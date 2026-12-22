@@ -4394,7 +4394,7 @@ test("uploads that keep losing the connection stop the batch without failing eve
   await r.sync();
   assert.equal(attempts, 3, "one photo per try, and a bounded number of tries while the hub answers");
   assert.equal(r.hubUnavailable, false);
-  assert.match((await f.store.folder(r.scope, f.volume.id)).issue, /did not complete this folder's requests/);
+  assert.match((await f.store.folder(r.scope, f.volume.id)).issue, /did not complete this folder’s requests/);
   assert.equal((await f.store.gallerySummary(r.scope, f.volume.id)).failed, 0);
   r.upload = upload;
   await sync(f);
@@ -4999,7 +4999,7 @@ test("a folder whose requests keep failing while the hub answers never stops the
   assert.equal(f.replica.hubUnavailable, false, "the hub answered, so it is not shown as offline");
   assert.equal(refused, 3, "the folder is retried a bounded number of times in one sync");
   assert.deepEqual(waits, [0, 1], "each further try waits longer");
-  assert.match((await f.store.folder(f.replica.scope, f.volume.id)).issue, /did not complete this folder's requests/);
+  assert.match((await f.store.folder(f.replica.scope, f.volume.id)).issue, /did not complete this folder’s requests/);
   assert.equal((await f.store.folder(f.replica.scope, later.id)).issue, null);
   await f.store.issue(f.replica.scope, f.volume.id, "Could not sync 1 file: a.txt");
   await f.replica.sync();

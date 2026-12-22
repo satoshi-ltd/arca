@@ -155,7 +155,7 @@ test("LAN addresses are bounded to literal RFC1918 IPv4 and require hub opt-in",
   ])
     await assert.rejects(
       verifiedLanURL(url, async () => Response.json(info)),
-      /Enable Allow HTTP/,
+      /Turn on Allow HTTP connections/,
     );
 });
 
@@ -294,7 +294,7 @@ test("mobile checks native LAN routing and permission before returning a credent
   allowed = false;
   await assert.rejects(
     verifyPrivateURL(url, native, fetcher),
-    /Enable Allow HTTP/,
+    /Turn on Allow HTTP connections/,
   );
   await assert.rejects(
     verifyPrivateURL("http://8.8.8.8", native, fetcher),
@@ -353,7 +353,7 @@ test("mobile LAN probe is bounded and only a parsed hub answer can ask for Allow
       Response.json({ access: { allowLanHttp: false } }),
     ),
     (error) => {
-      assert.match(error.message, /Enable Allow HTTP/);
+      assert.match(error.message, /Turn on Allow HTTP connections/);
       assert.equal(isHubUnreachable(error), false);
       return true;
     },

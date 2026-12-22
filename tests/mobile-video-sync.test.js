@@ -80,6 +80,10 @@ test("the library is cached per hub and folder for offline listing and refreshed
   assert.equal(same.library.movies[0].title, "Inception");
   answer = { version: "1", unchanged: true, indexing: true };
   assert.equal((await refreshVideoLibrary(replica, "v1")).library.indexing, true, "a reading hub is remembered without a full answer");
+  answer = { version: "1", unchanged: true, indexing: { done: 412, total: 1280 } };
+  const counted = await refreshVideoLibrary(replica, "v1");
+  assert.deepEqual([counted.changed, counted.library.indexing], [true, { done: 412, total: 1280 }], "the hub's count reaches the header line");
+  assert.equal((await refreshVideoLibrary(replica, "v1")).changed, false, "the same count writes nothing");
   answer = library("2", "Interstellar");
   await refreshVideoLibrary(replica, "v1");
   assert.equal((await cachedVideoLibrary(replica, "v1")).movies[0].title, "Interstellar");
