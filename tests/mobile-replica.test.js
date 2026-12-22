@@ -8038,3 +8038,240 @@ test("a hub lost during a round brings every folder back in a round before the r
   assert.equal(log.filter((id) => id === failing.id).length, 2, log.join(" "));
   assert.ok(log.lastIndexOf(failing.id) < log.indexOf("lastSync"), log.join(" "));
 });
+
+const tracing = (r) => {
+  const lines = [];
+  r.trace.print = (line) => lines.push(JSON.parse(line));
+  return { take: (event) => lines.splice(0).filter((line) => !event || line.event === event) };
+};
+
+test("every cycle leaves one trace line saying how it ended", async (t) => {
+  const f = await fixture(t);
+  const { replica: r, volume } = f;
+  await r.select(f.client.state().catalog.volumes[0]);
+  await sync(f);
+  const trace = tracing(r);
+  const ended = async (run) => {
+    await run();
+    const cycles = trace.take("cycle");
+    assert.equal(cycles.length, 1, JSON.stringify(cycles));
+    return cycles[0];
+  };
+  const cycle = () => r.sync();
+
+  const complete = await ended(cycle);
+  assert.equal(complete.ended, "complete");
+  assert.ok(Number.isFinite(complete.ms) && Number.isFinite(Date.parse(complete.at)));
+
+  f.offline();
+  const away = await ended(cycle);
+  assert.equal(away.ended, "hub unreachable");
+  assert.match(away.message, /Network request failed/);
+  f.online();
+
+  const pull = r.pull;
+  const during = (work) => {
+    r.pull = async () => {
+      r.pull = pull;
+      await work();
+      r.check();
+    };
+  };
+  for (const [stop, expected] of [
+    [() => r.suspend(), "suspended"],
+    [() => r.suspend("watchdog"), "watchdog"],
+    [() => r.stop(), "stopped"],
+    [() => r.pause(true), "paused"],
+  ]) {
+    during(stop);
+    assert.equal((await ended(cycle)).ended, expected);
+  }
+  await r.pause(false);
+
+  r.pull = async () => {
+    r.pull = pull;
+    throw Object.assign(new Error("disk is broken"), { code: "EIO" });
+  };
+  await r.sync();
+  const failed = trace.take();
+  const folder = failed.find((line) => line.event === "folder");
+  assert.deepEqual(
+    [folder.folder, folder.during, folder.ended, folder.code, folder.message],
+    [volume.id, "download", "failed", "EIO", "disk is broken"],
+  );
+  assert.equal(failed.find((line) => line.event === "cycle").ended, "error");
+
+  r.pull = async () => {
+    r.pull = pull;
+    throw Object.assign(new Error("Continuing next turn"), { code: "SYNC_YIELD" });
+  };
+  await r.sync();
+  const turns = trace.take();
+  assert.equal(turns.find((line) => line.event === "folder").ended, "yielded");
+  assert.deepEqual(turns.filter((line) => line.event === "cycle").map((line) => line.ended), ["yielded", "complete"]);
+
+  r.pull = async () => {
+    r.pull = pull;
+    throw Object.assign(new Error("busy"), { code: "SNAPSHOT_BUSY" });
+  };
+  await r.sync();
+  assert.equal(trace.take("cycle")[0].ended, "more work");
+
+  await f.store.set("onboarding", true);
+  assert.equal((await ended(cycle)).ended, "not set up");
+  await r.trace.writing;
+  assert.equal((await f.store.traced()).at(-1).ended, "not set up", "the line is durable");
+});
+
+test("a run suspended while it waits for the hub ends there instead of retrying", async (t) => {
+  const f = await fixture(t);
+  const { replica: r } = f;
+  await r.select(f.client.state().catalog.volumes[0]);
+  await sync(f);
+  r.transfer = { active: true, begin: async () => true, end: async () => {} };
+  r.pull = async () => {
+    f.offline();
+    throw Object.assign(new Error("Network request failed"), { hubUnavailable: true });
+  };
+  r.retryDelay = () => 60000;
+  const trace = tracing(r);
+  const waiting = r.waitToRetry.bind(r);
+  let waits = 0;
+  r.waitToRetry = (ms) => {
+    waits++;
+    setTimeout(() => r.suspend(), 5);
+    return waiting(ms);
+  };
+  await r.sync();
+  const lines = trace.take();
+  assert.equal(waits, 1);
+  assert.deepEqual(lines.filter((line) => line.event === "run").map((line) => line.ended), ["suspended"]);
+  assert.equal(lines.filter((line) => line.event === "cycle").length, 1);
+});
+
+test("the trace names each scanned page and each photo that failed, was released or is pending again", async (t) => {
+  const f = await galleryFixture(t);
+  const { replica: r, volume } = f;
+  await f.enable();
+  const trace = tracing(r);
+  f.data.delete("photo-1");
+  f.media.exists = async () => true;
+  await r.sync(true);
+  const first = trace.take();
+  const [scan] = first.filter((line) => line.event === "scan");
+  assert.deepEqual(
+    [scan.folder, scan.album, scan.sort, scan.offset, scan.assets, scan.changed, scan.more],
+    [volume.id, "camera", "created", null, 1, 1, false],
+  );
+  const photo = first.find((line) => line.event === "photo");
+  assert.deepEqual([photo.folder, photo.photo, photo.ended, photo.code], [volume.id, "photo-1", "failed", "SOURCE_UNAVAILABLE"]);
+  assert.match(photo.message, /no longer accessible/);
+  assert.ok(first.some((line) => line.event === "folder" && line.during === "photos" && line.ended === "failed"));
+
+  f.media.exists = async () => false;
+  await r.sync(true);
+  assert.equal(trace.take("photo")[0].ended, "released");
+
+  f.data.set("photo-1", Buffer.from("original photo-1"));
+  await r.sync(true);
+  assert.equal(trace.take("photo")[0].ended, "pending: back in the library");
+
+  f.assets[0].modificationTime = 1750000009000;
+  await r.sync(true);
+  const edited = trace.take();
+  assert.equal(edited.find((line) => line.event === "photo").ended, "pending: edited after upload");
+  assert.doesNotMatch(JSON.stringify(edited), /original photo-1/);
+});
+
+test("a run suspended while its retry is starting ends there, and the next sync runs behind it", async (t) => {
+  const f = await fixture(t);
+  const { replica: r, store } = f;
+  await r.select(f.client.state().catalog.volumes[0]);
+  await sync(f);
+  r.transfer = { active: true, begin: async () => true, end: async () => {} };
+  r.pull = async () => {
+    f.offline();
+    throw Object.assign(new Error("Network request failed"), { hubUnavailable: true });
+  };
+  r.retryDelay = () => 5;
+  const trace = tracing(r);
+  const get = store.get.bind(store);
+  let reads = 0;
+  let next;
+  store.get = async (key, fallback) => {
+    if (key === "onboarding" && ++reads === 2) r.suspend();
+    return get(key, fallback);
+  };
+  const refresh = r.refreshCatalog.bind(r);
+  r.refreshCatalog = () => {
+    if (reads === 2 && !next) {
+      assert.equal(r.stopped, false, "the starting cycle already cleared the stop");
+      next = r.sync();
+    }
+    return refresh();
+  };
+  let waits = 0;
+  const waiting = r.waitToRetry.bind(r);
+  r.waitToRetry = (ms) => (waits++, waiting(ms));
+  await r.sync();
+  assert.equal(waits, 1, "a cut run never waits again");
+  assert.deepEqual(trace.take("cycle").slice(0, 2).map((line) => line.ended), ["hub unreachable", "suspended"]);
+  r.transfer.active = false;
+  await next;
+  assert.ok(reads >= 3, "the sync asked for meanwhile ran afterwards");
+});
+
+test("the trace names the phase a turn was cut in, and a run cut while it verifies files", async (t) => {
+  const f = await galleryFixture(t);
+  const { replica: r } = f;
+  await f.enable();
+  await sync(f);
+  const trace = tracing(r);
+  const cycle = r.gallery.cycle;
+  r.gallery.cycle = async () => {
+    r.suspend();
+    r.check();
+  };
+  await r.sync();
+  let folder = trace.take("folder")[0];
+  assert.deepEqual([folder.during, folder.ended], ["photos", "suspended"]);
+  r.gallery.cycle = async () => {
+    f.offline();
+    throw Object.assign(new Error("Network request failed"), { hubUnavailable: true });
+  };
+  await r.sync();
+  folder = trace.take("folder")[0];
+  assert.deepEqual([folder.during, folder.ended], ["photos", "failed"]);
+  f.online();
+  r.gallery.cycle = cycle;
+  r.verifyHashes = async () => {
+    r.suspend("watchdog");
+    r.check();
+  };
+  await r.sync();
+  assert.equal(trace.take("cycle").at(-1).ended, "watchdog");
+});
+
+test("a page of many changed photos and a retry of them all leave counts, not a line each", async (t) => {
+  const assets = Array.from({ length: 30 }, (_, n) => ({
+    id: `photo-${n}`,
+    filename: `IMG_${n}.HEIC`,
+    creationTime: 1750000000000 + n,
+    modificationTime: 1750000000000,
+  }));
+  const f = await galleryFixture(t, assets);
+  const { replica: r } = f;
+  await f.enable();
+  f.data.clear();
+  f.media.exists = async () => true;
+  const trace = tracing(r);
+  await r.sync();
+  trace.take();
+  for (const asset of assets) asset.modificationTime += 1000;
+  await r.sync(true);
+  const lines = trace.take();
+  assert.equal(lines.filter((line) => line.event === "photo" && line.ended.startsWith("pending")).length, 10);
+  assert.equal(lines.find((line) => line.event === "scan").pending, 30);
+  const retried = lines.filter((line) => line.event === "photos");
+  assert.deepEqual(retried.map((line) => [line.ended, line.photos]), [["due again", 30]]);
+});

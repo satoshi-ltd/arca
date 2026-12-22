@@ -16,6 +16,7 @@ import { isHubUnreachable } from "../../desktop/src/notice-contract.js";
 const digest = (value) => bytesToHex(sha256(new TextEncoder().encode(value)));
 const stageName = (item) => digest(item.id).slice(0, 32);
 const GALLERY_BATCH = 3;
+const PAGE_PHOTO_LINES = 10;
 const RETRY_MS = 60000;
 const RETRY_MAX_MS = 3600000;
 function retryLater(item) {
@@ -79,6 +80,12 @@ export class Gallery {
   constructor(replica, media) {
     this.r = replica;
     this.media = media;
+  }
+  tracePhoto(volume, item, ended, error) {
+    this.r.trace.add("photo", { folder: volume, photo: item.id, ended, error });
+  }
+  traceRetried(volume, photos) {
+    if (photos) this.r.trace.add("photos", { folder: volume, ended: "due again", photos });
   }
   async permission(videos, request = false) {
     if (!this.media)
@@ -192,7 +199,7 @@ export class Gallery {
           : null;
         await r.store.setGallery(r.scope, volume, source);
       }
-      await r.store.retryGallery(r.scope, volume);
+      this.traceRetried(volume, await r.store.retryGallery(r.scope, volume));
     } finally {
       r.importing = r.busy = false;
       r.changed();
@@ -250,10 +257,12 @@ export class Gallery {
       delete item.lost;
     }
     item.manual = true;
+    const again = ["unavailable", "failed"].includes(item.state);
     if (item.state === "unavailable") item.state = "pending";
     item.retryAt = 0;
     item.failures = 0;
     await r.store.putGalleryAsset(r.scope, volume, item);
+    if (again) this.tracePhoto(volume, item, "pending: added by hand");
     if (!asset.assetId) await r.files.discardPicked(asset.uri).catch(() => {});
     return item;
   }
@@ -317,6 +326,7 @@ export class Gallery {
           retryLater(item);
           if (error.code === "PICKED_LOST") item.lost = true;
           await r.store.putGalleryAsset(r.scope, volume, item);
+          this.tracePhoto(volume, item, "failed", error);
           failure ||= error;
         }
       }
@@ -496,10 +506,10 @@ export class Gallery {
       !(await this.gone(item.id, error))
     )
       return false;
-    await this.release(folder, item);
+    await this.release(folder, item, error);
     return true;
   }
-  async release(folder, item) {
+  async release(folder, item, error) {
     if (item.previousResources) {
       const fresh = new Map(
         (item.resources || [])
@@ -516,6 +526,7 @@ export class Gallery {
     item.issue = null;
     item.retryAt = 0;
     await this.r.store.putGalleryAsset(this.r.scope, folder.id, item);
+    this.tracePhoto(folder.id, item, "released", error);
   }
   async dropPicked(volume, item) {
     if (item.picked)
@@ -533,6 +544,7 @@ export class Gallery {
       throw new Error("Wait for synchronization to finish.");
     if (!(await r.store.retryGalleryAsset(r.scope, volume, id)))
       throw new Error("This photo is not waiting for a retry.");
+    this.tracePhoto(volume, { id }, "pending: retried by hand");
     r.changed();
   }
   async dismissLost(volume, id) {
@@ -549,6 +561,7 @@ export class Gallery {
       item.issue = null;
       item.retryAt = 0;
       await r.store.putGalleryAsset(r.scope, volume, item);
+      this.tracePhoto(volume, item, "released: dismissed by hand");
     }
     const source = await r.store.gallery(r.scope, volume);
     if (source && source.mode !== "damaged") {
@@ -867,6 +880,7 @@ export class Gallery {
         retryLater(item);
         if (error.code === "PICKED_LOST") item.lost = true;
         await r.store.putGalleryAsset(r.scope, folder.id, item);
+        this.tracePhoto(folder.id, item, "failed", error);
       }
     }
     source.summary = await r.store.gallerySummary(r.scope, folder.id);
@@ -904,6 +918,7 @@ export class Gallery {
           picked: { name, key: "original" },
           retryAt: 0,
         });
+        this.tracePhoto(folder.id, { id }, "pending: record recovered");
       }
       await r.store.forgetCorruptPick(r.scope, folder.id, id);
     }
@@ -937,7 +952,7 @@ export class Gallery {
       r.moreGalleryWork ||= registration.length === 24;
       await r.galleryDeletions.receive(folder.id);
     }
-    if (r.force) await r.store.retryGalleryManual(r.scope, folder.id);
+    if (r.force) this.traceRetried(folder.id, await r.store.retryGalleryManual(r.scope, folder.id));
     if (!source.enabled) {
       await this.sendManual(folder, source);
       return;
@@ -975,7 +990,7 @@ export class Gallery {
       );
       const scanning = () => Object.keys(source.cursors).length > 0;
       const policy = await this.policy(folder.id);
-      if (r.force) await r.store.retryGallery(r.scope, folder.id);
+      if (r.force) this.traceRetried(folder.id, await r.store.retryGallery(r.scope, folder.id));
       // Persist the cursor only after the entire page is durable.
       const scanDue =
         scanning() ||
@@ -1006,7 +1021,11 @@ export class Gallery {
           source.cursors = {};
           throw error;
         }
-        let unchanged = true;
+        let changed = 0;
+        let pending = 0;
+        const again = (item, ended) => {
+          if (++pending <= PAGE_PHOTO_LINES) this.tracePhoto(folder.id, item, ended);
+        };
         for (const asset of page.assets) {
           r.check();
           const known = await r.store.galleryAsset(
@@ -1015,7 +1034,7 @@ export class Gallery {
             asset.id,
           );
           if (!known) {
-            unchanged = false;
+            changed++;
             await r.store.putGalleryAsset(r.scope, folder.id, {
               id: asset.id,
               creationTime: asset.creationTime,
@@ -1030,15 +1049,16 @@ export class Gallery {
             Number.isFinite(known.modificationTime) &&
             asset.modificationTime !== known.modificationTime
           ) {
-            unchanged = false;
+            changed++;
             await r.store.putGalleryAsset(r.scope, folder.id, {
               ...known,
               modificationTime: asset.modificationTime,
               retryAt: 0,
               failures: 0,
             });
+            again(known, "pending: edited before upload");
           } else if (known.state === "unavailable") {
-            unchanged = false;
+            changed++;
             await r.store.putGalleryAsset(r.scope, folder.id, {
               ...known,
               modificationTime: asset.modificationTime,
@@ -1047,12 +1067,13 @@ export class Gallery {
               failures: 0,
               issue: null,
             });
+            again(known, "pending: back in the library");
           } else if (
             known.state === "accepted" &&
             Number.isFinite(asset.modificationTime) &&
             asset.modificationTime !== known.modificationTime
           ) {
-            unchanged = false;
+            changed++;
             await r.store.putGalleryAsset(r.scope, folder.id, {
               ...known,
               modificationTime: asset.modificationTime,
@@ -1063,14 +1084,25 @@ export class Gallery {
               failures: 0,
               issue: null,
             });
+            again(known, "pending: edited after upload");
           }
         }
         if (page.hasNextPage && (!page.endCursor || page.endCursor === cursor))
           throw new Error("The photo library returned an invalid page cursor.");
         source.cursors = {
           ...source.cursors,
-          [cursorKey(target)]: page.hasNextPage && (source.whole || !unchanged) ? page.endCursor : null,
+          [cursorKey(target)]: page.hasNextPage && (source.whole || changed) ? page.endCursor : null,
         };
+        r.trace.add("scan", {
+          folder: folder.id,
+          album: target,
+          sort: source.whole ? "created" : "modified",
+          offset: cursor,
+          assets: page.assets.length,
+          changed,
+          pending,
+          more: source.cursors[cursorKey(target)] !== null,
+        });
         const finished = targets.every(
           (id) => source.cursors[cursorKey(id)] === null,
         );
@@ -1113,6 +1145,7 @@ export class Gallery {
             retryLater(item);
             if (error.code === "PICKED_LOST") item.lost = true;
             await r.store.putGalleryAsset(r.scope, folder.id, item);
+            this.tracePhoto(folder.id, item, "failed", error);
             failure = `${item.name || "Photo"}: ${error.message}`;
             if (
               /not enough storage|no space left on device|\bENOSPC\b/i.test(
@@ -1164,8 +1197,10 @@ export class Gallery {
       source.summary = await r.store.gallerySummary(r.scope, folder.id);
       await r.store.setGallery(r.scope, folder.id, source);
       // Album availability affects uploads from Photos, not the shared working copy.
-      if (["SOURCE_UNAVAILABLE", "GALLERY_ITEMS_FAILED"].includes(error.code))
+      if (["SOURCE_UNAVAILABLE", "GALLERY_ITEMS_FAILED"].includes(error.code)) {
+        r.trace.add("folder", { folder: folder.id, during: "photos", ended: "failed", error });
         return;
+      }
       throw error;
     } finally {
       r.changed();

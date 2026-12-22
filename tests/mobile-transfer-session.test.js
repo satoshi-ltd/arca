@@ -154,7 +154,7 @@ test("the transfer session asks for the notification permission only while it is
   assert.match(runtime, /export const canContinueInBackground = \(\) => transfer\.active \|\| transfer\.pending;/);
   assert.match(
     runtime,
-    /unanswered: \(\) => \{\s+if \(AppState\.currentState !== "active"\) currentReplica\?\.suspend\(\);\s+\},/,
+    /unanswered: \(\) => \{\s+if \(AppState\.currentState !== "active"\) currentReplica\?\.suspend\([^)]*\);\s+\},/,
     "a run in the background with no session is suspended like any other",
   );
 });

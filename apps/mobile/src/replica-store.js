@@ -46,12 +46,26 @@ export class ReplicaStore {
       CREATE TABLE IF NOT EXISTS video_downloads (scope TEXT, volume TEXT, path TEXT, row TEXT NOT NULL, PRIMARY KEY(scope,volume,path));
       CREATE TABLE IF NOT EXISTS audio_downloads (scope TEXT, volume TEXT, path TEXT, row TEXT NOT NULL, PRIMARY KEY(scope,volume,path));
       CREATE TABLE IF NOT EXISTS video_positions (scope TEXT, volume TEXT, path TEXT, at INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(scope,volume,path));
+      CREATE TABLE IF NOT EXISTS sync_trace (seq INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL);
 `);
+  }
+  async trace(line, limit) {
+    await this.db.runAsync("INSERT INTO sync_trace(line) VALUES (?)", line);
+    await this.db.runAsync(
+      "DELETE FROM sync_trace WHERE seq <= (SELECT MAX(seq) FROM sync_trace) - ?",
+      limit,
+    );
+  }
+  async traced() {
+    return (
+      await this.db.getAllAsync("SELECT line FROM sync_trace ORDER BY seq")
+    ).map((row) => JSON.parse(row.line));
   }
   async reset() {
     await this.db.execAsync("PRAGMA secure_delete=ON; BEGIN IMMEDIATE");
     try {
       for (const table of [
+        "sync_trace",
         "view_cache",
         "scan_cache",
         "music_libraries",
@@ -515,11 +529,12 @@ export class ReplicaStore {
     );
   }
   async retryGalleryManual(scope, volume) {
-    await this.db.runAsync(
+    const { changes } = await this.db.runAsync(
       "UPDATE gallery_assets SET retryAt=0, row=json_set(row,'$.retryAt',0,'$.failures',0) WHERE scope=? AND volume=? AND state NOT IN ('accepted','removed','unavailable') AND json_extract(row,'$.manual')=1",
       scope,
       volume,
     );
+    return changes;
   }
   async galleryLost(scope, volume) {
     return (
@@ -540,11 +555,12 @@ export class ReplicaStore {
     return result.changes > 0;
   }
   async retryGallery(scope, volume) {
-    await this.db.runAsync(
+    const { changes } = await this.db.runAsync(
       "UPDATE gallery_assets SET retryAt=0, row=json_set(row,'$.retryAt',0,'$.failures',0) WHERE scope=? AND volume=? AND state NOT IN ('accepted','removed','unavailable')",
       scope,
       volume,
     );
+    return changes;
   }
   async transferHashes(scope) {
     const rows = await this.db.getAllAsync(

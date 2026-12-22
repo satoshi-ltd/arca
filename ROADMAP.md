@@ -1,6 +1,6 @@
 # Arca roadmap
 
-Updated 2026-12-17 · Phase 1 release.
+Updated 2026-12-22 · Phase 1 release.
 
 This is the task pool. [SPEC.md](SPEC.md) owns current state, contracts, operations and the design system; [CHANGELOG.md](CHANGELOG.md) records what each version shipped; [AGENTS.md](AGENTS.md) defines the autonomous workflow that consumes this file.
 
@@ -27,9 +27,27 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MOB-SYNC-TRACE** — The phone keeps a trace of why each sync ended
-  `bug · agent · high`
-  Reported 2026-12-16: on the Fold, sync stays idle for long stretches, and with photos pending upload it turns erratic after a photo is deleted in the system gallery. Nothing on the phone records why a cycle ended, so the cause cannot be read from the device or from the code alone. Accept: `replica.js` and `gallery.js` append one line per cycle end (how it ended: complete, more work, yielded, suspended, watchdog, hub unreachable, error), per folder turn that failed or yielded, per photo-library scan page (sort, offset, assets, changed) and per photo that failed, was released or went back to pending, each with the time, the folder ID, the error code and message and no file contents, credential or photo bytes; the trace is a bounded ring in app storage that a development build also mirrors to the console, so `adb logcat` shows it; tests cover the bound, what is left out and one line per exit path.
+- **SYNC-SCOPE-SPELLING** — A change reported under another spelling of a synced name is still scanned
+  `bug · agent · normal` · medium
+  Found by the review of 0.9.58. A scope is matched to index rows without regard to letter case but scanned by its exact spelling, and `SyncWork.mark` does not normalise it to NFC: with `dir` dirty beside a synced `Dir`, an edit under `Dir` waits for the six-hour reconciliation, a hub deletion of `Dir/a.txt` arriving in that cycle is recorded without removing the file (which then comes back for everyone), and on macOS a deletion under a name the watcher reports decomposed is missed until that reconciliation. Accept: `mark` stores NFC, a scope is scanned under the spelling the disk holds, and the incoming-row loop rescans a path its scope covered only by folding; tests for the three cases.
+- **VIDEO-RELINK-UPLOAD** — A replica does not upload a film again when its folder becomes a Movies & TV library
+  `bug · agent · normal` · small
+  Found by the 0.9.61 pipeline. After the hub marks a folder as a video library, a replica rescans with the new fingerprints while its index still holds the old hashes, so it proposes each film, the hub answers that it holds no object for that fingerprint (it reads the film in place), and the replica stages and uploads the whole film. Accept: the replica adopts the hub's fingerprint rows before proposing on a library-type change, and a test counts no upload.
+- **MUSIC-CONTINUE-QUEUE** — Continue on desktop plays the episode inside its show
+  `bug · agent · normal` · small
+  Idea, from the 2026-12-19 UI review. The resume card's Continue and Start over, the show tile's play button and its ⋯ Continue call `musicStart` with a one-track queue, so Next is disabled and nothing follows; starting the same episode from its show page queues the show, and the phone's `resumeFrom` plays it in its show or album. Accept: those four entry points queue the episode's show (a long track's album) from that item, as its page does, with a test that Next is enabled after Continue.
+- **SEC-ANDROID-EXPOSURE** — A phone-to-phone transfer does not clone the device
+  `bug · agent · normal · native` · small
+  Android 12+ copies app data in a device-to-device migration whatever `allowBackup` says, so the new phone starts with the old one's credential and device identity, and two phones then sync as one. Accept: a `<device-transfer>` exclusion in `dataExtractionRules`, pinned by the manifest test; the new phone pairs and syncs again from the hub.
+- **SEC-IOS-HARDENING** — The iPhone's background sync can read its credential while the phone is locked
+  `bug · agent · normal · native` · small
+  The credential is stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so a background task that starts on a locked phone cannot load it and ends as failed. Accept: after-first-unlock, this device only, re-saved once, pinned by a test; in the same change `NSAllowsLocalNetworking` replaces `NSAllowsArbitraryLoads` (the native module already refuses plain HTTP outside verified addresses) and the config test pins it.
+- **MOB-EXPORT-DEADLINE** — A large video's export is limited by stalls, not by total time
+  `bug · agent · normal · native` · small
+  iOS and Android give the whole export one 90 s deadline, so an original that needs longer (an iCloud download, a long 4K clip) never uploads. Accept: the deadline restarts on each chunk in Swift and Kotlin; the JS contract test covers the error codes.
+- **NAT-IOS-HASH** — Native hashing on iOS
+  `feature · agent · high · native`
+  accept: a Swift `hashFile` using CryptoKit reads 1 MiB at a time off the main thread with the same storage check as Android's, and a JS test shows the native path is used instead of the JavaScript SHA-256 fallback in `files.js` (today every download verification, scan, album upload and preview check on iOS hashes in JavaScript and blocks the UI).
 
 ## In progress
 
@@ -47,9 +65,6 @@ Ideas not yet approved, from the source audit of 2026-11-11 and later ones, revi
 
 Each ends with JavaScript and contract tests and needs a maintainer build; approve them together to share one.
 
-- **NAT-IOS-HASH** — Native hashing on iOS
-  `feature · agent · high · native`
-  accept: a Swift `hashFile` using CryptoKit reads 1 MiB at a time off the main thread with the same storage check as Android's, and a JS test shows the native path is used instead of the JavaScript SHA-256 fallback in `files.js` (today every download verification, scan, album upload and preview check on iOS hashes in JavaScript and blocks the UI).
 - **NAT-TRANSFER-STREAM** — Phone transfers stream over one connection
   `feature · agent · high · native`
   Today every block and every API call opens a new connection, and each 1 MiB block is fsynced. Accept: `ArcaNetwork` downloads and uploads an object as a resumable stream (or windows up to the hub's `maxChunkBytes`) over a kept-alive connection, writes blocks without an fsync each and fsyncs once before the hash check; `replica.js` uses it when the binary has it and keeps 1 MiB blocks otherwise; contract tests with a mocked native module cover resume offsets, cancellation, the yield between turns and a failed verification.
@@ -71,15 +86,6 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
 - **SEC-RUNTIME-CHECKSUMS** — The desktop's FFmpeg is current and pinned by a committed checksum
   `chore · agent · normal` · medium
   The desktop bundles `ffmpeg-static` (FFmpeg 6.1.1, December 2023), fetched without a checksum, and runs it on every probe, thumbnail and stream; the Docker image uses the distribution's package and is not affected. Accept: a maintained static build chosen at implementation, with a committed checksum per platform that `stage-runtime.js` and `verify-bundle.js` check (a test swaps a byte and the stage fails). Node keeps its official checksum file.
-
-### Security — native
-
-- **SEC-ANDROID-EXPOSURE** — A phone-to-phone transfer does not clone the device
-  `bug · agent · normal · native` · small
-  Android 12+ copies app data in a device-to-device migration whatever `allowBackup` says, so the new phone starts with the old one's credential and device identity, and two phones then sync as one. Accept: a `<device-transfer>` exclusion in `dataExtractionRules`, pinned by the manifest test; the new phone pairs and syncs again from the hub.
-- **SEC-IOS-HARDENING** — The iPhone's background sync can read its credential while the phone is locked
-  `bug · agent · normal · native` · small
-  The credential is stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so a background task that starts on a locked phone cannot load it and ends as failed. Accept: after-first-unlock, this device only, re-saved once, pinned by a test; in the same change `NSAllowsLocalNetworking` replaces `NSAllowsArbitraryLoads` (the native module already refuses plain HTTP outside verified addresses) and the config test pins it.
 
 ### Typing flow
 
@@ -109,6 +115,10 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
 
 ### Reliability — normal
 
+- **LIBRARY-PROGRESS-DELTA** — A position saved anywhere does not resend the whole Movies & TV library
+  `feature · agent · normal` · medium
+  Idea, from 2026-12-21: the hub's library version hashes every title's position to the minute and the day, so while any device plays a video each replica and phone that polls gets the whole library again (1.6 MB of JSON for 222 titles and 715 episodes, about 360 KB gzipped) although only positions moved. Accept: a client holding the current titles receives only the changed positions, watched marks and Watch next, with tests that a position saved on one device costs another device a small answer.
+
 - **TEST-TIMING-FLAKES** — Two tests that fail under a slow runner pass reliably
   `bug · agent · low` · small
   Seen on 2026-11-25, each passing on the next pipeline: `tests/mobile-replica.test.js` "the first cycle against a silent hub reports it offline at the client deadline…" (Ubuntu, 0.10.12: the second sync, every request delayed 100 ms against a 1 s client deadline, ended with the hub marked unavailable) and `tests/video-compatible.test.js` "a start inside a long group of pictures begins at the keyframe before it…" (Windows, 0.10.14: "Condition not reached" after 62 s). Accept: each cause is traced; a real defect is fixed with a test, a test-only timing margin is widened without hiding it.
@@ -124,18 +134,9 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
 - **HUB-SCAN-SAME-FOLDER** — A proposal does not wait for a full scan of its own folder
   `feature · agent · normal` · medium
   Found by the review of HUB-SCAN-LOCK. A hub folder's scan holds that folder, so during a restart scan or the six-hour reconciliation of a large folder its own proposals, and the phones' gallery requests for it, wait for the whole scan and replicas can still mark the hub unavailable for that folder. A control that waited a second also holds back new folder work behind that scan. Accept: with a full scan of a folder held open by a stubbed scanner, a proposal for a path in that folder completes, and the scan never records a deletion or an older version over what the proposal committed.
-- **SYNC-SCOPE-SPELLING** — A change reported under another spelling of a synced name is still scanned
-  `bug · agent · normal` · medium
-  Found by the review of 0.9.58. A scope is matched to index rows without regard to letter case but scanned by its exact spelling, and `SyncWork.mark` does not normalise it to NFC: with `dir` dirty beside a synced `Dir`, an edit under `Dir` waits for the six-hour reconciliation, a hub deletion of `Dir/a.txt` arriving in that cycle is recorded without removing the file (which then comes back for everyone), and on macOS a deletion under a name the watcher reports decomposed is missed until that reconciliation. Accept: `mark` stores NFC, a scope is scanned under the spelling the disk holds, and the incoming-row loop rescans a path its scope covered only by folding; tests for the three cases.
-- **VIDEO-RELINK-UPLOAD** — A replica does not upload a film again when its folder becomes a Movies & TV library
-  `bug · agent · normal` · small
-  Found by the 0.9.61 pipeline. After the hub marks a folder as a video library, a replica rescans with the new fingerprints while its index still holds the old hashes, so it proposes each film, the hub answers that it holds no object for that fingerprint (it reads the film in place), and the replica stages and uploads the whole film. Accept: the replica adopts the hub's fingerprint rows before proposing on a library-type change, and a test counts no upload.
 - **HUB-ASYNC-APPLY** — The daemon keeps answering while it writes a large file
   `feature · agent · normal` · large
   Accepting or pulling a file hashes it, copies it and fsyncs it synchronously on the main thread; hub reselection recovers every row with no yield. A 4 GB upload freezes the hub for about a minute on a hard disk: every device shows the hub unavailable and the Compose healthcheck fails. Measure it first on Atlas-like hardware with a real film; do it only if the freeze is confirmed. Accept: with a stubbed slow copy, `/v1/status` answers within a second while a row materializes and during hub reselection, and the journal and recovery tests keep passing. SPEC "Storage" changes with it.
-- **MOB-EXPORT-DEADLINE** — A large video's export is limited by stalls, not by total time
-  `bug · agent · normal · native` · small
-  iOS and Android give the whole export one 90 s deadline, so an original that needs longer (an iCloud download, a long 4K clip) never uploads. Accept: the deadline restarts on each chunk in Swift and Kotlin; the JS contract test covers the error codes.
 
 ### Interface and documents
 
@@ -144,11 +145,23 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
   Android Back closes the Audio or Subtitles panel before the film; the Off position of a switch uses `line` (about 1.5:1) where desktop and SPEC §9 use `control` (3:1); the video player rotates on the nearly square Fold; the Photo uploads sheet shows no sign that a selected album is gone and Save is disabled without a reason; the player and photo viewer bars ignore the cutout and the gesture bar. Accept: `onRequestClose` closes an open panel first; `switchTrack` uses the control token with a 3:1 test in both palettes; a pure rotation rule skips the rotation under an aspect ratio of about 1.2 or on a wide layout; the album row reads "Unavailable" and the button carries its reason; a `layout.js` helper gives both bars their four margins, tested for portrait, landscape and the rotated player; the kit is regenerated.
 - **DOC-KIT-DRIFT** — SPEC and the kit say what the code does
   `chore · agent · normal` · medium
-  Stale SPEC sentences found by the audit: the tray's Now playing row (§4 against §9), the phone's Devices hub actions menu, gallery tile announcements, the Movies & TV search group, the Stream and Keep labels, the Playlists tab in Android Auto, the 2,000-entry folder listing, the one-time photo picks, and §4 Gallery's Deletion bullet, which names `/v1/delete-file` where the desktop uses `/v1/gallery/delete`. SPEC also gains the limits of iOS exposing the Documents tree to Files (an edit there syncs like any edit; deleting a synced folder's directory stops that folder). In the kit: `.kit-tray` re-declares production rules with drifted literals, the Fold's music pane draws the ⋯ only for a show, the unfolded Fold draws a centred search and preview panes the app shows only from 1100 dp, the Fold's History draws Conflicts and Deleted without their padding, and History with no filter draws deletions and conflict copies it never lists (desktop, phone and Fold), redrawn to what ships. Accept: each sentence and drawing matches the shipped behaviour; `npm run design -- --check` and the design tests pass; no code changes.
+  Stale SPEC sentences found by the audit: the tray's Now playing row (§4 against §9), the phone's Devices hub actions menu, gallery tile announcements, the Movies & TV search group, the Stream and Keep labels, the Playlists tab in Android Auto, the 2,000-entry folder listing, the one-time photo picks, and §4 Gallery's Deletion bullet, which names `/v1/delete-file` where the desktop uses `/v1/gallery/delete`. SPEC also gains the limits of iOS exposing the Documents tree to Files (an edit there syncs like any edit; deleting a synced folder's directory stops that folder). In the kit: `.kit-tray` re-declares production rules with drifted literals, the Fold's music pane draws the ⋯ only for a show, the unfolded Fold draws a centred search and preview panes the app shows only from 1100 dp, the Fold's History draws Conflicts and Deleted without their padding, and History with no filter draws deletions and conflict copies it never lists (desktop, phone and Fold), redrawn to what ships. From the 2026-12-19 UI review: SPEC §5 still gives Now playing "Go to album" where §9 and the code use artist and album links; SPEC gives the Fold Preview card "Open" where the code says View details; the kit's Fold Files leaves out the "Stop syncing on this device" card; File detail stats draw dividers the folder stats do not; the kit's Movies caption promises Show more after 60 where the grid is windowed; the kit's Search caption endorses round artist art that SPEC forbids; the kit's video offline caption promises a Retry the code never shows; the kit's Fold title drawing squeezes the hero's facts into a narrow column and wraps "Mark all episodes as watched" into a circle at the 760 px Fold width; the kit's paused palette still offers Sync now, which SPEC hides while paused. Accept: each sentence and drawing matches the shipped behaviour; `npm run design -- --check` and the design tests pass; no code changes.
 - **UX-COPY-SWEEP** — Dialogs, confirmations and labels follow the copy rules
   `bug · agent · low` · medium
   Desktop: "Create a shared folder on hub <name>" and "Path on <name>" use the hub's configured name, "Stop syncing on this hub?" does not name the folder, Connect stacks three hints under one field, Restore says "rev" and "sha", a video in a gallery is called a photo, and a folder's "Last change" shows the last saved version after a deletion (rename it "Last saved version"). Phone: "Photos deleted" for one photo or a video, "Originals stay in Photos" in a folder with no linked album, "File renamed" and "Diagnostics copied" toasts against Quiet successes, Up next counts "tracks" for episodes. Deleting with history Off says it cannot be undone. The wording is part of the approval. Accept: each string follows SPEC's rules and is pinned by a string test; SPEC settles the hub-name rule, which §5 Offline contradicts; the kit pages match.
 
+- **A11Y-MEDIA-FOCUS** — Library pages on desktop and web keep focus and announce themselves
+  `bug · agent · normal` · medium
+  Idea, from the 2026-12-19 UI review. Opening an album, artist, playlist, show, movie or TV show rebuilds `#content` without `announceView`: deep pages head with an `h2`, so `document.title` stays "music · Arca" and focus falls to `body`. In-place actions (episode watched toggle, poster quick-watched, Mark as watched, Continue, Remove from Continue) and background redraws (2 s download poll, 30 s positions reread) rebuild the page under the focused control. SPEC §9 Navigation: every view change sets the title and moves focus to the new `h1`. Accept: a deep page's title is its `h1` and opening it announces "Kind of Blue · Arca" with focus there; in-place actions refocus the same control or its row; background redraws wait while focus is inside `#content`, as Devices does; tests cover each path.
+- **A11Y-SPOKEN-NAMES** — Screen readers hear the item and its state
+  `bug · agent · normal` · medium
+  Idea, from the 2026-12-19 UI review. Desktop: episode toggles read "Mark as watched", every track ⋯ reads "Track actions" (episodes too), and the History badge reads a bare number ("History 3"). Phone: History and Recent rows read only "View history for path", `MachineRow` sets a label on a view that is not `accessible` (iOS ignores it), the playing track row does not say playing, video episode rows leave the download state out of the label, and Search rows and photo cells open a sheet on long press with no custom action. Accept: names carry the item and state ("Mark “Pilot” as watched", "So What actions", "History, 3 conflicts", "brief.md, docs › notes, Deleted · recoverable, 14:02", "So What, Miles Davis, playing"); long-press sheets are also an accessibility action "More actions"; string tests pin each.
+- **A11Y-MOB-SCREEN-FOCUS** — TalkBack starts at the title when a phone screen opens
+  `bug · agent · normal` · small
+  Idea, from the 2026-12-19 UI review. The only `setAccessibilityFocus` call is for the file menu; the stacked header renders Back, Search, ⋯ and Sync now before the title, so opening a folder or a file reads four controls before its name. Desktop moves focus to the new `h1`. Accept: changing tab and opening a folder or file detail sets accessibility focus on the header title on phone and Fold, with a source-contract test; nothing moves visually.
+- **SEARCH-LANDS-ON-EPISODE** — A desktop search hit on an episode opens its season
+  `bug · agent · normal` · small
+  Idea, from the 2026-12-19 UI review. The palette opens a TV hit with the show only, so `videoShow` picks the next-up episode's season and the searched episode may be off screen; a Kids movie opens with the Movies tab remembered. The phone passes the episode and the Kids tab. SPEC Search: Enter lands where the result lives. Accept: an episode hit opens its own season with the row marked (`aria-current` and the found tint) and a Kids title opens from Kids, with tests.
 - **A11Y-REDUCED-MOTION** — Every desktop and web animation respects reduced motion
   `bug · agent · normal` · small
   Idea. `style.css` has 21 animations and 14 transitions but only five `prefers-reduced-motion: reduce` blocks (busy marks, the brand draw, notices, music bars, video bars); the JS `animate` helpers already check it. Sliding, scaling and looping CSS motion still plays for someone who asked the system for less. Accept: under reduced motion every CSS animation and transition is removed or reduced to an opacity change of at most `--motion-fast`, with a test that scans `style.css` for animations and transitions outside such a rule; SPEC §9's motion section says so.

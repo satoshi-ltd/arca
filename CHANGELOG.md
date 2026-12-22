@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.38 — 2026-12-22
+
+- Phone: Arca keeps a short trace of why each sync ended, which folder turn failed or gave way, which photo-library pages it read and which photos failed or went back to pending. It is there to find out why a phone's sync stays idle; it holds no file contents or credentials, stays on the phone and goes with Erase this device.
+- A development build also prints the trace to the console: `adb logcat | grep arca-sync`.
+- Phone: a sync suspended while it waited for an unreachable hub ends at once instead of retrying for up to five minutes, so the next sync starts clean.
+
+Needs: native build
+
 ## 0.10.37 — 2026-12-21
 
 - Desktop: a downloaded video, or one in a library this computer keeps, no longer stops with "Connect to your hub to watch" when the hub is away. A network hiccup during playback reopens this computer's copy at the same point; only a video that really needs the hub says so.

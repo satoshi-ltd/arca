@@ -36,6 +36,7 @@ import { REPORTABLE_VERSION } from "./device-line.js";
 import { isVideoFolder, videoModes, videoModesKey } from "./video-sync.js";
 import { quickHash, subtitleFile } from "./video-downloads.js";
 import { HEADROOM, neededBytes } from "./space.js";
+import { SyncTrace } from "./sync-trace.js";
 import { setTimeout, clearTimeout, setInterval, clearInterval } from "./timers.js";
 export const CHUNK = 1024 * 1024;
 export { HEADROOM };
@@ -84,11 +85,13 @@ export class Replica {
     player = null,
     cleanupDevice = async () => {},
     transfer = { begin: async () => false, end: async () => {} },
+    print = null,
   }) {
     Object.assign(this, {
       store, files, platform, version, transfer, player, cleanupDevice,
     });
     this.changed = changed;
+    this.trace = new SyncTrace({ store, print });
     this.lastChangeAt = Date.now();
     this.discoveryMs = DISCOVERY_MS;
     this.inventoryDue = new Map();
@@ -296,6 +299,7 @@ export class Replica {
       await this.files.destroy();
     }
     await this.cleanupDevice();
+    await this.trace.writing;
     try {
       await this.store.reset();
     } catch (error) {
@@ -342,13 +346,21 @@ export class Replica {
   async pause(value) {
     await this.requireActiveReplica();
     this.paused = value;
-    this.stopped = value;
-    if (value) this.stop();
+    if (value) this.stop("paused");
+    else this.stopped = false;
     await this.store.set("paused", value);
     if (value) await this.dropFocus();
     this.changed();
   }
-  stop() {
+  // The run's signal stays aborted when a cycle that was already starting clears `stopped`.
+  get cut() {
+    return !!(this.stopped || this.paused || this.syncAbort?.signal.aborted);
+  }
+  get cutCause() {
+    return this.paused ? "paused" : (this.stopCause ?? "stopped");
+  }
+  stop(cause = "stopped") {
+    if (!this.cut) this.stopCause = cause;
     this.stopped = true;
     if (this.syncAbort)
       abortRequest(
@@ -370,9 +382,9 @@ export class Replica {
       this.retryNow = done;
     });
   }
-  suspend() {
+  suspend(cause = "suspended") {
     this.markTurn();
-    this.stop();
+    this.stop(cause);
     this.interactiveClient.cancelRefresh("sync");
   }
   async settle() {
@@ -1793,7 +1805,7 @@ export class Replica {
       return Promise.resolve();
     if (this.active) {
       if (force || !scheduled || hubEvent) this.roundAsked = true;
-      if (this.stopped && !this.paused)
+      if (this.cut && !this.paused)
         return this.active.then(() => this.sync(force, { scheduled, hubEvent }));
       if (force) this.forceNext = true;
       else if (!scheduled) this.runAgain = true;
@@ -1815,7 +1827,7 @@ export class Replica {
         this.focus = null;
         void this.saveFocus();
       }
-      this.suspend();
+      this.suspend("watchdog");
     }, 30000);
     this.folderOutages.clear();
     this.active = (async () => {
@@ -1831,22 +1843,32 @@ export class Replica {
           this.forceNext = false;
           const again = this.runAgain;
           this.runAgain = false;
-          if (this.stopped || this.paused) break;
+          if (this.cut) break;
           if (
             this.hubUnavailable &&
             this.transfer.active &&
             (this.cycleAnswered || offlineSince)
           ) {
             offlineSince ||= Date.now();
-            if (Date.now() - offlineSince >= this.offlineHoldMs) break;
+            if (Date.now() - offlineSince >= this.offlineHoldMs) {
+              this.trace.add("run", { ended: "hub unreachable for too long" });
+              break;
+            }
             await this.waitToRetry(this.retryDelay(attempt++));
+            if (this.cut) {
+              this.trace.add("run", { ended: this.cutCause });
+              break;
+            }
             continue;
           }
           offlineSince = 0;
           attempt = 0;
           if (this.outageRetry) await this.waitToRetry(this.retryDelay(outageAttempt++));
           else outageAttempt = 0;
-          if (this.stopped || this.paused) break;
+          if (this.cut) {
+            this.trace.add("run", { ended: this.cutCause });
+            break;
+          }
           if (
             !this.force &&
             !again &&
@@ -1906,8 +1928,15 @@ export class Replica {
     if (
       (await this.store.get("destroyPending", false)) ||
       (await this.store.get("onboarding"))
-    )
+    ) {
+      this.trace.add("cycle", { ended: "not set up" });
       return;
+    }
+    const startedAt = Date.now();
+    const blocksBefore = this.blocks;
+    let ended = "error";
+    let failed = null;
+    let yielded = false;
     this.busy = true;
     this.stopped = false;
     this.moreGalleryWork = false;
@@ -1928,6 +1957,7 @@ export class Replica {
       const connection = this.client.state().connection;
       if (!connection?.linked) {
         await this.dropFocus();
+        ended = "not linked";
         return;
       }
       if (this.scope !== connection.hubId) {
@@ -1950,7 +1980,10 @@ export class Replica {
       }
       // Publish identity before potentially long file/photo transfers; a continuation cycle sends totals only at completion.
       await this.report(undefined, undefined, { unlessSame: this.continuing });
-      if (this.paused) return;
+      if (this.paused) {
+        ended = "paused";
+        return;
+      }
       const catalog = this.client.state().catalog;
       if (!catalog.directories || !catalog.pathTransitions)
         throw new Error(
@@ -2031,6 +2064,7 @@ export class Replica {
         this.changed();
         let galleryError = null;
         let pushing = false;
+        let phase = down ? "download" : "prepare";
         try {
           if (!down) {
             this.startTurn();
@@ -2083,16 +2117,20 @@ export class Replica {
             this.turnDeadline = Date.now() + this.turnMs;
             this.turnShare = !!this.focus && this.focus !== folder.id;
             pushing = true;
+            phase = "upload";
             await this.push(folder);
             pushing = false;
             // Album uploads run before any download so a large download cannot starve them, and photos take the minute too.
             if (galleryConfig(folder)) {
               this.startTurn(true);
+              phase = "photos";
               const before = this.blocks;
               try {
                 await this.gallery.cycle(folder);
               } catch (error) {
                 if (error.code === "SYNC_YIELD") {
+                  yielded = true;
+                  this.trace.add("folder", { folder: folder.id, during: "photos", ended: "yielded" });
                   this.moreFolderWork = true;
                   if (!this.focus && !this.waiting.size) this.focus = folder.id;
                   else if (this.focus !== folder.id) this.unsent.add(folder.id);
@@ -2101,7 +2139,10 @@ export class Replica {
                   isHubUnreachable(error)
                 )
                   throw error;
-                else galleryError = error;
+                else {
+                  galleryError = error;
+                  this.trace.add("folder", { folder: folder.id, during: "photos", ended: "failed", error });
+                }
               }
               // Cut inside a photo or ended between two, a pass that sent and has photos still due is owed.
               owed ||= this.blocks > before && !!(await this.store.galleryWork(this.scope, folder.id, Date.now(), 1)).length;
@@ -2148,6 +2189,17 @@ export class Replica {
           if (galleryError) throw galleryError;
           this.folderOutages.delete(folder.id);
         } catch (e) {
+          if (e.code === "SYNC_YIELD") yielded = true;
+          if (e !== galleryError)
+            this.trace.add("folder", {
+              folder: folder.id,
+              during: phase,
+              ...(e.code === "SYNC_YIELD"
+                ? { ended: "yielded" }
+                : this.cut || e.code === "SYNC_INTERRUPTED"
+                  ? { ended: this.cutCause, error: e.code === "SYNC_INTERRUPTED" ? null : e }
+                  : { ended: "failed", error: e }),
+            });
           if (e.code === "SYNC_YIELD") {
             if (pushing) owed = true;
             this.moreFolderWork = true;
@@ -2209,6 +2261,7 @@ export class Replica {
           await this.matchFingerprint(folder.id);
           if (!catalog.volumes.some((v) => v.id === folder.id)) {
             settle(folder);
+            this.trace.add("folder", { folder: folder.id, during: "prepare", ended: "no longer shared" });
             await this.store.issue(
               this.scope,
               folder.id,
@@ -2220,6 +2273,7 @@ export class Replica {
             // A sync lasts as long as another folder's transfer, so the folder rests and is tried again in it.
             if (Date.now() - this.outageAt.get(folder.id) < this.outageRestMs) {
               settle(folder);
+              this.trace.add("folder", { folder: folder.id, during: "prepare", ended: "resting after failures" });
               errors.push(`${folder.name}: ${folder.issue || outageIssue}`);
               continue;
             }
@@ -2260,7 +2314,10 @@ export class Replica {
         await this.report();
         throw new Error(this.error);
       }
-      if (!complete) return;
+      if (!complete) {
+        ended = yielded ? "yielded" : "more work";
+        return;
+      }
       await warmViews(this, folders);
       await this.store.set(`lastSync:${this.scope}`, new Date().toISOString());
       await this.report();
@@ -2274,10 +2331,21 @@ export class Replica {
           this.moreFolderWork = true;
       } catch (error) {
         if (error.code !== "SYNC_INTERRUPTED") throw error;
+        ended = this.cutCause;
+        return;
       }
+      ended = this.moreFolderWork || this.moreGalleryWork ? "more work" : "complete";
     } catch (e) {
+      failed = e;
+      ended = this.cut || e.code === "SYNC_INTERRUPTED" ? this.cutCause : isHubUnreachable(e) ? "hub unreachable" : "error";
       this.hubFailed(e);
     } finally {
+      this.trace.add("cycle", {
+        ended,
+        ms: Date.now() - startedAt,
+        blocks: this.blocks - blocksBefore,
+        error: failed,
+      });
       this.syncingVolume = null;
       this.busy = false;
       this.progress = null;

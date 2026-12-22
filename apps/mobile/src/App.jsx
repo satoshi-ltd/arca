@@ -692,7 +692,7 @@ export default function App() {
       } else {
         leftAt ??= Date.now();
         if (shouldStopSync(value, canContinueInBackground()))
-          engine.current?.suspend();
+          engine.current?.suspend("suspended: app left the screen");
       }
     });
     const timer = setInterval(() => {

@@ -72,6 +72,6 @@ test("the Android service and its notification exist only for a real transfer an
   assert.match(runtime, /let backgroundAllowed = false;\s+const transfer = new TransferSession\(\{\s+visible: \(\) =>\s+Platform\.OS === "android" &&\s+backgroundAllowed &&\s+AppState\.currentState === "active",/);
   assert.match(runtime, /backgroundAllowed = await replica\.store\.get\("background", false\);/);
   assert.ok(runtime.indexOf('backgroundAllowed = await replica.store.get("background", false);') > runtime.indexOf("await replica.load();"), "the setting is read once the settings table exists");
-  assert.match(runtime, /backgroundAllowed = enabled;\s+if \(!enabled && transfer\.active\) \{\s+replica\.suspend\(\);\s+await transfer\.end\(\)\.catch\(\(\) => \{\}\);\s+\}/);
+  assert.match(runtime, /backgroundAllowed = enabled;\s+if \(!enabled && transfer\.active\) \{\s+replica\.suspend\("[^"]+"\);\s+await transfer\.end\(\)\.catch\(\(\) => \{\}\);\s+\}/);
   assert.match(runtime, /await replica\.store\.set\("background", enabled\);\s+backgroundAllowed = enabled;/);
 });

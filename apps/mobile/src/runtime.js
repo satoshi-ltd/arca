@@ -47,7 +47,7 @@ const transfer = new TransferSession({
   },
   // A run that left the app counting on this start has no session to keep it going.
   unanswered: () => {
-    if (AppState.currentState !== "active") currentReplica?.suspend();
+    if (AppState.currentState !== "active") currentReplica?.suspend("suspended: Android never answered the transfer start");
   },
   update: (progress) =>
     native.transferProgress(
@@ -65,7 +65,7 @@ if (Platform.OS === "android")
   native.addListener("transferStopped", ({ reason }) => {
     finishTransferTask?.();
     finishTransferTask = null;
-    currentReplica?.suspend();
+    currentReplica?.suspend(`suspended: transfer session stopped (${reason})`);
     const report = (error) => {
       if (currentReplica) currentReplica.error = error.message;
       changed();
@@ -206,6 +206,7 @@ export function runtime() {
         store,
         transfer,
         media: mediaLibrary,
+        print: typeof __DEV__ !== "undefined" && __DEV__ ? (line) => console.log(`arca-sync ${line}`) : null,
         player: Platform.OS === "android" ? player : null,
         cleanupDevice: () => cleanupDevice(store),
         files,
@@ -234,7 +235,7 @@ export function runtime() {
 }
 if (Platform.OS === "ios")
   try {
-    BackgroundTask.addExpirationListener(() => currentReplica?.suspend());
+    BackgroundTask.addExpirationListener(() => currentReplica?.suspend("suspended: background time expired"));
   } catch {}
 TaskManager.defineTask(BACKGROUND_TASK, async () => {
   try {
@@ -263,7 +264,7 @@ export async function setBackground(enabled) {
   await replica.store.set("background", enabled);
   backgroundAllowed = enabled;
   if (!enabled && transfer.active) {
-    replica.suspend();
+    replica.suspend("suspended: Background refresh turned off");
     await transfer.end().catch(() => {});
   }
 }
