@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.50 — 2026-12-22
+
+- A release that finishes building late no longer replaces a newer one: the desktop updater keeps offering the highest published version, and the website keeps the page of the latest release.
+
 ## 0.10.49 — 2026-12-22
 
 - Audio and Movies & TV: the line under the folder's name says how the library is, "Reading… 1,204 tracks so far" or "Offline · 84 tracks downloaded", and the captions under the tabs are gone, so covers no longer jump when the hub finishes reading.

@@ -251,7 +251,7 @@ test("the Docker workflow builds and tags the commit of the release that trigger
     "github.event.workflow_run.event == 'push'",
   ])
     assert.ok(gate.includes(condition), `the gate lacks ${condition}: fork code must never reach the publish path`);
-  assert.ok(read(".github/workflows/publish-site.yml").includes(ref), "publish-site pins the same commit");
+  assert.ok(read(".github/workflows/publish-site.yml").includes("ref: ${{ github.event.workflow_run.head_sha || 'main' }}"), "publish-site pins the same commit, and a manual run repeated later still takes the head of main");
 });
 
 test("a validation stamp matches only the exact files it was written for", (t) => {
