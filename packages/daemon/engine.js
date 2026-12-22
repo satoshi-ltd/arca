@@ -52,6 +52,7 @@ import {
   digest,
   fail,
   fingerprintMatches,
+  hashFileAsync,
   validPath,
   atomic,
   requireSpace,
@@ -148,6 +149,7 @@ export class Engine {
     this.activity = 0;
     this.folderStates = new Map();
     this.folderIssues = new Map();
+    this.fingerprinting = new Set();
     this.progress = null;
     this.phase =
       this.config.role !== "hub" && !this.config.hub ? "unlinked" : "idle";
@@ -492,6 +494,44 @@ export class Engine {
     return r.json().catch((error) => {
       throw this.connectionLost(error, hub, version);
     });
+  }
+  // A folder that becomes a video library changes how its files are identified: what the hub renamed is not an edit to upload.
+  async adoptFingerprints(v, disk, known) {
+    const s = this.store;
+    if (!s.videoFolder(v.id)) return;
+    const waiting = new Map();
+    for (const [name, item] of disk) {
+      const old = known.get(name);
+      if (item.hash && old?.hash && !old.deleted && old.hash !== item.hash && old.size === item.size) waiting.set(name, item);
+    }
+    if (!waiting.size) return;
+    const heads = new Map();
+    let after = [...waiting.keys()].reduce((lowest, name) => Math.min(lowest, known.get(name).rev), Infinity);
+    let through;
+    try {
+      do {
+        const page = await this.metadata(
+          `/v1/changes?volume=${encodeURIComponent(v.id)}&after=${after}${through === undefined ? "" : `&through=${through}`}`,
+        );
+        for (const row of page.files) if (waiting.has(row.path)) heads.set(row.path, row);
+        ({ through } = page);
+        after = page.next;
+      } while (after);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+    }
+    for (const [name, item] of waiting) {
+      this.checkSyncInterrupted();
+      const head = heads.get(name);
+      const old = known.get(name);
+      if (!head || head.rev <= old.rev) continue;
+      if (entryKey(head) === item.hash) {
+        s.setFile(head);
+        known.set(name, head);
+      } else if ((await hashFileAsync(s.filePath(v, name))) === old.hash)
+        // An unedited file the hub has since deleted or replaced: the hub's revision lands on it instead of losing to it.
+        known.set(name, { ...old, hash: item.hash });
+    }
   }
   // Small metadata reads get a short deadline so a hub that accepts connections but never answers reads as offline within seconds; snapshots and transfers keep the 60 s budget.
   metadata(route) {
@@ -1321,9 +1361,12 @@ export class Engine {
         if (this.config.role === "replica")
           for (const v of catalog.volumes) {
             const local = s.volumes().find((row) => row.id === v.id && row.path);
-            if (local && !!v.video !== s.videoFolder(v.id)) {
+            // Until the hub has every fingerprint its index mixes both kinds of hash, so the folder keeps its old kind and waits.
+            if (local && v.fingerprinting) v.video = s.videoFolder(v.id);
+            else if (local && !!v.video !== s.videoFolder(v.id)) {
               const prefix = `${local.path}${path.sep}`.replace(/[!%_]/g, (c) => `!${c}`);
               s.db.prepare("DELETE FROM scan_cache WHERE path LIKE ? ESCAPE '!'").run(`${prefix}%`);
+              this.work.mark(v.id);
             }
           }
         this.config.catalog = catalog.volumes.map((v) =>
@@ -1356,12 +1399,19 @@ export class Engine {
               v.selected &&
               activeIds.has(v.id),
           );
+        this.fingerprinting = new Set(catalog.volumes.filter((v) => v.fingerprinting).map((v) => v.id));
         const outages = new Map();
         for (let turn = 0; turn < turns.length; turn++) {
           const v = turns[turn];
           const waiting = incremental && this.folderBackoff.waiting(v.id);
           if (waiting) {
             folderErrors.push(`${v.name}: ${waiting.message}`);
+            continue;
+          }
+          if (this.fingerprinting.has(v.id)) {
+            const { error } = catalog.volumes.find((row) => row.id === v.id).fingerprinting;
+            this.folderStates.set(v.id, { state: error ? "error" : "pending", ...(error && { error }), lastCompleted: v.last_sync });
+            if (error) folderErrors.push(`${v.name}: ${error}`);
             continue;
           }
           const outage = outages.get(v.id);
@@ -1457,6 +1507,7 @@ export class Engine {
             const diskNames = new Set(
               [...disk.keys()].map((name) => name.toLowerCase()),
             );
+            await this.adoptFingerprints(v, disk, known);
             const changed = [...disk]
               .sort(([a], [b]) =>
                 a === IGNORE_FILE ? -1 : b === IGNORE_FILE ? 1 : 0,
@@ -2753,6 +2804,7 @@ export class Engine {
             }
           }
           this.work.complete(v, plan);
+          if (plan.full && plan.acknowledge) s.fingerprinted(v.id);
           for (const name of unread) this.work.retry(v.id, name);
           const time = new Date().toISOString();
           if (!issues.length && !unread.length)

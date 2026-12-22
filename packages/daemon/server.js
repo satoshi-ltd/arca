@@ -342,6 +342,8 @@ export async function start(home, options = {}) {
   const pairingAttempts = new Attempts();
   // Read between syncs only: a long pull moves it with every file and would wake each waiting window twice a second.
   let indexed = 0;
+  const fingerprinting = (id) =>
+    config.fingerprinting?.includes(id) ? { error: engine.folderStates.get(id)?.error } : undefined;
   const feed = new ChangeFeed(() => {
     if (engine.phase !== "syncing")
       indexed = s.db.prepare("SELECT COALESCE(SUM(generation),0) AS files FROM file_generations").get().files;
@@ -359,6 +361,7 @@ export async function start(home, options = {}) {
         s.db.prepare("SELECT * FROM music_folders ORDER BY volume").all(),
         engine.music?.indexed || 0,
         s.db.prepare("SELECT * FROM video_folders ORDER BY volume").all(),
+        config.fingerprinting?.map(fingerprinting),
         engine.video?.indexed || 0,
         ...(config.role === "replica"
           ? [engine.hubUnavailable, engine.phase, engine.error, engine.paused]
@@ -1474,6 +1477,7 @@ export async function start(home, options = {}) {
               .get(v.id),
             music: music().isMusic(v.id),
             video: video().isVideo(v.id),
+            fingerprinting: fingerprinting(v.id),
             rules: folderHasRules(v.id),
             conflicts: s.unresolvedConflicts(v.id),
             conflictRevision: s.conflictRevision(v.id),
@@ -3158,7 +3162,7 @@ export async function start(home, options = {}) {
               "SELECT DISTINCT d.volume FROM sync_dirty d JOIN volumes v ON v.id=d.volume WHERE v.selected=1",
             )
             .all()
-            .some(({ volume }) => !engine.folderBackoff.waiting(volume));
+            .some(({ volume }) => !engine.folderBackoff.waiting(volume) && !engine.fingerprinting.has(volume));
         const due = engine.folderBackoff.due(
           s.volumes().filter((v) => v.selected).map((v) => v.id),
         );

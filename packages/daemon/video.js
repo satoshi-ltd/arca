@@ -363,6 +363,8 @@ export class Video {
     const prefix = `${v.path}${path.sep}`.replace(/[!%_]/g, (c) => `!${c}`);
     this.s.db.prepare("DELETE FROM scan_cache WHERE path LIKE ? ESCAPE '!'").run(`${prefix}%`);
     new SyncWork(this.s).mark(volume);
+    this.s.config.fingerprinting = [...new Set([...(this.s.config.fingerprinting || []), volume])];
+    this.s.saveConfig();
     const done = new Set(this.s.config.quickVideo || []);
     if (!done.has(volume)) {
       this.s.config.quickVideo = [...done, volume];

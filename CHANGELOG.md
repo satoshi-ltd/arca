@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.40 — 2026-12-22
+
+- Turning a folder into a Movies & TV library no longer makes a computer or server that already keeps it upload every film again. It waits while the hub reads the library, shown as pending or with the hub's error, and then takes the hub's records for the films it already has.
+- A film deleted or replaced on the hub during that change is no longer brought back by another computer's old copy.
+
+Needs: desktop build · hub redeploy
+
 ## 0.10.39 — 2026-12-22
 
 - A change that the system reports under another spelling of a synced folder (`dir` for `Dir`, or accents written the way macOS stores them) is now scanned at once. Until now an edit could wait up to six hours, and a file deleted on the hub could stay on the device and come back everywhere.

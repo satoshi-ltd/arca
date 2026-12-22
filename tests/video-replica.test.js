@@ -233,8 +233,17 @@ test("a folder a replica already keeps becoming a Movies & TV library takes the 
     downloads.push(hash);
     return download(hash, size);
   };
+  const uploads = [];
+  const upload = r.replica.engine.upload.bind(r.replica.engine);
+  r.replica.engine.upload = (hash, ...rest) => {
+    uploads.push(hash);
+    return upload(hash, ...rest);
+  };
+  const { rev } = f.s.current(f.v.id, "Heat (1995).mp4");
   await r.replica.engine.cycle();
   await r.replica.engine.cycle();
+  assert.deepEqual(uploads, [], "nothing uploads again");
+  assert.equal(f.s.current(f.v.id, "Heat (1995).mp4").rev, rev, "and the hub gets no new revision");
   const local = path.join(destination, "Heat (1995).mp4");
   assert.equal(r.replica.engine.store.current(f.v.id, "Heat (1995).mp4").hash, quickHashFile(local));
   assert.equal(f.s.current(f.v.id, "Heat (1995).mp4").hash, quickHashFile(local));
@@ -255,6 +264,151 @@ test("a folder a replica already keeps becoming a Movies & TV library takes the 
   assert.equal(store.capture(local, false, true).hash, quickHashFile(local));
   fs.copyFileSync = copy;
   assert.deepEqual(copies, [], "a kept film whose fingerprint is already known is never copied to be hashed");
+});
+
+async function relinkedPair(t, films) {
+  const f = await hub(t);
+  for (const [name, bytes] of Object.entries(films)) fs.writeFileSync(path.join(f.v.path, name), bytes);
+  await f.daemon.engine.cycle();
+  const r = await replicaOf(t, f);
+  const destination = outside(t);
+  await r.call("/v1/select", { id: f.v.id, path: destination });
+  await r.replica.engine.cycle();
+  const uploads = [];
+  const upload = r.replica.engine.upload.bind(r.replica.engine);
+  r.replica.engine.upload = (hash, ...rest) => {
+    uploads.push(hash);
+    return upload(hash, ...rest);
+  };
+  const downloads = [];
+  const download = r.replica.engine.download.bind(r.replica.engine);
+  r.replica.engine.download = (hash, ...rest) => {
+    downloads.push(hash);
+    return download(hash, ...rest);
+  };
+  return { f, r, destination, uploads, downloads };
+}
+
+test("a replica leaves a new library alone until the hub has fingerprinted it, then takes every film in one incremental cycle", async (t) => {
+  const films = Object.fromEntries([3410, 3411, 3412, 3413].map((tone, index) => [`Film ${index}.mp4`, clip({ seconds: 1, tone })]));
+  const { f, r, destination, uploads, downloads } = await relinkedPair(t, films);
+  await r.replica.engine.cycle({ incremental: true });
+  const listed = async () => (await (await fetch(`http://127.0.0.1:${f.daemon.port}/v1/catalog`, { headers: { Authorization: `Bearer ${r.replica.engine.config.hub.token}` } })).json()).volumes.find((v) => v.id === f.v.id);
+  await f.call("/v1/video/mark", { volume: f.v.id });
+  assert.ok((await listed()).fingerprinting);
+  await r.replica.engine.cycle({ incremental: true });
+  await r.replica.engine.cycle();
+  assert.equal(r.replica.engine.store.videoFolder(f.v.id), false);
+  assert.equal(r.replica.engine.folderStates.get(f.v.id).state, "pending");
+  await f.daemon.engine.cycle();
+  assert.equal((await listed()).fingerprinting, undefined);
+  await r.replica.engine.cycle({ incremental: true });
+  for (const name of Object.keys(films)) {
+    const fingerprint = quickHashFile(path.join(destination, name));
+    assert.equal(r.replica.engine.store.current(f.v.id, name).hash, fingerprint);
+    assert.equal(r.replica.engine.store.current(f.v.id, name).rev, f.s.current(f.v.id, name).rev);
+    assert.equal(f.s.current(f.v.id, name).hash, fingerprint);
+  }
+  assert.equal(r.replica.engine.store.db.prepare("SELECT count(*) n FROM sync_dirty").get().n, 0);
+  assert.deepEqual([uploads, downloads], [[], []]);
+  assert.deepEqual(fs.readdirSync(destination).filter((name) => name.includes("conflict")), []);
+});
+
+test("a film the hub deletes or replaces while its folder becomes a library is not brought back by an unedited copy", async (t) => {
+  const { f, r, destination, uploads } = await relinkedPair(t, { "Gone.mp4": clip({ seconds: 1, tone: 3440 }), "Replaced.mp4": clip({ seconds: 1, tone: 3450 }), "Kept.mp4": clip({ seconds: 1, tone: 3460 }) });
+  await f.call("/v1/video/mark", { volume: f.v.id });
+  await f.daemon.engine.cycle();
+  const replaced = fs.readFileSync(path.join(f.v.path, "Replaced.mp4"));
+  replaced[replaced.length - 1] ^= 255;
+  fs.writeFileSync(path.join(f.v.path, "Replaced.mp4"), replaced);
+  fs.rmSync(path.join(f.v.path, "Gone.mp4"));
+  await f.daemon.engine.cycle();
+  await r.replica.engine.cycle({ incremental: true });
+  await f.daemon.engine.cycle();
+  await r.replica.engine.cycle();
+  assert.deepEqual(uploads, []);
+  for (const directory of [destination, f.v.path])
+    assert.deepEqual(fs.readdirSync(directory).filter((name) => name.includes(".mp4")).sort(), ["Kept.mp4", "Replaced.mp4"]);
+  assert.deepEqual(fs.readFileSync(path.join(destination, "Replaced.mp4")), replaced);
+});
+
+test("a new library the hub cannot scan shows the hub's error on the replica and is not polled every second", { skip: process.platform === "win32" }, async (t) => {
+  const { f, r, destination } = await relinkedPair(t, { "Heat.mp4": clip({ seconds: 1, tone: 3470 }) });
+  const link = path.join(f.v.path, "link");
+  fs.symlinkSync(path.join(f.v.path, "Heat.mp4"), link);
+  await f.call("/v1/video/mark", { volume: f.v.id });
+  await f.daemon.engine.cycle().catch(() => {});
+  await r.replica.engine.cycle({ incremental: true }).catch(() => {});
+  const { state, error } = r.replica.engine.folderStates.get(f.v.id);
+  assert.equal(state, "error");
+  assert.equal(error, f.daemon.engine.folderStates.get(f.v.id).error);
+  assert.ok(r.replica.engine.fingerprinting.has(f.v.id));
+  fs.unlinkSync(link);
+  fs.writeFileSync(path.join(destination, "New.mp4"), clip({ seconds: 1, tone: 3480 }));
+  await f.daemon.engine.cycle();
+  await r.replica.engine.cycle({ incremental: true });
+  assert.equal(r.replica.engine.folderStates.get(f.v.id).state, "synced");
+  assert.ok(f.s.current(f.v.id, "New.mp4"));
+});
+
+test("a waiting replica with a changed library folder does not run a cycle every second", async (t) => {
+  const { f, r } = await relinkedPair(t, { "Heat.mp4": clip({ seconds: 1, tone: 3490 }) });
+  await f.call("/v1/video/mark", { volume: f.v.id });
+  const home = path.join(outside(t), "again");
+  fs.cpSync(r.home, home, { recursive: true, filter: (from) => !/\.(lock|sock|pid)$/.test(from) });
+  const again = await start(home, { port: 0 });
+  const cycle = again.engine.cycle.bind(again.engine);
+  let cycles = 0;
+  again.engine.cycle = (...rest) => (cycles++, cycle(...rest));
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  again.engine.work.mark(f.v.id, "Heat.mp4");
+  cycles = 0;
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  await again.close();
+  assert.ok(cycles <= 1, `${cycles} cycles`);
+});
+
+test("a replaced film whose download failed is asked for again instead of uploading the old copy", async (t) => {
+  const { f, r, destination, uploads } = await relinkedPair(t, { "Heat.mp4": clip({ seconds: 1, tone: 3500 }) });
+  await f.call("/v1/video/mark", { volume: f.v.id });
+  await f.daemon.engine.cycle();
+  const replaced = fs.readFileSync(path.join(f.v.path, "Heat.mp4"));
+  replaced[replaced.length - 1] ^= 255;
+  fs.writeFileSync(path.join(f.v.path, "Heat.mp4"), replaced);
+  await f.daemon.engine.cycle();
+  const download = r.replica.engine.download;
+  r.replica.engine.download = async () => {
+    throw Object.assign(new Error("No room"), { status: 507 });
+  };
+  await r.replica.engine.cycle({ incremental: true }).catch(() => {});
+  r.replica.engine.download = download;
+  r.replica.engine.work.mark(f.v.id, "Heat.mp4");
+  await r.replica.engine.cycle({ incremental: true }).catch(() => {});
+  await r.replica.engine.cycle();
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(fs.readFileSync(path.join(destination, "Heat.mp4")), replaced);
+  assert.deepEqual(fs.readdirSync(destination).filter((name) => name.includes("conflict")), []);
+});
+
+test("only the film really edited uploads when its folder becomes a Movies & TV library, with the same size included", async (t) => {
+  const kept = clip({ seconds: 1, tone: 3420 });
+  const film = clip({ seconds: 1, tone: 3430 });
+  const { f, r, destination, uploads } = await relinkedPair(t, { "Kept.mp4": kept, "Edited.mp4": film });
+  const edited = Buffer.from(film);
+  edited[edited.length - 1] ^= 255;
+  fs.writeFileSync(path.join(destination, "Edited.mp4"), edited);
+  const fingerprint = quickHashFile(path.join(destination, "Edited.mp4"));
+  await f.call("/v1/video/mark", { volume: f.v.id });
+  await f.daemon.engine.cycle();
+  await r.replica.engine.cycle();
+  await f.daemon.engine.cycle();
+  await r.replica.engine.cycle();
+  assert.deepEqual(uploads, [fingerprint]);
+  const everywhere = (directory) => fs.readdirSync(directory).filter((name) => name.includes(".mp4")).map((name) => fs.readFileSync(path.join(directory, name)));
+  for (const directory of [destination, f.v.path]) {
+    assert.ok(everywhere(directory).some((bytes) => bytes.equals(edited)), "the edit is kept");
+    assert.ok(everywhere(directory).some((bytes) => bytes.equals(kept)));
+  }
 });
 
 async function keptPair(t, tone) {
@@ -425,6 +579,7 @@ test("a replica searches the movies of a streamed Movies & TV library through th
 test("a replica that keeps a Movies & TV library searches its movies as videos, not as files", async (t) => {
   const f = await hub(t);
   await library(f);
+  await f.daemon.engine.cycle();
   const r = await replicaOf(t, f);
   await r.call("/v1/select", { id: f.v.id, mode: "keep", path: outside(t) });
   await r.replica.engine.cycle();

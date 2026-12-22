@@ -920,7 +920,13 @@ export class Store {
       this.db.exec("ROLLBACK");
       throw error;
     }
+    this.fingerprinted(id);
     return { deleted: true, filesRetained: true };
+  }
+  fingerprinted(id) {
+    if (!this.config.fingerprinting?.includes(id)) return;
+    this.config.fingerprinting = this.config.fingerprinting.filter((volume) => volume !== id);
+    this.saveConfig();
   }
   resolveLocation(location) {
     if (typeof location !== "string" || !location.trim())

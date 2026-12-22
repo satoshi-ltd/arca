@@ -27,9 +27,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **VIDEO-RELINK-UPLOAD** — A replica does not upload a film again when its folder becomes a Movies & TV library
-  `bug · agent · normal` · small
-  Found by the 0.9.61 pipeline. After the hub marks a folder as a video library, a replica rescans with the new fingerprints while its index still holds the old hashes, so it proposes each film, the hub answers that it holds no object for that fingerprint (it reads the film in place), and the replica stages and uploads the whole film. Accept: the replica adopts the hub's fingerprint rows before proposing on a library-type change, and a test counts no upload.
 - **MUSIC-CONTINUE-QUEUE** — Continue on desktop plays the episode inside its show
   `bug · agent · normal` · small
   Idea, from the 2026-12-19 UI review. The resume card's Continue and Start over, the show tile's play button and its ⋯ Continue call `musicStart` with a one-track queue, so Next is disabled and nothing follows; starting the same episode from its show page queues the show, and the phone's `resumeFrom` plays it in its show or album. Accept: those four entry points queue the episode's show (a long track's album) from that item, as its page does, with a test that Next is enabled after Continue.
@@ -112,6 +109,9 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
 
 ### Reliability — normal
 
+- **MOB-VIDEO-RELINK** — A phone does not upload a film again when its folder becomes a Movies & TV library
+  `bug · agent · normal` · medium
+  Found by the review of VIDEO-RELINK-UPLOAD, by reading only. The phone drops its cached hashes as soon as the catalog says the folder is a library, compares the new fingerprints with its old hashes, copies each film into its objects and uploads it before the hub's rows arrive; it also ignores the catalog's `fingerprinting`. Accept: a phone that keeps the folder waits while the hub fingerprints it and takes the hub's rows before queueing anything, and a test counts no upload and no copy.
 - **LIBRARY-PROGRESS-DELTA** — A position saved anywhere does not resend the whole Movies & TV library
   `feature · agent · normal` · medium
   Idea, from 2026-12-21: the hub's library version hashes every title's position to the minute and the day, so while any device plays a video each replica and phone that polls gets the whole library again (1.6 MB of JSON for 222 titles and 715 episodes, about 360 KB gzipped) although only positions moved. Accept: a client holding the current titles receives only the changed positions, watched marks and Watch next, with tests that a position saved on one device costs another device a small answer.
