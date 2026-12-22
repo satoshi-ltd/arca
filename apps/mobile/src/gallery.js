@@ -12,6 +12,8 @@ import {
   validRow,
 } from "./validation.js";
 import { isHubUnreachable } from "../../desktop/src/notice-contract.js";
+import { setInterval, clearInterval } from "./timers.js";
+import { cancellationReason } from "./request-control.js";
 
 const digest = (value) => bytesToHex(sha256(new TextEncoder().encode(value)));
 const stageName = (item) => digest(item.id).slice(0, 32);
@@ -80,6 +82,7 @@ export class Gallery {
   constructor(replica, media) {
     this.r = replica;
     this.media = media;
+    this.exportPollMs = 15000;
   }
   tracePhoto(volume, item, ended, error) {
     this.r.trace.add("photo", { folder: volume, photo: item.id, ended, error });
@@ -274,6 +277,7 @@ export class Gallery {
     if (r.paused) throw new Error("Resume syncing before adding photos.");
     r.importing = r.busy = true;
     r.stopped = false;
+    r.syncAbort = new AbortController();
     const queued = [];
     try {
       r.check();
@@ -344,6 +348,7 @@ export class Gallery {
         } catch {}
       throw error;
     } finally {
+      r.syncAbort = null;
       try {
         const source = await r.store.gallery(r.scope, volume);
         if (source && source.mode !== "damaged") {
@@ -626,11 +631,7 @@ export class Gallery {
             },
           ]
         : ready?.exported ||
-          (await this.media.export(item.id, stage).catch((error) => {
-            throw Object.assign(new Error(error.message, { cause: error }), {
-              code: "SOURCE_UNAVAILABLE",
-            });
-          }));
+          (await this.exported(item, stage));
       const staged = [];
       if (!exported.length)
         throw new Error("No original photo or video resources are available.");
@@ -809,6 +810,27 @@ export class Gallery {
     } else {
       await r.files.clearGalleryStage(r.scope, volume);
       await r.store.set(this.stageKey(volume), null);
+    }
+  }
+  async exported(item, stage) {
+    const signal = this.r.syncAbort?.signal;
+    const cancel = () => this.media.cancelExport(stage);
+    let moves = 0;
+    const timer = setInterval(() => {
+      if (signal?.aborted) return cancel();
+      const now = this.media.exportMoves(stage);
+      if (now !== moves) this.r.lastChangeAt = Date.now();
+      moves = now;
+    }, this.exportPollMs);
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await this.media.export(item.id, stage);
+    } catch (error) {
+      if (signal?.aborted) throw cancellationReason(signal);
+      throw Object.assign(new Error(error.message, { cause: error }), { code: "SOURCE_UNAVAILABLE" });
+    } finally {
+      clearInterval(timer);
+      signal?.removeEventListener("abort", cancel);
     }
   }
   async prepared(volume, item) {

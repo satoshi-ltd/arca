@@ -76,6 +76,8 @@ public class ArcaNetworkModule: Module {
     AsyncFunction("exportGalleryAsset") { (id: String, destination: String) async throws -> [[String: String]] in
       return try await GalleryExport.export(id: id, destination: destination)
     }
+    Function("cancelGalleryExport") { (destination: String) in GalleryExport.cancel(destination) }
+    Function("galleryExportMoves") { (destination: String) -> Int in GalleryExport.moves(destination) }
     AsyncFunction("hashFile") { (uri: String) async throws -> String in
       guard let file = try? self.privateFile(uri) else { throw FileOutsideStorage() }
       return try await withCheckedThrowingContinuation { continuation in

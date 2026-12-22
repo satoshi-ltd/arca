@@ -7,8 +7,22 @@ import android.os.Build
 import android.provider.MediaStore
 import java.io.File
 
-// Read MediaStore only. Output is restricted to Arca's private temporary area.
+private class ExportState {
+  @Volatile var cancelled = false
+  @Volatile var moves = 0
+}
+private val running = java.util.concurrent.ConcurrentHashMap<String, ExportState>()
+internal fun cancelGalleryExport(destination: String) { running[destination]?.cancelled = true }
+internal fun galleryExportMoves(destination: String): Int = running[destination]?.moves ?: 0
+
 internal fun exportGalleryAsset(context: Context, id: String, destination: String): List<Map<String, String>> {
+  val state = ExportState()
+  running[destination] = state
+  try { return exportGalleryAsset(context, id, destination, state) } finally { running.remove(destination, state) }
+}
+
+// Read MediaStore only. Output is restricted to Arca's private temporary area.
+private fun exportGalleryAsset(context: Context, id: String, destination: String, state: ExportState): List<Map<String, String>> {
   val root = File(java.net.URI(destination)).canonicalFile
   check(root.path.startsWith(context.filesDir.canonicalPath + "/arca/") && root.parentFile?.name == "gallery-stage") { "Invalid gallery staging path" }
   check(id.toLongOrNull() != null) { "Invalid photo identity" }
@@ -34,15 +48,17 @@ internal fun exportGalleryAsset(context: Context, id: String, destination: Strin
       target.outputStream().use { output ->
         val buffer = ByteArray(1024 * 1024)
         var total = 0L
-        val deadline = System.nanoTime() + 90_000_000_000L
         while (true) {
-          check(System.nanoTime() < deadline) { "Photo export timed out. Keep the app open and retry." }
+          check(!state.cancelled) { "Photo export cancelled" }
+          val asked = System.nanoTime()
           val count = input.read(buffer)
+          check(System.nanoTime() - asked < 90_000_000_000L) { "Photo export timed out. Keep the app open and retry." }
           if (count < 0) break
           check(root.usableSpace > 256L * 1024 * 1024 + count) { "Not enough storage for temporary photo transfer" }
           total += count
           check(total <= 100L * 1024 * 1024 * 1024) { "Photo or video exceeds 100 GiB" }
           output.write(buffer, 0, count)
+          state.moves += 1
         }
         output.fd.sync()
       }

@@ -1452,6 +1452,8 @@ async function galleryFixture(
   );
   const exports = [];
   const media = {
+    cancelExport: () => {},
+    exportMoves: () => 0,
     permission: async () => ({ granted: true, accessPrivileges: "all" }),
     albums: async () => [
       { id: "camera", title: "Camera", assetCount: assets.length },
@@ -8274,4 +8276,104 @@ test("a page of many changed photos and a retry of them all leave counts, not a 
   assert.equal(lines.find((line) => line.event === "scan").pending, 30);
   const retried = lines.filter((line) => line.event === "photos");
   assert.deepEqual(retried.map((line) => [line.ended, line.photos]), [["due again", 30]]);
+});
+
+const exporting = (f) => {
+  const pending = new Map();
+  const moves = new Map();
+  f.media.cancelExport = (stage) => pending.get(stage)?.(new Error("Photo export cancelled"));
+  f.media.exportMoves = (stage) => moves.get(stage) || 0;
+  f.replica.gallery.exportPollMs = 5;
+  f.media.export = (id, stage) => new Promise((resolve, reject) => pending.set(stage, reject));
+  return { pending, moves };
+};
+const soon = async (ready) => {
+  for (let i = 0; i < 400 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(ready());
+};
+
+test("an original that keeps arriving for longer than the watchdog allows is still a run that moves", async (t) => {
+  const f = await galleryFixture(t);
+  await f.enable();
+  const r = f.replica;
+  const { pending, moves } = exporting(f);
+  const run = r.sync();
+  await soon(() => pending.size);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  r.lastChangeAt = 0;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(r.lastChangeAt, 0, "an export that stands still holds nothing off");
+  moves.set([...pending.keys()][0], 1);
+  await soon(() => r.lastChangeAt > 0);
+  await r.suspend("test");
+  await run;
+});
+
+test("stopping a run cancels the export it waits for, and the photo is sent later instead of failing", async (t) => {
+  const f = await galleryFixture(t);
+  await f.enable();
+  const r = f.replica;
+  const exporter = f.media.export;
+  const { pending } = exporting(f);
+  const run = r.sync();
+  await soon(() => pending.size);
+  await r.suspend("test");
+  let timer;
+  await Promise.race([run, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("the run still waits for the export")), 3000)))]);
+  clearTimeout(timer);
+  assert.equal((await f.store.gallerySummary(r.scope, f.volume.id)).failed, 0);
+  f.media.export = exporter;
+  await sync(f);
+  const summary = await f.store.gallerySummary(r.scope, f.volume.id);
+  assert.equal(summary.failed, 0);
+  assert.ok(summary.accepted > 0);
+});
+
+test("a pause resumed before the cancelled export answers does not mark its photo as failed", async (t) => {
+  const f = await galleryFixture(t);
+  await f.enable();
+  const r = f.replica;
+  const { pending } = exporting(f);
+  f.media.cancelExport = () => {};
+  const run = r.sync();
+  await soon(() => pending.size);
+  const waiting = [...pending.values()];
+  await r.pause(true);
+  await r.pause(false);
+  for (const reject of waiting) reject(new Error("Photo export cancelled"));
+  await run;
+  assert.equal((await f.store.gallerySummary(r.scope, f.volume.id)).failed, 0);
+});
+
+test("pausing while Add photos exports a library video cancels the export", async (t) => {
+  const f = await galleryFixture(t);
+  await f.enable();
+  const r = f.replica;
+  const { pending } = exporting(f);
+  const adding = r.gallery.addPhotos(f.volume.id, [{ assetId: f.assets[0].id, fileName: f.assets[0].filename, uri: "file:///unused", type: "image" }]);
+  adding.catch(() => {});
+  await soon(() => pending.size);
+  await r.pause(true);
+  await assert.rejects(adding, { code: "SYNC_INTERRUPTED" });
+  assert.equal(r.importing, false);
+  assert.equal(r.syncAbort, null);
+  assert.equal((await f.store.gallerySummary(r.scope, f.volume.id)).failed, 0);
+});
+
+test("an export is limited by the time without a new block, never by its total time, and says so on both systems", () => {
+  const module = "../apps/mobile/modules/arca-network/";
+  const swift = fs.readFileSync(new URL(`${module}ios/GalleryExport.swift`, import.meta.url), "utf8");
+  const kotlin = fs.readFileSync(new URL(`${module}android/src/main/java/expo/modules/arcanetwork/GalleryExport.kt`, import.meta.url), "utf8");
+  assert.match(swift, /try handle\.write\(contentsOf: data\)\s+movedAt = DispatchTime\.now\(\)\.uptimeNanoseconds/);
+  assert.match(swift, /options\.progressHandler = \{ state\.downloaded\(\$0\) \}/);
+  assert.match(swift, /if idle < stallSeconds \{ return watch\(state, after: stallSeconds - idle\) \}/);
+  assert.match(swift, /if let error = state\.append\(data\) \{ state\.stop\(error\) \}/);
+  assert.doesNotMatch(swift, /\.now\(\) \+ 90/);
+  assert.match(swift, /"Original download timed out\. Keep the app open and retry\."/);
+  assert.match(kotlin, /while \(true\) \{\s+check\(!state\.cancelled\) \{ "Photo export cancelled" \}\s+val asked = System\.nanoTime\(\)\s+val count = input\.read\(buffer\)\s+check\(System\.nanoTime\(\) - asked < 90_000_000_000L\) \{ "Photo export timed out\. Keep the app open and retry\." \}/);
+  assert.doesNotMatch(kotlin, /deadline/);
+  for (const file of ["ios/ArcaNetworkModule.swift", "android/src/main/java/expo/modules/arcanetwork/ArcaNetworkModule.kt"]) {
+    const native = fs.readFileSync(new URL(module + file, import.meta.url), "utf8");
+    for (const name of ["cancelGalleryExport", "galleryExportMoves"]) assert.ok(native.includes(`Function("${name}")`), `${file} ${name}`);
+  }
 });

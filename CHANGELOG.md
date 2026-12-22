@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.45 — 2026-12-22
+
+- Phone: a large video from the photo library uploads however long its export takes, for example while it downloads from iCloud. It is given up only after 90 seconds without progress; before, every export had 90 seconds in all.
+- Pausing, Stop syncing and Erase this device cancel an export in progress instead of waiting for it, and the photo is not marked as failed.
+
+Needs: native build
+
 ## 0.10.44 — 2026-12-22
 
 - iPhone: files are hashed by the system instead of in JavaScript, off the interface's thread, so checking downloads, scanning folders and preparing album uploads no longer block the app.

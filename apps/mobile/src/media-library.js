@@ -52,4 +52,6 @@ export const mediaLibrary = {
     }
   },
   export: (id, destination) => native.exportGalleryAsset(id, destination),
+  cancelExport: (destination) => native.cancelGalleryExport(destination),
+  exportMoves: (destination) => native.galleryExportMoves(destination),
 };

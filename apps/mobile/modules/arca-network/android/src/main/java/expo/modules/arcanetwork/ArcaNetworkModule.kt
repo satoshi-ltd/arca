@@ -186,6 +186,8 @@ class ArcaNetworkModule : Module() {
       exportGalleryAsset(appContext.reactContext ?: error("App is unavailable"), id, destination)
       }
     }
+    Function("cancelGalleryExport") { destination: String -> cancelGalleryExport(destination) }
+    Function("galleryExportMoves") { destination: String -> galleryExportMoves(destination) }
     AsyncFunction("copyText") { text: String ->
       val context = appContext.reactContext ?: error("App is unavailable")
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

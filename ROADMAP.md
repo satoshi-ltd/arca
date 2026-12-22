@@ -27,9 +27,7 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MOB-EXPORT-DEADLINE** — A large video's export is limited by stalls, not by total time
-  `bug · agent · normal · native` · small
-  iOS and Android give the whole export one 90 s deadline, so an original that needs longer (an iCloud download, a long 4K clip) never uploads. Accept: the deadline restarts on each chunk in Swift and Kotlin; the JS contract test covers the error codes.
+_None._
 
 ## In progress
 
@@ -37,7 +35,9 @@ _None._
 
 ## Needs maintainer
 
-_None._
+- **VERIFY-NATIVE-01045** — The native changes of 0.10.42 to 0.10.45 work on real phones
+  `verify · maintainer · normal · native`
+  Their Kotlin and Swift were reviewed by reading and never compiled. Accept, on a build of 0.10.45 or newer: an iPhone already paired opens still paired, syncs in the background while locked, and plays music and video over plain HTTP on the LAN and over Tailscale; a large iCloud video uploads past 90 seconds, and Pause stops its export at once; a large folder scans on the iPhone without freezing the app; an Android phone-to-phone transfer leaves the new phone unpaired.
 
 ## Proposed
 
