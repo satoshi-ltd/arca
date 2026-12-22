@@ -2242,3 +2242,51 @@ test("while a slow hub still sends a streamed library, the daemon's saved answer
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(reads, 4, "a live answer ends the asking");
 });
+
+test("Continue and Start over play the episode inside its show and a long track inside its album, with Next enabled", async (t) => {
+  const episode = (day, title) => track(`Show/${day} ${title}.mp3`, { title, album: "Show", genre: "Podcast", duration: 4200 });
+  const newest = episode("2026-10-08", "Three");
+  const middle = episode("2026-10-07", "Two");
+  const oldest = episode("2026-10-06", "One");
+  const side = (n) => track(`Live/0${n}.mp3`, { title: `Set ${n}`, artist: "Band", albumArtist: "Band", album: "Live", track: n, duration: 3000 });
+  const sets = [side(1), side(2)];
+  const at = Date.now();
+  const ui = await open(t, {
+    library: () => ({ version: "v1", indexing: false, tracks: [newest, middle, oldest, ...sets] }),
+    positions: (volume) => [
+      { volume: volume.id, path: middle.path, hash: middle.hash, position: 1300, duration: 4200, at: at - 60000 },
+      { volume: volume.id, path: sets[0].path, hash: sets[0].hash, position: 900, duration: 3000, at },
+    ],
+  });
+  const { $, w } = ui;
+  const next = () => $('#music-player [data-player="next"]');
+  const enabled = () => next() && !next().disabled && next().getAttribute("aria-disabled") !== "true";
+  const loaded = (title) => until(() => $("#music-player")?.textContent.includes(title) && ui.idle());
+  await until(() => $(".resume-card") && ui.idle());
+  assert.match($(".resume-card").textContent, /Set 1/);
+  $('.resume-card [data-action="music-resume"]').click();
+  await loaded("Set 1");
+  $("audio").dispatchEvent(new w.Event("loadedmetadata"));
+  assert.equal($("audio").currentTime, 900);
+  assert.ok(enabled(), "the album follows a long track");
+  next().click();
+  await loaded("Set 2");
+
+  await ui.click('[data-action="music-tab"][data-id="podcasts"]', () => $(".music-continue-play[data-id]"));
+  for (const [selector, position] of [
+    [".music-continue-play[data-id]", 1300],
+    ['.music-continue-menu [data-action="music-resume"]', 1300],
+    ['.music-continue-menu [data-action="music-resume-start"]', 0],
+  ]) {
+    const played = ui.played.length;
+    $("audio").currentTime = 0;
+    $(selector).click();
+    await until(() => ui.played.length > played && ui.idle());
+    await loaded("Two");
+    $("audio").dispatchEvent(new w.Event("loadedmetadata"));
+    assert.equal(Math.round($("audio").currentTime), position, selector);
+    assert.ok(enabled(), selector);
+    next().click();
+    await loaded("One");
+  }
+});

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.41 — 2026-12-22
+
+- Desktop and web: Continue and Start over play a podcast episode inside its show, and a long track inside its album, so Next works and playback goes on. Until now they played that one item and stopped.
+- Continue no longer applies an old position to a file that has been replaced since.
+
+Needs: desktop build · hub redeploy
+
 ## 0.10.40 — 2026-12-22
 
 - Turning a folder into a Movies & TV library no longer makes a computer or server that already keeps it upload every film again. It waits while the hub reads the library, shown as pending or with the hub's error, and then takes the hub's records for the films it already has.

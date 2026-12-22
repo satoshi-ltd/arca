@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.40";
+const APP_VERSION = "0.10.41";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -7321,7 +7321,17 @@ async function handleMusic(name, id) {
     if (!track || track.pending) return;
     const saved = audioPositions.get(positionKey(v.id, id));
     $("#content .resume-card")?.remove();
-    return musicStart(v.id, { kind: "track", id, name: track.title }, [track], 0, false, null, name === "music-resume" ? saved?.position || 0 : 0);
+    const show = library.shows.find((item) => item.tracks.includes(track));
+    const item = show || library.albums.get(track.albumId);
+    return musicStart(
+      v.id,
+      { kind: show ? "show" : "album", id: item.id, name: show ? show.name : item.title },
+      item.tracks,
+      item.tracks.indexOf(track),
+      false,
+      null,
+      name === "music-resume" && saved?.hash === track.hash ? saved.position : 0,
+    );
   }
   if (name === "music-resume-clear") {
     const key = positionKey(v.id, id);

@@ -27,9 +27,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **MUSIC-CONTINUE-QUEUE** — Continue on desktop plays the episode inside its show
-  `bug · agent · normal` · small
-  Idea, from the 2026-12-19 UI review. The resume card's Continue and Start over, the show tile's play button and its ⋯ Continue call `musicStart` with a one-track queue, so Next is disabled and nothing follows; starting the same episode from its show page queues the show, and the phone's `resumeFrom` plays it in its show or album. Accept: those four entry points queue the episode's show (a long track's album) from that item, as its page does, with a test that Next is enabled after Continue.
 - **SEC-ANDROID-EXPOSURE** — A phone-to-phone transfer does not clone the device
   `bug · agent · normal · native` · small
   Android 12+ copies app data in a device-to-device migration whatever `allowBackup` says, so the new phone starts with the old one's credential and device identity, and two phones then sync as one. Accept: a `<device-transfer>` exclusion in `dataExtractionRules`, pinned by the manifest test; the new phone pairs and syncs again from the hub.
