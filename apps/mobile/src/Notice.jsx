@@ -266,7 +266,7 @@ export function StateBanner({ item, onAction, disabled }) {
       </View>
       {!!item.action && (
         <Pressable accessibilityRole="button" disabled={disabled} onPress={() => onAction(item)} style={s.noticeLinkTarget}>
-          <Text style={s.noticeLink}>{item.actionLabel || "Retry now"}</Text>
+          <Text style={s.noticeLink}>{item.actionLabel || "Retry"}</Text>
         </Pressable>
       )}
     </View>
@@ -287,7 +287,7 @@ export function ErrorNotice({ error, retry, hubName, hubOnly = false }) {
       item={{
         ...item,
         action: retry && item.action ? "retry" : null,
-        actionLabel: "Retry now",
+        actionLabel: "Retry",
       }}
       leaving={leaving === error}
       onLeft={() => setDismissed(error)}

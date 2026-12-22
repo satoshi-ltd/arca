@@ -823,6 +823,9 @@
 .m-field.m-filled {
   color: var(--m-ink);
 }
+.m-field.m-refused {
+  border-color: var(--m-danger);
+}
 .m-code {
   display: flex;
   align-items: center;
@@ -3025,6 +3028,10 @@
 .m-ds-message.m-ds-warning {
   background: var(--m-warning-bg);
   color: var(--m-warning);
+}
+.m-ds-message.m-ds-error {
+  background: var(--m-danger-bg);
+  color: var(--m-danger);
 }
 .m-notice-stack .notice-pill {
   align-self: center;

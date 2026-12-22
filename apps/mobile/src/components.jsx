@@ -15,6 +15,7 @@ import {
 import { putFlight } from "./flight.js";
 import { announce } from "./announce.js";
 import { SELECTION_LIMIT_REASON, selectionNote } from "./photo-selection.js";
+import { libraryState } from "./library-states.js";
 import { deviceLabel, folderState, historyTone, machineTone } from "./home-data.js";
 import { deviceIcon, foldRowFits, machineLabel, platformName, segmentText } from "./device-line.js";
 import React, {
@@ -721,6 +722,27 @@ export function EmptyState({ icon, title, text, action }) {
     </View>
   );
 }
+export function LibraryState({ kind, state, hubName, error, text, retry, devices }) {
+  const { s } = useDesign();
+  const shown = libraryState(kind, state, { hubName, error });
+  return (
+    <EmptyState
+      icon={shown.icon}
+      title={shown.title}
+      text={text || shown.text}
+      action={
+        <>
+          {!!shown.retry && !!retry && <Button label="Retry" icon="refresh" onPress={retry} />}
+          {!!shown.devices && !!devices && <Button label="Open Devices" onPress={devices} />}
+          {!!shown.hint && <Text style={[s.caption, s.centerText]}>{shown.hint}</Text>}
+        </>
+      }
+    />
+  );
+}
+export function OfflineNote({ children }) {
+  return <InlineMessage icon="wifi-off">{`Offline · ${children}`}</InlineMessage>;
+}
 export function OfflineEmpty({ icon, title, text, retry, devices }) {
   return (
     <EmptyState
@@ -729,7 +751,7 @@ export function OfflineEmpty({ icon, title, text, retry, devices }) {
       text={text}
       action={
         <>
-          <Button label="Retry" icon="refresh" onPress={retry} />
+          {!!retry && <Button label="Retry" icon="refresh" onPress={retry} />}
           {!!devices && <Button label="Open Devices" onPress={devices} />}
         </>
       }
@@ -778,7 +800,7 @@ export function HistoryGlyph({ row }) {
 export function Badge({ children, iconOnly = false }) {
   const { s, c } = useDesign();
   const error = ["Needs attention", "Removed"].includes(children);
-  const warning = ["Incomplete", "Paused", "Not synced yet"].includes(children);
+  const warning = ["Incomplete", "Paused"].includes(children);
   const success = children === "Up to date";
   return (
     <ChangeFade token={children}>

@@ -1,10 +1,10 @@
+export const offlineHistory = (title) => ({
+  icon: "wifi-off",
+  title,
+  text: "Offline. Connect to the hub to load its history.",
+});
 export function historyEmpty({ offline, filter, hasFolder }) {
-  if (offline)
-    return {
-      icon: "wifi-off",
-      title: "No saved history",
-      text: "Connect to the hub to load history.",
-    };
+  if (offline) return offlineHistory("No saved history");
   if (filter === "conflicts")
     return {
       icon: "conflict",

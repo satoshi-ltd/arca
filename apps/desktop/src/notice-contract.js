@@ -157,7 +157,7 @@ export function errorNotice(
           : "",
     action: revoked ? "pair" : forbidden ? null : action,
     cause: offline ? "connection" : revoked ? "access" : "",
-    actionLabel: revoked ? "Pair again" : "Retry now",
+    actionLabel: revoked ? "Pair again" : "Retry",
     offline,
   };
 }

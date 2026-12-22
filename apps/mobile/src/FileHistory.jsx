@@ -5,7 +5,8 @@ import { ErrorNotice } from "./Notice";
 import React from "react";
 import { View } from "react-native";
 import { Text } from "./Text";
-import { Badge, Button, Card, EmptyState, Icon, OfflineEmpty, useDesign } from "./components";
+import { offlineHistory } from "./history-empty.js";
+import { Badge, Button, Card, EmptyState, Icon, OfflineEmpty, OfflineNote, useDesign } from "./components";
 import { bytes } from "./format";
 import { FilePreview } from "./FilePreview";
 import { missingNote, restorable } from "./file-history.js";
@@ -29,6 +30,7 @@ export function FileHistory({
   localEntry,
   files,
   retry,
+  devices,
   author,
   hubName,
 }) {
@@ -39,15 +41,8 @@ export function FileHistory({
   return (
     <>
       <ErrorNotice error={error} hubName={hubName} hubOnly retry={retry} />
-      {!connected && (
-        <Text style={s.caption}>
-          Offline. Local files are available; connect to load hub revisions.
-        </Text>
-      )}
-      {connected && offline && (
-        <Text style={s.caption}>
-          Showing saved versions. Reconnect to restore or resolve.
-        </Text>
+      {!reachable && !!history.versions.length && (
+        <OfflineNote>showing saved versions</OfflineNote>
       )}
       {!!missing && <Text style={s.caption}>{missing}</Text>}
       {!!localEntry && <FilePreview entry={localEntry} files={files} />}
@@ -163,14 +158,12 @@ export function FileHistory({
           </Section>
           {loading && <Scaffold kind="history" label="Loading file history" />}
           {!loading &&
-            connected &&
             !history.versions.length &&
-            (offline && !error ? (
+            (!reachable && !error ? (
               <OfflineEmpty
-                icon="history"
-                title="No saved versions for this file"
-                text="You are offline. Versions appear here once the hub is reachable."
-                retry={retry}
+                {...offlineHistory("No saved versions for this file")}
+                retry={connected ? retry : undefined}
+                devices={connected ? undefined : devices}
               />
             ) : (
               !error && (

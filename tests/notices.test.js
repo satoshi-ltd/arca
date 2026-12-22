@@ -83,7 +83,7 @@ test("conditions use per-folder identities and the same human copy for app and s
   const offline = errorNotice("connect ETIMEDOUT", { hubName: "Casa" });
   assert.equal(offline.offline, true);
   assert.match(offline.title, /Casa unreachable/);
-  assert.equal(offline.actionLabel, "Retry now");
+  assert.equal(offline.actionLabel, "Retry");
   assert.ok(
     !safeDetails(
       "GET https://user:pass@example.test token=abc Authorization: Bearer xyz",

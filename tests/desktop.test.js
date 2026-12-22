@@ -793,7 +793,9 @@ test("web design preserves leading zeroes, validates before sending, pastes grou
       );
   submit();
   assert.equal(attempts, 0);
-  assert.match(w.document.querySelector("#login-error").textContent, /all six/);
+  const cells = w.document.querySelector("#web-login .code-inputs");
+  assert.equal(w.document.getElementById(cells.getAttribute("aria-describedby")).textContent, "Enter all six digits.");
+  assert.equal(w.document.querySelector("#login-error").textContent, "", "a missing digit is not the server's answer");
   const paste = new w.Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(paste, "clipboardData", {
     value: { getData: () => "001-234" },
@@ -5696,11 +5698,10 @@ for (const role of ["hub", "replica"])
       submit();
       await waitFor('[data-code="setup-access"]');
       submit();
-      await until(() => !w.document.querySelector("#setup-error").hidden);
-      assert.match(
-        w.document.querySelector("#setup-error").textContent,
-        /six digits/,
-      );
+      const cells = w.document.querySelector("#setup-form .code-inputs");
+      await until(() => cells.getAttribute("aria-describedby"));
+      assert.equal(w.document.getElementById(cells.getAttribute("aria-describedby")).textContent, "Enter all six digits.");
+      assert.equal(w.document.querySelector("#setup-error").hidden, true, "a missing digit marks the cells, not the card");
       const { code } = issueWebCode(home);
       [...code].forEach((digit, i) => {
         w.document.querySelector(
@@ -7016,7 +7017,7 @@ test("web admin marks the card unreachable when a background status read fails a
   assert.equal(item.querySelector("p")?.textContent, "Check your connection and retry.");
   assert.match(item.innerHTML, /wifi-off/);
   assert.doesNotMatch(item.innerHTML, /circle-alert/);
-  assert.equal(item.querySelector('[data-action="refresh"]')?.textContent, "Retry now");
+  assert.equal(item.querySelector('[data-action="refresh"]')?.textContent, "Retry");
   assert.doesNotMatch(q("#notice").textContent, /Could not complete action|Cannot reach/);
   offline = false;
   await poll(true);

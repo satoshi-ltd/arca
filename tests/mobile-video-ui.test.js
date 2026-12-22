@@ -51,7 +51,7 @@ test("the library reads the cache first, refreshes from the hub, and keeps the l
   assert.ok(load.indexOf("cachedVideoLibrary") < load.indexOf("refreshVideoLibrary"));
   assert.ok(load.indexOf("{ key, library: cached, offline: false, live: false }") < load.indexOf("refreshVideoLibrary"), "the saved library is on screen before the hub is asked");
   assert.match(load, /if \(!connected\) \{\s+if \(active\) setVideoData\(\{ key, library: cached, offline: true \}\);/);
-  assert.match(load, /catch \{\s+if \(active\) setVideoData\(\{ key, library: cached, offline: true \}\);/);
+  assert.match(load, /catch \(e\) \{\s+const unreachable = !!status\.offline \|\| isHubUnreachable\(e\);\s+if \(active\) setVideoData\(\{ key, library: cached, offline: unreachable, live: false, error: unreachable \? "" : e\.message \}\);/, "a hub that answered with a failure is not called offline");
   assert.match(app, /pruneVideoLibraries\(replica, catalog\)/);
   assert.match(app, /videoArtLoader\.current\?\.request\(folder\.id, key, size\)/);
   assert.match(app, /connected && !status\.offline && folder\)\s+videoArtLoader/, "art is only asked for while the hub is reachable");
@@ -73,12 +73,10 @@ test("tabs show only with two or more, the Kids tab stays, and the caption says 
   assert.match(library, /\{tabs\.length > 1 && \(\s+<View style=\{s\.videoToolbar\}>\s+<View style=\{!wide && s\.flex\}>\s+<SegmentedControl\s+scroll=\{!wide\}\s+options=\{tabs\.map/, "five tabs scroll sideways on a narrow phone instead of wrapping");
   assert.match(library, /const sorting = current !== "home";/, "Movies, TV Shows, Kids and Others all show the sort that orders them");
   assert.match(library, /const caption = !kept && <Text style=\{s\.caption\}>Streaming from hub<\/Text>;/, "online, a streamed library's caption says the videos come from the hub");
-  assert.doesNotMatch(library, /localCaption|streaming|retry/);
+  assert.doesNotMatch(library, /localCaption|streaming/);
   assert.match(read("video-library.js"), /if \(hasKids\(library\)\) tabs\.push\("kids"\);/);
-  assert.match(library, /title="Connect to your hub to watch"/);
-  assert.match(library, /Join your home network or Tailscale to browse and play\./);
-  assert.match(library, /action=\{<Button label="Open Devices" onPress=\{openDevices\} \/>\}/, "offline always offers Devices");
-  assert.doesNotMatch(library, /label="Retry"/);
+  assert.match(library, /return offline \|\| error \? \(\s+<LibraryState kind="video" state=\{offline \? "offline" : "failed"\}/);
+  assert.match(library, /<LibraryState kind="video" state=\{library\.indexing \? "reading" : "empty"\} \/>/);
 });
 
 test("the ⋯ sheet holds watched marks, Remove from this device and the destructive group; deletion goes through the confirm dialog, never the offline queue", () => {
@@ -144,7 +142,6 @@ test("posters carry a rating badge, title pages show facts and languages instead
   assert.match(library, /<View style=\{s\.videoLanguageGroup\} accessible accessibilityLabel=\{label\}>\s+<Icon name=\{icon\} size=\{14\} color=\{media \? c\.onMedia : c\.soft\} \/>/, "the icon sits outside the chips, in the secondary colour");
   assert.doesNotMatch(library, /fileLine|subtitleLine/);
   assert.match(theme, /videoBadge: \{[^}]*borderWidth: 1,\s+borderColor: c\.line,/);
-  assert.match(app, /\{!connected && !videoView && \(\s+<Card/, "the library's own empty state is the only offline message");
 });
 
 test("files with several audio tracks get an Audio panel that remembers the language per show", () => {
@@ -206,7 +203,6 @@ test("library kinds read Photos, Audio and Movies & TV to people", () => {
   assert.doesNotMatch(app, /label: "Gallery"|"Video library"|shared gallery/);
   assert.match(app, /: "Streams from hub · not on this phone";/);
   assert.match(read("search-local.js"), /videos: \["Movies & TV", "title", "Movies & TV"\]/);
-  assert.match(read("MusicLibrary.jsx"), /load this Audio library\./);
   for (const file of ["gallery.js", "gallery-deletions.js"]) assert.doesNotMatch(read(file), /"[^"]*\bgallery (items|source|photos)\b[^"]*"/, file);
 });
 
@@ -288,7 +284,7 @@ test("a movie page offers Download in its dock and every episode row shows only 
 test("offline, the library shows its downloads, or asks to connect when there are none", () => {
   const offline = library.slice(library.indexOf("  if (offline) {"), library.indexOf("const caption ="));
   assert.match(offline, /const saved = downloadedTitles\(shown, download\);/);
-  assert.match(offline, /if \(!saved\.length\) return <VideoOffline hubName=\{hubName\} openDevices=\{openDevices\} \/>;/);
+  assert.match(offline, /if \(!saved\.length\) return <LibraryState kind="video" state="offline" hubName=\{hubName\} retry=\{retry\} devices=\{openDevices\} \/>;/);
   assert.match(offline, /<Text style=\{s\.caption\}>\{OFFLINE_DOWNLOADS\}<\/Text>\s+<Grid key="downloads" cards=\{saved\} art=\{art\} open=\{open\} scrollRef=\{scrollRef\} scrollY=\{scrollY\} \/>/);
   assert.ok(library.indexOf('route[1]?.kind === "title"') < library.indexOf("  if (offline) {"), "a downloaded title still opens offline");
   assert.match(library, /videoShelves\(shown, download\)\.map/);
@@ -360,7 +356,7 @@ test("an open video library refreshes by itself every minute and when the app re
   const start = app.indexOf("const timer = setInterval(refresh, VIDEO_REFRESH_MS);");
   const effect = app.slice(app.lastIndexOf("useEffect(() => {", start), app.indexOf("}, [videoFolder, folder?.id, replica, connected]);", start));
   assert.match(effect, /AppState\.currentState !== "active"/, "never while the app is in the background");
-  assert.match(effect, /if \(!fresh\.changed\) return;/, "an unchanged answer redraws nothing");
+  assert.match(effect, /\(fresh\.changed \|\| !old\.live\) \? \{[^}]*\} : old\)/, "an unchanged answer keeps the same state, so nothing redraws");
   assert.match(effect, /AppState\.addEventListener\("change", \(value\) => value === "active" && refresh\(\)\)/);
   assert.match(effect, /clearInterval\(timer\);\s+listener\.remove\(\);/);
   assert.match(read("sync-cadence.js"), /export const VIDEO_REFRESH_MS = 60000;/);

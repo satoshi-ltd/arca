@@ -766,7 +766,10 @@ fn tray_text(status: &serde_json::Value) -> &'static str {
     if awaiting_approval(status) { return "Arca · needs your approval"; }
     match status["phase"].as_str().unwrap_or("") {
         "idle" if tray_state(status) == "synced" => "Arca · up to date",
-        "idle" => "Arca · not yet verified",
+        "idle" if tray_state(status) == "alert" => "Arca · needs attention",
+        "idle" if status["lastSync"].is_null()
+            && !status["volumes"].as_array().map(|v| v.iter().any(|f| f["sync"]["lastCompleted"].is_string())).unwrap_or(false) => "Arca · not synced yet",
+        "idle" => "Arca · sync pending",
         "unlinked" => "Arca · no hub",
         "needs-folder" => "Arca · choose a shared folder",
         "offline" | "checking" if hub_offline(status) && tray_state(status) == "alert" => "Arca · needs attention",
@@ -1118,8 +1121,12 @@ mod tray_tests {
         s["volumes"][0]["conflicts"] = json!(1);
         assert_eq!(tray_state(&s), "alert");
         s["volumes"][0]["conflicts"] = json!(0);
+        assert_eq!(tray_text(&json!({"phase":"idle", "volumes":[{"conflicts":1}]})), "Arca · needs attention");
         s["lastSync"] = json!(null);
         assert_eq!(tray_state(&s), "default");
+        assert_eq!(tray_text(&s), "Arca · not synced yet");
+        s["volumes"][0]["sync"]["lastCompleted"] = json!("2026-09-07");
+        assert_eq!(tray_text(&s), "Arca · sync pending");
     }
     #[test]
     fn an_unreachable_hub_reads_offline_but_other_problems_still_raise_the_alert() {

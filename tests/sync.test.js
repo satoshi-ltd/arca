@@ -474,6 +474,7 @@ test("a replica's interrupted upload leaves no second copy and resumes, and iden
   };
   await a.sync();
   assert.equal(fs.existsSync(store.blob(digest(big))), false, "an interrupted upload releases its staged copy");
+  assert.ok((await a.api("/v1/status")).volumes.find((v) => v.id === volume.id).sync.lastCompleted, "an interrupted folder still knows when it last completed");
   a.engine.upload = upload;
   await a.sync();
   assert.equal(read(hub, volume, "big.bin"), big.toString());

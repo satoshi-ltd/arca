@@ -318,6 +318,7 @@ export class Replica {
     this.unsent = new Set();
     this.uploaded = new Map();
     this.aliasIndexes = new Map();
+    this.musicErrors = new Map();
   }
   async destroy(confirmed = false) {
     if (!confirmed)

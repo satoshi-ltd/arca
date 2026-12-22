@@ -318,7 +318,7 @@ async function registerNotificationCategories() {
   for (const [action, label] of [
     ["review", "Review"],
     ["folder", "Review"],
-    ["retry", "Retry now"],
+    ["retry", "Retry"],
     ["pair", "Pair again"],
     ["backup", "Backup settings"],
   ])

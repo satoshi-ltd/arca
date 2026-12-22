@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.46 — 2026-12-22
+
+- Photos, Audio and Movies & TV say "empty", "still reading", "offline with nothing saved" and "could not be read" with the same words on the phone, and a library the hub fails to serve no longer reads as being offline. Saved lists shown offline carry one message.
+- Before the first sync finishes, every surface says "Not synced yet"; Pending means a folder that has synced before. On desktop and web, Disconnected and Pending are neutral instead of a warning.
+- A wrong or missing value marks its own field in setup, web sign-in and the phone's Rename file, Change hub address and playlist sheets, instead of a card or a notice.
+- Desktop and web: every connect button reads "Reconnect…" when a hub is remembered and "Connect to hub…" otherwise, every retry reads "Retry", and settings or media that could not be read say so.
+- Phone: one card at the top of Folders and of a folder says Disconnected or Paused with the actions that apply, and Devices says what is missing under the devices it shows.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.45 — 2026-12-22
 
 - Phone: a large video from the photo library uploads however long its export takes, for example while it downloads from iCloud. It is given up only after 90 seconds without progress; before, every export had 90 seconds in all.

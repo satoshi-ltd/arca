@@ -101,7 +101,8 @@ function attentionRows(state) {
 }
 function summary(state, rows = attentionRows(state)) {
   const selected = state.volumes.filter((v) => v.selected);
-  const last = state.lastSync ? `Last completed ${dayTime(state.lastSync)}` : "Not yet verified";
+  const synced = state.lastSync || state.volumes.map((v) => v.sync?.lastCompleted).filter(Boolean).sort().at(-1);
+  const last = synced ? `Last completed ${dayTime(synced)}` : "No completed sync yet";
   const lower = last[0].toLowerCase() + last.slice(1);
   if (state.webApprovals > 0)
     return {
@@ -109,7 +110,7 @@ function summary(state, rows = attentionRows(state)) {
       line: `A browser is asking to open ${state.role === "hub" ? "this hub" : state.hubName || "the hub"}`,
       ink: "warn",
     };
-  if (state.phase === "unlinked") return { title: "Disconnected", line: last };
+  if (state.phase === "unlinked") return { title: "Disconnected", line: "Local files are kept on this device" };
   if (state.phase === "needs-folder") return { title: "Choose a shared folder", line: last };
   if (state.phase === "paused")
     return state.pauseUntil
@@ -141,7 +142,7 @@ function summary(state, rows = attentionRows(state)) {
       progress: selected.length ? done / selected.length : 0,
     };
   }
-  return { title: "Up to date", line: `${last} · ${plural(selected.length, "folder")}` };
+  return { title: state.lastSync ? "Up to date" : synced ? "Pending" : "Not synced yet", line: `${last} · ${plural(selected.length, "folder")}` };
 }
 function musicBox() {
   if (!music) return "";

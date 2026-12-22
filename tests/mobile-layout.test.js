@@ -535,7 +535,7 @@ test("local Open and Share stay available while hub-bound actions hold the actio
   const restoreSelected = app.slice(app.indexOf('label="Restore selected"'), app.indexOf("/>", app.indexOf('label="Restore selected"')));
   assert.match(restoreSelected, /status\.offline/);
   const history = fs.readFileSync(new URL("../apps/mobile/src/FileHistory.jsx", import.meta.url), "utf8");
-  assert.equal((history.match(/!reachable/g) || []).length, 2);
+  assert.equal((history.match(/disabled=\{locked \|\| !reachable/g) || []).length, 2);
   assert.match(app, /offline=\{status\.offline \|\| !!fileHistory\.offline\}/);
 });
 
@@ -792,7 +792,7 @@ test("offline file detail leads with the phone's own row and an empty saved wind
   const detail = read("FileHistory.jsx");
   assert.match(app, /offlineFileHistory\(page, saved, localEntry\)/);
   assert.match(app, /currentRev: more \? target\.currentRev : own\.currentRev/);
-  assert.match(detail, /title="No saved versions for this file"/);
+  assert.match(detail, /\{\.\.\.offlineHistory\("No saved versions for this file"\)\}/);
   assert.match(detail, /!current\.local &&\s+!current\.deleted/);
   assert.match(detail, /current\.local\s+\? "Local copy"/);
   assert.match(detail, /row\.created \? date\(row\.created\) : "This device"/);
@@ -866,27 +866,25 @@ test("offline empty states say nothing is saved, end in Retry that probes the hu
   assert.match(gallery, /\{!!error && linked && !sections\.length && \(/, "a raw error shows only while the hub is reachable, with Retry");
   assert.match(gallery, /!\(error && linked\) &&/, "no empty copy under an error with Retry");
   assert.match(gallery, /!sections\.length &&\s+!pendingItems\.length &&\s+!\(error && linked\)/, "no empty copy beside the pending uploads strip");
-  const offline = gallery.match(/connected && offline \? \(\s+<OfflineEmpty([\s\S]*?)\/>/);
+  const offline = gallery.match(/: !linked \? \(\s+<LibraryState([\s\S]*?)\/>/);
   assert.ok(offline, "a folder without local photos offline gets the card");
-  assert.match(offline[1], /title="Nothing saved on this phone"/);
-  assert.match(offline[1], /text="You are offline\. Photos from this folder appear here once they have downloaded\."/);
+  assert.match(offline[1], /kind="photos"\s+state="offline"/);
   assert.match(offline[1], /reconnect\?\.\(\);\s+setError\(""\);\s+setRetry\(\(value\) => value \+ 1\);/);
-  assert.match(gallery, /<EmptyState\s+icon="arca"\s+title="No photos yet"/, "a hub that answered empty keeps its own copy");
+  assert.match(gallery, /<LibraryState\s+kind="photos"\s+state="empty"/, "a hub that answered empty keeps its own copy");
 
   const recent = read("FolderRecent.jsx");
   const empty = recent.match(/if \(!page\.versions\.length && unreachable\)\s+return \(\s+<OfflineEmpty([\s\S]*?)\/>/);
   assert.ok(empty, "Recent without saved revisions offline gets the card");
   assert.match(recent, /const unreachable = !!page\.offline \|\| !!offline;/, "a hub error is not an offline verdict");
-  assert.match(empty[1], /title="No saved versions"/);
-  assert.match(empty[1], /text="You are offline\. Versions appear here once the hub is reachable\."/);
+  assert.match(empty[1], /\{\.\.\.offlineHistory\("No saved versions"\)\}/);
   assert.match(empty[1], /reconnect\?\.\(\);\s+retry\(\(n\) => n \+ 1\);/);
   assert.match(recent, /<EmptyState\s+icon="history"\s+title="No versions yet"/);
 
   const detail = read("FileHistory.jsx");
-  const file = detail.match(/\(offline && !error \? \(\s+<OfflineEmpty([\s\S]*?)\/>\s+\) : \(\s+!error && \(\s+<EmptyState\s+icon="history"\s+title="No retained versions"/);
+  const file = detail.match(/\(!reachable && !error \? \(\s+<OfflineEmpty([\s\S]*?)\/>\s+\) : \(\s+!error && \(\s+<EmptyState\s+icon="history"\s+title="No retained versions"/);
   assert.ok(file, "file detail offline gets the card, a hub that answered empty keeps its caption");
-  assert.match(file[1], /text="You are offline\. Versions appear here once the hub is reachable\."/);
-  assert.match(file[1], /retry=\{retry\}/);
+  assert.match(file[1], /\{\.\.\.offlineHistory\("No saved versions for this file"\)\}/);
+  assert.match(file[1], /retry=\{connected \? retry : undefined\}/);
 });
 
 test("every empty list on the phone uses the one EmptyState: icon, heading, one line and an optional action", async () => {
@@ -898,10 +896,10 @@ test("every empty list on the phone uses the one EmptyState: icon, heading, one 
   assert.match(state[0], /\{icon === "arca" \? \(\s+<BrandArch size=\{40\} band=\{c\.line\} door=\{c\.accent\} \/>\s+\) : \(\s+<Icon name=\{icon\} size=\{24\} color=\{c\.mute\} \/>/);
   assert.match(state[0], /\{action\}/);
   const sites = {
-    "App.jsx": ["No folders yet", "This folder is empty", "No local files yet", "No saved devices"],
+    "App.jsx": ["No folders yet", "This folder is empty", "No local files yet", "No other devices saved"],
     "FolderRecent.jsx": ["No versions yet", "No saved versions"],
     "FileHistory.jsx": ["No retained versions", "No saved versions for this file"],
-    "FolderGallery.jsx": ["No photos yet", "Nothing saved on this phone"],
+    "library-states.js": ["No photos yet", "Nothing saved on this phone", "No music on this phone yet", "No videos yet", "Library unavailable", "Reading this library"],
   };
   for (const [file, titles] of Object.entries(sites)) {
     const source = read(file);
@@ -912,15 +910,15 @@ test("every empty list on the phone uses the one EmptyState: icon, heading, one 
   assert.match(app, /<EmptyState\s+icon="arca"\s+title="No folders yet"/);
   assert.match(app, /<\/View>\s+\{!filesLoading &&\s+!visibleEntries\.length && \(\s+<EmptyState\s+icon="arca"\s+title=\{/, "Files draws its frame under the bordered breadcrumb group, never inside it");
   assert.match(app, /<EmptyState\s+\{\.\.\.historyEmpty\(\{\s+filter: historyFilter,\s+hasFolder: !!historyVolume,/);
-  assert.match(app, /machinesLoaded && \(\s+<EmptyState/, "Machines waits for its answer before saying nothing is saved");
+  assert.match(app, /machinesLoaded && !machines\?\.length && \(\s+<EmptyState/, "Machines waits for its answer before saying nothing is saved");
   assert.match(read("FolderRecent.jsx"), /\{!!page\.versions\.length && \(\s+<View style=\{s\.group\}>/, "no bordered box without rows");
   assert.match(state[0], /<Text style=\{\[s\.heading, s\.centerText\]\}>\{title\}<\/Text>/);
   for (const file of Object.keys(sites))
-    for (const call of read(file).matchAll(/<OfflineEmpty\s+([^>]*?)title=/g)) assert.match(call[1], /icon="/, `${file} gives every offline empty state an icon`);
+    for (const call of read(file).matchAll(/<OfflineEmpty\s+([^>]*?)retry=/g)) assert.match(call[1], /icon="|offlineHistory|historyEmpty/, `${file} gives every offline empty state an icon`);
   const kit = fs.readFileSync(new URL("../design/mobile.html", import.meta.url), "utf8");
   assert.match(kit, /<h2>Empty states /);
   for (const title of Object.values(sites).flat()) assert.ok(kit.includes(`>${title}<`), `design/mobile.html draws "${title}"`);
-  assert.match(read("App.jsx"), /<EmptyState\s+icon="devices"\s+title="No saved devices"/);
+  assert.match(read("App.jsx"), /<EmptyState\s+icon="devices"\s+title="No other devices saved"/);
   assert.doesNotMatch(read("App.jsx"), /<Card title="No folders yet">|No saved device information/);
   assert.doesNotMatch(read("FolderRecent.jsx"), /No versions yet\./);
   const styles = fs.readFileSync(new URL("../apps/mobile/src/theme.js", import.meta.url), "utf8");

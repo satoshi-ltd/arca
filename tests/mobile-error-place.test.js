@@ -39,7 +39,7 @@ test("a pairing failure other than the code stays on the form, with the address 
   assert.match(app, /failure=\{placeError\?\.place === "pair" \? placeError\.message : ""\}/);
   assert.match(app, /pairFailure=\{placeError\?\.place === "pair" \? placeError\.message : ""\}/);
   assert.equal((app.match(/setAddress=\{editAddress\}/g) || []).length, 2, "editing the address clears the failure");
-  assert.match(app, /if \(options\.place && !\(options\.place === "pair" && client\.state\(\)\.connection\)\) \{/, "a failure after the hub accepted the pairing floats, since the form is gone");
+  assert.match(app, /if \(options\.place && !e\.journaled && !\(options\.place === "pair" && client\.state\(\)\.connection\)\) \{/, "a failure after the hub accepted the pairing floats, since the form is gone");
   assert.match(app, /back=\{\(\) => \{\s+clearPlace\("pair"\);/);
   assert.match(app, /function editCode\(value\) \{\s+setPairError\(""\);\s+clearPlace\("pair"\);/);
   const item = errorNotice("Network request failed", { hubName: "Casa", hubOnly: true });

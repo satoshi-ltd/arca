@@ -358,11 +358,11 @@ test("the History folder filter is announced with its value, marks the current f
 
 test("Recent and History offline use the shared offline empty state with Retry and Open Devices", () => {
   const components = read("components.jsx");
-  assert.match(components, /<Button label="Retry" icon="refresh" onPress=\{retry\} \/>\s+\{!!devices && <Button label="Open Devices" onPress=\{devices\} \/>\}/);
+  assert.match(components, /\{!!retry && <Button label="Retry" icon="refresh" onPress=\{retry\} \/>\}\s+\{!!devices && <Button label="Open Devices" onPress=\{devices\} \/>\}/);
   const recent = read("FolderRecent.jsx");
   assert.match(recent, /if \(!connected && !page\)\s+return \(\s+<OfflineEmpty[\s\S]*?devices=\{devices\}/);
   const app = read("App.jsx");
-  assert.match(app, /\{!connected && \(\s+<OfflineEmpty\s+icon="history"[\s\S]*?devices=\{\(\) => setView\("Devices"\)\}/);
+  assert.match(app, /\{!connected && !history\.versions\.length && \(\s+<OfflineEmpty\s+\{\.\.\.historyEmpty\(\{ offline: true \}\)\}[\s\S]*?devices=\{\(\) => setView\("Devices"\)\}/);
   assert.match(app, /history\.offline \? \(\s+<OfflineEmpty\s+\{\.\.\.historyEmpty\(\{ offline: true \}\)\}/);
   assert.match(app, /devices=\{\(\) => setView\("Devices"\)\}\s+hubName=\{catalog\?\.name\}\s+date=\{date\}/);
 });

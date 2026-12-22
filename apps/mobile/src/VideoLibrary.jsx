@@ -7,6 +7,7 @@ import {
   Button,
   EmptyState,
   Icon,
+  LibraryState,
   PressScale,
   ProgressRing,
   DownloadGlyph,
@@ -589,21 +590,12 @@ function TitlePage({ library, item, route, setRoute, art, play, more, mark, open
   );
 }
 
-export function VideoOffline({ hubName, openDevices }) {
-  return (
-    <EmptyState
-      icon="arca"
-      title="Connect to your hub to watch"
-      text={`This library streams from ${hubName || "your hub"}. Join your home network or Tailscale to browse and play.`}
-      action={<Button label="Open Devices" onPress={openDevices} />}
-    />
-  );
-}
-
 const librarySort = { current: "title" };
 
 export function VideoLibrary({
   library,
+  error,
+  retry,
   offline,
   live,
   hubName,
@@ -633,8 +625,8 @@ export function VideoLibrary({
   const tab = route[0]?.kind;
   const keptCards = useMemo(() => (offline && kept ? keptTitles(library, keptPlayable) : []), [library, offline, kept, keptPlayable]);
   if (!library)
-    return offline ? (
-      <VideoOffline hubName={hubName} openDevices={openDevices} />
+    return offline || error ? (
+      <LibraryState kind="video" state={offline ? "offline" : "failed"} hubName={hubName} error={error} retry={retry} devices={openDevices} />
     ) : (
       <Scaffold label="Loading videos" />
     );
@@ -684,7 +676,7 @@ export function VideoLibrary({
     );
   if (offline) {
     const saved = downloadedTitles(shown, download);
-    if (!saved.length) return <VideoOffline hubName={hubName} openDevices={openDevices} />;
+    if (!saved.length) return <LibraryState kind="video" state="offline" hubName={hubName} retry={retry} devices={openDevices} />;
     return (
       <View style={s.musicPage}>
         <Text style={s.caption}>{OFFLINE_DOWNLOADS}</Text>
@@ -695,13 +687,7 @@ export function VideoLibrary({
   const caption = !kept && <Text style={s.caption}>Streaming from hub</Text>;
   const tabs = videoTabs(shown);
   if (!tabs.length)
-    return (
-      <EmptyState
-        icon="clapperboard"
-        title={library.indexing ? "Reading this library" : "No videos yet"}
-        text={library.indexing ? "The hub is reading this folder. Titles appear as it goes." : "Movies, shows and other videos added to this folder appear here."}
-      />
-    );
+    return <LibraryState kind="video" state={library.indexing ? "reading" : "empty"} />;
   const current = tabs.includes(tab) ? tab : tabs[0];
   const sorting = current !== "home";
   const sorter = <SegmentedControl scroll={!wide} options={MOVIE_SORTS} value={sort} onChange={setSort} />;

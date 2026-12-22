@@ -149,6 +149,7 @@ import {
   ApprovalSheet,
   EmptyState,
   OfflineEmpty,
+  OfflineNote,
   InlineMessage,
 } from "./components";
 import { client, positionCache } from "./persistence";
@@ -625,7 +626,7 @@ export default function App() {
       return true;
     } catch (e) {
       if (isPickerCancelled(e)) return;
-      if (options.place && !(options.place === "pair" && client.state().connection)) {
+      if (options.place && !e.journaled && !(options.place === "pair" && client.state().connection)) {
         setPlaceError({ place: options.place, message: placeMessage(e, options.hubOnly), code: e.code });
         return;
       }
@@ -1006,6 +1007,8 @@ export default function App() {
   const hubLeaving = useRef(false);
   if (sheet?.kind === "hub-actions" && connection) hubLeaving.current = !!connection.leaving;
   const sheetLeaving = sheet === shownSheet && connection ? !!connection.leaving : hubLeaving.current;
+  useEffect(() => clearPlace("playlist-name"), [sheet?.kind]);
+  const placedMessage = (place) => (placeError?.place === place ? placeError.message : "");
   const placed = (place) =>
     placeError?.place === place && <InlineMessage tone="error">{placeError.message}</InlineMessage>;
   const selectMedia = shownSheet?.kind === "select" ? mediaKind(catalog, shownSheet.volume, playerAvailable) : null;
@@ -1125,8 +1128,9 @@ export default function App() {
         const fresh = await refreshVideoLibrary(replica, folder.id, { signal: controller.signal, downloads: downloads.current });
         await withQueuedPositions(replica, folder.id, fresh.library);
         if (active) setVideoData({ key, library: fresh.library, offline: false, live: true });
-      } catch {
-        if (active) setVideoData({ key, library: cached, offline: true });
+      } catch (e) {
+        const unreachable = !!status.offline || isHubUnreachable(e);
+        if (active) setVideoData({ key, library: cached, offline: unreachable, live: false, error: unreachable ? "" : e.message });
       }
     })().catch(() => active && setVideoData({ key, library: null, offline: true }));
     return () => {
@@ -1143,9 +1147,8 @@ export default function App() {
       busy = true;
       try {
         const fresh = await refreshVideoLibrary(replica, folder.id, { downloads: downloads.current });
-        if (!fresh.changed) return;
         await withQueuedPositions(replica, folder.id, fresh.library);
-        setVideoData((old) => (old?.key === key && !old.offline ? { key, library: fresh.library, offline: false, live: true } : old));
+        setVideoData((old) => (old?.key === key && !old.offline && (fresh.changed || !old.live) ? { key, library: fresh.library, offline: false, live: true } : old));
       } catch {
       } finally {
         busy = false;
@@ -1580,6 +1583,7 @@ export default function App() {
             : kind === "rename"
               ? "Playlist renamed"
               : `Added to ${kind === "add" ? value.playlist.name : value.name}`,
+        place: ["create", "rename"].includes(kind) ? "playlist-name" : undefined,
       },
     );
   }
@@ -2516,6 +2520,8 @@ export default function App() {
         offline={!!status.offline}
         paused={!!status.paused}
         reconnect={reconnect}
+        hubName={catalog?.name}
+        devices={connected ? () => setView("Devices") : undefined}
         store={engine.current.store}
         scope={engine.current.scope}
         volume={folder.id}
@@ -2851,6 +2857,7 @@ export default function App() {
   const renameCurrentFile =
     sheet?.localEntry && sheet.path !== ".arcaignore"
       ? () => {
+          clearPlace("rename-file");
           setRenameName(sheet.path.split("/").at(-1));
           setError("");
           setSheet({
@@ -3277,6 +3284,25 @@ export default function App() {
                 >
                   {!musicView && <ScrollMemory id={screenKey} restore={screenEnter === "back"} />}
                   {!onboarding && <StateBanner item={noticeShown.state} onAction={noticeAction} disabled={actionLocked} />}
+                  {screen === "Folders" && (!connected || status.paused) && (
+                    <Card title={connected ? "Paused" : connection?.leaving ? "Disconnection pending" : "Disconnected"}>
+                      <Text style={s.text}>
+                        {connected ? "Files stay as they are." : "Local files stay available. Connect to synchronize changes."}
+                      </Text>
+                      {!connected && <Button label="Open Devices" onPress={() => setView("Devices")} />}
+                      {!!status.paused && (
+                        <Button
+                          label="Resume"
+                          onPress={() =>
+                            run(async () => {
+                              await engine.current.pause(false);
+                              startSync();
+                            })
+                          }
+                        />
+                      )}
+                    </Card>
+                  )}
                   {folder && screen === "Folders" && !videoView && !photoFolder && !musicView && (glance ? <FolderGlance {...glance} /> : (
                     <View style={[s.group, s.statsGrid]}>
                       {[
@@ -3336,44 +3362,21 @@ export default function App() {
                   ))}
                   {screen === "Folders" && (
                     <>
-                      {!connected && !videoView && (
-                        <Card
-                          title={
-                            connection?.leaving
-                              ? "Disconnection pending"
-                              : "Disconnected"
-                          }
-                        >
-                          <Text style={s.text}>
-                            Local files stay available. Connect to synchronize
-                            changes.
-                          </Text>
-                          <Button
-                            label="Open Devices"
-                            onPress={() => setView("Devices")}
-                          />
-                        </Card>
-                      )}
-                      {status.paused && !folder && (
-                        <Card title="Paused">
-                          <Text style={s.text}>Files stay as they are.</Text>
-                          <Button
-                            label="Resume"
-                            onPress={() =>
-                              run(async () => {
-                                await engine.current.pause(false);
-                                startSync();
-                              })
-                            }
-                          />
-                        </Card>
-                      )}
                       {folder ? (
                         photoFolder ? (
                           timeline
                         ) : videoView ? (
                           <VideoLibrary
                             library={shownVideo?.library || null}
+                            error={shownVideo?.error || ""}
+                            retry={
+                              connected
+                                ? () => {
+                                    reconnect();
+                                    setVideoEdits((count) => count + 1);
+                                  }
+                                : undefined
+                            }
                             offline={!!shownVideo?.offline || !connected}
                             live={!!shownVideo?.live && connected}
                             hubName={catalog?.name}
@@ -3393,7 +3396,7 @@ export default function App() {
                             }
                             mark={(item, watched) => videoAction(watched ? "watched" : "unwatched", { item, volume: folder.id })}
                             hold={(card) => setSheet({ kind: "video-watch", card, volume: folder.id })}
-                            openDevices={() => setView("Devices")}
+                            openDevices={connected ? () => setView("Devices") : undefined}
                             download={videoDownload}
                             startDownload={startDownload}
                             cancelDownload={(items) => removeDownloads(folder.id, items)}
@@ -3408,7 +3411,10 @@ export default function App() {
                             library={shownMusic?.library}
                             saved={!!shownMusic?.saved}
                             indexing={!!shownMusic?.indexing}
-                            offline={!!status.offline}
+                            error={shownMusic?.error || ""}
+                            offline={!!status.offline || !connected}
+                            hubName={catalog?.name}
+                            devices={connected ? () => setView("Devices") : undefined}
                             route={musicRoute}
                             push={(next) => setMusicRoute([...musicRoute, next])}
                             go={setMusicRoute}
@@ -3420,7 +3426,7 @@ export default function App() {
                             play={playMusic}
                             playingId={playingId}
                             sync={() => startSync(true)}
-                            reconnect={reconnect}
+                            reconnect={connected ? reconnect : undefined}
                             trackActions={(value) =>
                               setSheet({ kind: "track-actions", ...value, streamed: audioStreaming })
                             }
@@ -3813,6 +3819,7 @@ export default function App() {
                       hubName={catalog?.name}
                       localEntry={sheet.localEntry}
                       files={engine.current?.files}
+                      devices={() => selectTab("Devices")}
                       retry={() => {
                         reconnect();
                         getHistory(sheet).catch((e) =>
@@ -3953,12 +3960,7 @@ export default function App() {
                         <>
                           <Section label="Devices" titled={!noticeShown.state}>
                             {machinesSaved && !!machines?.length && (
-                              <Text style={s.caption}>
-                                Showing saved device information.
-                              </Text>
-                            )}
-                            {!machines && !status.offline && (
-                              <Scaffold label="Loading devices" />
+                              <OfflineNote>showing saved devices</OfflineNote>
                             )}
                             <View style={s.group}>
                               <HubConnection
@@ -3995,7 +3997,7 @@ export default function App() {
                                 })}
                                 presence={presence({ self: true })}
                               />
-                              {machines?.length ? (
+                              {!!machines?.length &&
                                 machines
                                   .filter(
                                     (m) =>
@@ -4033,17 +4035,18 @@ export default function App() {
                                       backup={!!m.backup?.enabled}
                                       state={m.revoked ? "Removed" : ""}
                                     />
-                                  ))
-                              ) : (
-                                machinesLoaded && (
-                                  <EmptyState
-                                    icon="devices"
-                                    title="No saved devices"
-                                    text="Sync online to save device information."
-                                  />
-                                )
+                                  ))}
+                              {!machines && !machinesLoaded && (
+                                <Scaffold grouped label="Loading devices" />
                               )}
                             </View>
+                            {machinesLoaded && !machines?.length && (
+                              <EmptyState
+                                icon="devices"
+                                title="No other devices saved"
+                                text="Sync online to save device information."
+                              />
+                            )}
                           </Section>
                         </>
                       )}
@@ -4051,19 +4054,15 @@ export default function App() {
                   )}
                   {screen === "History" && (
                     <>
-                      {!connected && (
+                      {!connected && !history.versions.length && (
                         <OfflineEmpty
-                          icon="history"
-                          title="No saved history"
-                          text="Connect to the hub to load history."
+                          {...historyEmpty({ offline: true })}
                           retry={() => getHistory().catch((e) => setHistoryError(e.message))}
                           devices={() => setView("Devices")}
                         />
                       )}
-                      {history.offline && (
-                        <Text style={s.caption}>
-                          Showing saved history · recent entries only.
-                        </Text>
+                      {(!connected || history.offline) && !!history.versions.length && (
+                        <OfflineNote>showing saved history · recent entries only</OfflineNote>
                       )}
                       {historyLoading && !history.versions.length && (
                         <Scaffold kind="history" label="Loading history" />
@@ -4821,6 +4820,7 @@ export default function App() {
                     icon="arrow-right-left"
                     disabled={actionLocked}
                     onPress={() => {
+                      clearPlace("hub-address");
                       setHubURL(connection?.url || "");
                       setError("");
                       setSheet({ kind: "hub-address" });
@@ -4840,14 +4840,18 @@ export default function App() {
                 </View>
               )}
               {shownSheet.kind === "hub-address" && (
-                <View style={s.group}>
+                <>
                   <Text style={s.text}>
                     Use this when {catalog?.name || "the hub"} moved to another computer or address. This phone keeps its pairing, folders and files, and nothing downloads again.
                   </Text>
                   <Field
                     label="New address"
                     value={hubURL}
-                    onChangeText={setHubURL}
+                    error={placedMessage("hub-address")}
+                    onChangeText={(value) => {
+                      clearPlace("hub-address");
+                      setHubURL(value);
+                    }}
                     autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType="url"
@@ -4872,15 +4876,15 @@ export default function App() {
                             setSheet(null);
                             if (!status.paused) startSync();
                           },
-                          { success: `Hub address changed. Syncing with ${catalog?.name || "the hub"}.` },
+                          { success: `Hub address changed. Syncing with ${catalog?.name || "the hub"}.`, place: "hub-address", hubOnly: true },
                         )
                       }
                     />
                   </SheetFooter>
-                </View>
+                </>
               )}
               {shownSheet.kind === "rename-file" && (
-                <View style={s.group}>
+                <>
                   <Text style={s.text}>
                     The new name syncs to other copies. Earlier history stays
                     under the previous name.
@@ -4888,7 +4892,11 @@ export default function App() {
                   <Field
                     label="Filename"
                     value={renameName}
-                    onChangeText={setRenameName}
+                    error={placedMessage("rename-file")}
+                    onChangeText={(value) => {
+                      clearPlace("rename-file");
+                      setRenameName(value);
+                    }}
                     autoCapitalize="none"
                     autoCorrect={false}
                     editable={!actionLocked}
@@ -4914,15 +4922,15 @@ export default function App() {
                               target.currentRev,
                             );
                             setSheet(null);
-                            if (folder) await listFiles();
+                            if (folder) await listFiles().catch((e) => setError(e.message));
                             if (connected && !status.paused) startSync();
                           },
-                          { success: "File renamed" },
+                          { success: "File renamed", place: "rename-file" },
                         )
                       }
                     />
                   </SheetFooter>
-                </View>
+                </>
               )}
               {!!musicSheet(shownSheet) && (
                 <MusicSheet
@@ -4935,6 +4943,8 @@ export default function App() {
                   change={changePlaylist}
                   remove={deletePlaylist}
                   removeTrack={deleteTrack}
+                  nameError={placedMessage("playlist-name")}
+                  clearNameError={() => clearPlace("playlist-name")}
                   downloads={audioDownloadActions}
                   favorite={{
                     has: (entry) => isFavorite(favorites, entry),

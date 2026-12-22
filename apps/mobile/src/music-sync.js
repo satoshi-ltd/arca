@@ -185,12 +185,14 @@ export async function folderLibrary(replica, id, online = !replica.hubUnavailabl
   if ((await streamedIds(replica)).includes(id))
     return {
       saved: !!saved,
+      error: saved ? "" : replica.musicErrors?.get(id) || "",
       indexing: !!saved?.indexing,
       streamed: true,
       library: buildLibrary(saved ? [await streamSource(replica, id, saved, online)] : []),
     };
   return {
     saved: !!saved,
+    error: saved ? "" : replica.musicErrors?.get(id) || "",
     indexing: !!saved?.indexing,
     library: buildLibrary(saved ? [await source(replica, id, saved)] : []),
   };
@@ -209,6 +211,7 @@ export async function hubFolderLibrary(replica, id) {
 async function fetchLibraries(replica, folders) {
   let changed = false;
   const fresh = [];
+  const errors = (replica.musicErrors ||= new Map());
   for (const folder of folders) {
     replica.check();
     const saved = await replica.store.musicVersion(replica.scope, folder.id);
@@ -229,8 +232,12 @@ async function fetchLibraries(replica, folders) {
       }
       if (folder.streamed && (value.unchanged || value.version))
         await replica.audioDownloads?.prune(folder.id, value.unchanged ? { ...(await replica.store.musicLibrary(replica.scope, folder.id))?.value, indexing: value.indexing } : value);
+      if (errors.delete(folder.id)) changed = true;
     } catch (error) {
       if (stopped(error)) throw error;
+      const reason = error?.message || "The hub did not answer with this library.";
+      if (errors.get(folder.id) !== reason) changed = true;
+      errors.set(folder.id, reason);
     }
   }
   return { changed, fresh };

@@ -111,7 +111,7 @@ test("the folder and the device name one state with one precedence", () => {
     assert.equal(folderStatus({ ...base, ...input }), deviceStatus(input, when).word, JSON.stringify(input));
   assert.equal(folderStatus({ ...base, connected: true }), "Not synced yet");
   assert.equal(folderStatus({ ...base, connected: true, issue: "x", offline: true }), "Needs attention");
-  assert.match(read("components.jsx"), /\["Incomplete", "Paused", "Not synced yet"\]/);
+  assert.match(read("components.jsx"), /const warning = \["Incomplete", "Paused"\]\.includes\(children\);/, "a first copy still to come is neutral");
 });
 
 test("Settings keeps the notification and app settings failures in their cards, in product words", () => {

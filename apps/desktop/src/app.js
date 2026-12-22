@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.45";
+const APP_VERSION = "0.10.46";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -1187,6 +1187,9 @@ function historyEmpty() {
     return empty("No changes in this folder", "Nothing has changed here yet.", all, "history");
   return empty("No history yet", "Changes to your files appear here.", "", "arca");
 }
+function contentFailure(action, detail = "") {
+  return empty("Content unavailable", detail ? escape(detail) : "Try loading this view again.", button("Retry", action, "", "secondary", "refresh-cw"));
+}
 function mediaFailure(action, detail, symbol) {
   return empty(
     "Library unavailable",
@@ -1605,7 +1608,7 @@ function renderStateBanner(item) {
     return;
   }
   const action = item.action
-    ? `<button type="button" class="notice-link" data-action="${escape(item.action)}" data-id="${escape(item.volume || "")}">${escape(item.actionLabel || "Retry now")}</button>`
+    ? `<button type="button" class="notice-link" data-action="${escape(item.action)}" data-id="${escape(item.volume || "")}">${escape(item.actionLabel || "Retry")}</button>`
     : "";
   const markup = `${icon(item.icon || "wifi-off")}<div class="row-main"><strong>${escape(item.title)}</strong>${item.body ? `<p>${escape(item.body)}</p>` : ""}</div>${action}`;
   box.classList.toggle("state-error", item.kind === "error");
@@ -1820,7 +1823,7 @@ function stateFor(v) {
   if (v.sync?.state === "scanning") return ["Scanning", "sy", "busy"];
   if (v.sync?.state === "syncing") return ["Syncing", "sy", "busy"];
   if (v.sync?.state === "synced") return ["Up to date", "ok", "circle-check"];
-  return ["Pending", "wa", "clock"];
+  return v.sync?.lastCompleted ? PENDING : NOT_SYNCED;
 }
 const countLabel = (n, singular, plural = `${singular}s`) =>
   `${n.toLocaleString("en")} ${n === 1 ? singular : plural}`;
@@ -2145,6 +2148,8 @@ function markNav() {
   });
 }
 const CHECKING_HUB = ["Checking hub…", "id", "clock"];
+const NOT_SYNCED = ["Not synced yet", "id", "clock"];
+const PENDING = ["Pending", "id", "clock"];
 function updateShell() {
   const nav = document.querySelector('nav [data-view="devices"]');
   if (nav) nav.innerHTML = icon("monitor-smartphone") + "Devices";
@@ -2157,10 +2162,11 @@ function updateShell() {
     error: ["Needs attention", "er", "circle-alert"],
     unlinked: status.hub
       ? ["Connected", "id", "link"]
-      : ["Disconnected", "wa", "unplug"],
+      : ["Disconnected", "id", "unplug"],
     "needs-folder": ["No shared folders", "id", "folder"],
   };
   const conflicts = status.volumes.reduce((n, v) => n + v.conflicts, 0);
+  const lastSynced = status.lastSync || status.volumes.map((v) => v.sync?.lastCompleted).filter(Boolean).sort().at(-1);
   const [label, color, symbol] = (daemonStopped
     ? ["Service stopped", "er", "power"]
     : deviceUnreachable || (status.hubUnavailable && status.phase !== "paused")
@@ -2168,8 +2174,10 @@ function updateShell() {
       : status.phase === "idle" && conflicts
         ? [conflicts === 1 ? "1 conflict" : `${conflicts} conflicts`, "wa", "triangle-alert"]
         : status.phase === "idle" && !status.lastSync
-          ? ["Checking sync", "id", "clock"]
-          : states[status.phase]) || ["Checking sync", "id", "clock"];
+          ? lastSynced
+            ? PENDING
+            : NOT_SYNCED
+          : states[status.phase]) || (lastSynced ? CHECKING_HUB : NOT_SYNCED);
   const connection = $("#connection");
   const shown = `${color} ${symbol} ${label}`;
   if (connection.dataset.shown !== shown) {
@@ -2190,15 +2198,15 @@ function updateShell() {
   const synced =
     status.role !== "hub" && !status.hub
       ? "Local files are kept on this device"
-      : status.lastSync
-        ? `Last sync ${relative(status.lastSync)}`
-        : "Not synced yet";
+      : lastSynced
+        ? `Last sync ${relative(lastSynced)}`
+        : "No completed sync yet";
   $("#last-sync").textContent = until ? `Until ${until} · ${synced[0].toLowerCase()}${synced.slice(1)}` : synced;
   const lastSync = $("#last-sync");
   lastSync.title = lastSync.textContent;
   if (status.role === "hub" || status.hub) {
     lastSync.dataset.prefix = until ? `Until ${until} · last sync ` : "Last sync ";
-    if (status.lastSync) lastSync.dataset.relative = status.lastSync;
+    if (lastSynced) lastSync.dataset.relative = lastSynced;
     else delete lastSync.dataset.relative;
   } else {
     delete lastSync.dataset.relative;
@@ -3231,7 +3239,7 @@ async function renderView(
       "Folders",
       status.role !== "hub" && !status.hub ? "Disconnected" : "",
       status.role !== "hub" && !status.hub
-        ? button("Connect to hub…", "connect", "", "primary", "link")
+        ? connectButton()
         : button(
             status.role === "hub" ? "Create shared folder" : "Choose folders",
             status.role === "hub" ? "share" : "add",
@@ -3242,7 +3250,7 @@ async function renderView(
     );
     html += '<div class="page">';
     if (status.role !== "hub" && !status.hub)
-      html += hubConnectionSection();
+      html += hubConnectionSection("secondary");
     const streamed = status.role === "hub" ? [] : available.filter((v) => status.media?.[v.id]).map((v) => ({ ...v, mode: status.media[v.id] }));
     const syncable = available.filter((v) => !streamed.some((x) => x.id === v.id));
     const shown = [...(status.role === "hub" ? status.volumes : [...selected, ...streamed])].sort((a, b) => nameOrder(a.name, b.name));
@@ -3311,7 +3319,7 @@ async function renderView(
         empty(
           "Connect to view history",
           "History is kept on your hub. Your local files are still available.",
-          button("Connect to hub…", "connect", "", "primary", "link"),
+          connectButton(),
         ) +
         "</div>";
       return;
@@ -5688,7 +5696,7 @@ async function folderBrowser(v, recent, pending = false) {
       empty(
         "Files unavailable",
         "Could not list this folder’s files. If it keeps happening, update the app, then try again.",
-        button("Retry", "browse-retry", "", "secondary"),
+        button("Retry", "browse-retry", "", "secondary", "refresh-cw"),
       ) +
       "</div>"
     );
@@ -7806,7 +7814,7 @@ function videoDownloadCard(v, item) {
 }
 function videoHome(v, library) {
   const shelves = videoShelves(library, RECENT_VIDEOS, videoDownloadable() ? downloadedTitles(library, videoDownloadList(v.id)) : []);
-  if (!shelves.length) return empty("Nothing to watch yet", "Movies and shows appear here as their files are read.", "", "clapperboard");
+  if (!shelves.length) return empty("Nothing to watch yet", "Movies and shows appear here as their files are read.", "", "arca");
   return `<div class="video-shelves">${shelves
     .map((shelf) => {
       const posters = shelf.id !== "watch-next";
@@ -7992,7 +8000,7 @@ function videoBody(v, entry) {
       videoCaption(entry) +
       (videoWorking(entry)
         ? empty("Reading this library", "Movies and shows appear as their files are read.", "", "arca")
-        : empty("No videos yet", "Video files added to this folder appear here.", "", "clapperboard"))
+        : empty("No videos yet", "Movies, shows and other videos added to this folder appear here.", "", "arca"))
     );
   if (!tabs.includes(videoView.tab)) videoView = { ...videoView, tab: tabs[0] };
   return `${videoTabsMarkup(tabs)}${videoCaption(entry)}<div class="music-view video-view">${videoTabContent(v, library)}</div>`;
@@ -9083,7 +9091,10 @@ async function videoSettings() {
     icons();
     if (current.state === "matching") videoSettingsTimer = setTimeout(() => active() && void videoSettings(), 2000);
   } catch (error) {
-    if (active()) root.innerHTML = `<p class="hint">${escape(error.message)}</p>${button("Retry", "video-settings-retry", "", "secondary small-button", "refresh-cw")}`;
+    if (active()) {
+      root.innerHTML = contentFailure("video-settings-retry", error.message);
+      icons();
+    }
   }
 }
 function videoKeyDialog() {
@@ -9723,7 +9734,7 @@ async function renderMachines(serial = renderSerial, fetchData = true) {
       notice(issue, true, {
         id: "view:devices",
         action: "refresh",
-        actionLabel: "Retry now",
+        actionLabel: "Retry",
       });
     else noticeStore.clear("view:devices");
   }
@@ -9805,7 +9816,7 @@ async function renderMachines(serial = renderSerial, fetchData = true) {
       empty(
         "No hub linked",
         "Connect using a pairing code issued by your hub.",
-        button("Connect to a hub", "connect", "", "primary", "link"),
+        connectButton(),
       ),
     );
   if (status.role !== "hub") {
@@ -9983,8 +9994,8 @@ function alignDeviceEnds() {
     if (width) list.style.setProperty("--device-end", `${Math.ceil(width)}px`);
   }
 }
-function hubConnectionSection() {
-  return section("Hub connection", status.hub ? `<div class="device-list">${hubConnection()}</div>` : hubConnection());
+function hubConnectionSection(kind) {
+  return section("Hub connection", status.hub ? `<div class="device-list">${hubConnection()}</div>` : hubConnection(kind));
 }
 function backupActivity() {
   const p = status.backup?.progress;
@@ -10028,7 +10039,7 @@ function backupSummary() {
         .join("")
     : `<div class="backup-card">${icon("shield-alert")}<div class="row-main"><strong>No hub backup recorded</strong><p>Turn on full backup in a linked device’s Settings.</p></div></div>`;
 }
-function hubConnection() {
+function hubConnection(kind) {
   const connected = Boolean(status.hub);
   if (connected) {
     const hub = roster?.machines?.find((m) => m.isHub);
@@ -10056,7 +10067,7 @@ function hubConnection() {
           : "",
     });
   }
-  return `<div class="settings-card">${setting(connected ? `Connected to ${escape(hubName())}` : "Not connected", connected ? `<span class="path">${escape(status.hub)}</span>` : "Your local files and saved destinations are kept. Enter a new pairing code to connect.", connected ? (status.role === "replica" ? button("Disconnect…", "disconnect-hub", "", "secondary small-button", "unplug") : pill("Backup connection", "id", "shield")) : button(status.disconnectedHub ? "Reconnect…" : "Connect to hub…", "connect", "", "primary", "link"))}</div>`;
+  return `<div class="settings-card">${setting(connected ? `Connected to ${escape(hubName())}` : "Not connected", connected ? `<span class="path">${escape(status.hub)}</span>` : "Your local files and saved destinations are kept. Enter a new pairing code to connect.", connected ? (status.role === "replica" ? button("Disconnect…", "disconnect-hub", "", "secondary small-button", "unplug") : pill("Backup connection", "id", "shield")) : connectButton(kind))}</div>`;
 }
 async function renderSettings(fetchData = true, serial = renderSerial) {
   const interaction = statusRequestSerial;
@@ -10077,7 +10088,7 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
       notice(error.message, true, {
         id: "view:settings",
         action: "refresh",
-        actionLabel: "Retry now",
+        actionLabel: "Retry",
       });
     }
     if (interaction !== statusRequestSerial || $("#dialog").open) return;
@@ -10217,8 +10228,20 @@ async function renderSettings(fetchData = true, serial = renderSerial) {
           $("#notifications-enabled").checked = p.notifications;
       })
       .catch(() => {
-        if ($("#service-control"))
-          $("#service-control").textContent = "Service status unavailable";
+        if (view !== "settings") return;
+        const login = $("#service-control");
+        if (login) login.innerHTML = toggleControl("launch-at-login", "Launch at login");
+        for (const control of [$("#launch-at-login"), $("#notifications-enabled")]) {
+          if (!control) continue;
+          control.disabled = true;
+          const row = control.closest(".setting-row");
+          row.classList.add("switch-saving");
+          row.querySelector(".row-error")?.remove();
+          const failed = document.createElement("div");
+          setMessage(failed, "Could not read this setting.", "error");
+          failed.classList.add("row-error");
+          row.querySelector(".row-main").append(failed);
+        }
       });
   }
   icons();
@@ -10305,8 +10328,10 @@ async function imageLibrary() {
       icons();
       if (job?.state === "running") setTimeout(update, 1500);
     } catch (error) {
-      if (active())
-        root.innerHTML = `<p class="hint">${escape(error.message)}</p>${button("Retry", "images-refresh", "", "secondary small-button", "refresh-cw")}`;
+      if (active()) {
+        root.innerHTML = contentFailure("images-refresh", error.message);
+        icons();
+      }
     }
   };
   await update();
@@ -10613,6 +10638,11 @@ function fieldError(target, message) {
   target.addEventListener("input", () => clearFieldError(target), { once: true });
   return true;
 }
+function refuseField(target, message) {
+  if (!fieldError(target, message)) return;
+  const cells = [...target.querySelectorAll("input")];
+  (target.matches("input") ? target : cells.find((cell) => !cell.value) || cells[0])?.focus();
+}
 const NAME_REFUSAL = /^Enter a |already exists|through the folder’s exclusion settings/;
 const refusedName = (error) =>
   NAME_REFUSAL.test(error?.message || "") && fieldError($('#dialog [name="name"]'), error.message);
@@ -10789,6 +10819,17 @@ function disconnectAnyway() {
 }
 const BACKUP_FIRST = "Turn off full backup first";
 const ADDRESS_ERROR = "Enter the full hub address, including http:// or https:// and its port.";
+const CODE_ERROR = "Enter all six digits.";
+function hubEndpoint(value) {
+  try {
+    const url = new URL(String(value).trim());
+    return ["http:", "https:"].includes(url.protocol) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+const connectButton = (kind = "primary") =>
+  button(status.disconnectedHub ? "Reconnect…" : "Connect to hub…", "connect", "", kind, "link");
 function connectModal(endpoint = "", recovery = false) {
   endpoint ||= status.hub || status.disconnectedHub?.url || "";
   modal(
@@ -10803,20 +10844,18 @@ function connectModal(endpoint = "", recovery = false) {
     ) +
       `<label for="hub-address">Hub address</label><input id="hub-address" name="url" class="mono" value="${escape(endpoint)}" placeholder="https://arca.your-network" required><label>Pairing code</label>${codeFields("pair")}<p class="hint">Six digits, leading zeroes included. Works once; expires ten minutes after the hub generated it. Generating a new code invalidates the previous one.</p><p class="hint">Use HTTPS, verified Tailscale, or a private IPv4 address when the hub allows local network HTTP.</p>${recovery ? '<p class="hint">Replacing the hub reconnects existing folders, keeps local files and preserves differences as conflicts.</p>' : ""}`,
     async (f) => {
-      let endpoint;
-      try {
-        endpoint = new URL(f.get("url").trim());
-      } catch {
+      const endpoint = hubEndpoint(f.get("url"));
+      if (!endpoint) {
         fieldError($('#dialog [name="url"]'), ADDRESS_ERROR);
         return false;
       }
       const code = readCode("pair");
       if (code.length !== 6) {
-        fieldError($("#dialog .code-inputs"), "Enter all six digits.");
+        fieldError($("#dialog .code-inputs"), CODE_ERROR);
         return false;
       }
       const result = await api("/v1/connect", {
-        url: endpoint.origin,
+        url: endpoint,
         code,
         reconcile: recovery,
       });
@@ -11767,14 +11806,12 @@ async function handle(name, id, control) {
       ) +
         `<label for="hub-address">New address</label><input id="hub-address" name="url" class="mono" value="${escape(status.hub)}" placeholder="https://arca.your-network" required><p class="hint">The hub at the new address must be the same hub, with this device still paired. For a different hub, use replacement-hub recovery.</p>`,
       async (f) => {
-        let endpoint;
-        try {
-          endpoint = new URL(f.get("url").trim());
-        } catch {
+        const endpoint = hubEndpoint(f.get("url"));
+        if (!endpoint) {
           fieldError($('#dialog [name="url"]'), ADDRESS_ERROR);
           return false;
         }
-        const result = await api("/v1/hub-url", { url: endpoint.origin, confirmed: true });
+        const result = await api("/v1/hub-url", { url: endpoint, confirmed: true });
         roster = null;
         notice(`Hub address changed. Syncing with ${result.name || hub}.`);
       },
@@ -12436,7 +12473,7 @@ document.addEventListener("click", (e) => {
         notice(error.message, true, {
           id: "view:" + view,
           action: "refresh",
-          actionLabel: "Retry now",
+          actionLabel: "Retry",
         });
     });
     return;
@@ -12824,7 +12861,9 @@ async function showLogin(message = "") {
     e.preventDefault();
     const code = readCode("web");
     if (code.length !== 6) {
-      setMessage($("#login-error"), "Enter all six digits. Nothing has been sent.", "error");
+      $("#login-error").replaceChildren();
+      $("#login-error").className = "";
+      refuseField($("#web-login .code-inputs"), CODE_ERROR);
       return;
     }
     const submit = e.target.querySelector('button[type="submit"]');
@@ -12972,7 +13011,7 @@ function renderOnboarding() {
   if (o.step === 3)
     body = `<h1>A home for your folders</h1><p>${choosing ? "Folders are kept here as ordinary folders; music and movies stream or stay here, as you choose." : o.role === "replica" ? "Folders you select from the hub live here, as ordinary folders." : "Choose a default location for the folders you share."}</p><div class="root-selection"><div class="tile large">${icon("folder")}</div><div class="row-main"><strong>Folder root</strong><input aria-label="Folder root" class="mono" name="root" value="${escape(o.root)}" required></div>${native ? button("Change…", "pick-path", "root", "secondary small-button", "folder-input") : ""}</div>${choosing ? `<label>On the hub</label><div class="settings-card" id="setup-folders">${setupFolders(o)}</div><div id="setup-space" role="status"></div><p class="hint">Must be empty or new.</p>` : '<div id="setup-space"></div><p class="hint">Must be empty or new. Nothing is downloaded until you select folders.</p>'}${native ? "" : '<p class="hint">This path is on the server. In Docker, use persistent mounted storage; the default is /data/files.</p>'}`;
   $("#content").innerHTML =
-    `<div class="onboarding"><div class="onboarding-rail"><div class="brand"><img src="assets/arca-icon-small.svg" width="28" height="28" alt="Arca"><b>arca</b></div><div class="steps">${steps.map((label, i) => `<div class="step ${activeStep === i ? "current" : activeStep > i && !(connectSkipped && i === 1) ? "done" : ""}" ${activeStep === i ? 'aria-current="step"' : ""}><span>${activeStep > i && !(connectSkipped && i === 1) ? icon("check") : i + 1}</span>${label}${i === 1 && connectSkipped ? " · Not needed" : ""}</div>`).join("")}</div></div><form id="setup-form" class="onboarding-body">${body}<p id="setup-error" class="dialog-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" id="setup-back" class="ghost" ${o.step < 0 || o.initialized ? "disabled" : ""}>${icon("chevron-left")}Back</button>${choosing ? '<button type="button" id="setup-skip" class="secondary">Skip for now</button><button type="submit" class="primary"></button>' : `<button type="submit" class="primary">${o.step < 0 ? "Get started" : o.step === 3 ? "Finish" : "Continue"}${icon("chevron-right")}</button>`}</div></form></div>`;
+    `<div class="onboarding"><div class="onboarding-rail"><div class="brand"><img src="assets/arca-icon-small.svg" width="28" height="28" alt="Arca"><b>arca</b></div><div class="steps">${steps.map((label, i) => `<div class="step ${activeStep === i ? "current" : activeStep > i && !(connectSkipped && i === 1) ? "done" : ""}" ${activeStep === i ? 'aria-current="step"' : ""}><span>${activeStep > i && !(connectSkipped && i === 1) ? icon("check") : i + 1}</span>${label}${i === 1 && connectSkipped ? " · Not needed" : ""}</div>`).join("")}</div></div><form id="setup-form" class="onboarding-body" novalidate>${body}<p id="setup-error" class="dialog-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" id="setup-back" class="ghost" ${o.step < 0 || o.initialized ? "disabled" : ""}>${icon("chevron-left")}Back</button>${choosing ? '<button type="button" id="setup-skip" class="secondary">Skip for now</button><button type="submit" class="primary"></button>' : `<button type="submit" class="primary">${o.step < 0 ? "Get started" : o.step === 3 ? "Finish" : "Continue"}${icon("chevron-right")}</button>`}</div></form></div>`;
   $("#setup-back").onclick = () => {
     o.step =
       o.step === "access" || o.step === 2 || (o.step === 3 && o.role === "hub")
@@ -13054,7 +13093,7 @@ function renderOnboarding() {
         if (o.step === 0) {
           o.name = String(f.get("name")).trim();
           if (!o.name || o.name.length > 100)
-            throw new Error("Choose a name of up to 100 characters.");
+            return refuseField($("#setup-form [name=name]"), "Choose a name of up to 100 characters.");
           o.role = f.get("role");
           o.step = o.serverAccessRequired ? "access" : o.role === "hub" ? 3 : 2;
           renderOnboarding();
@@ -13062,7 +13101,7 @@ function renderOnboarding() {
         }
         if (o.step === "access") {
           const code = readCode("setup-access");
-          if (code.length !== 6) throw new Error("Enter all six digits.");
+          if (code.length !== 6) return refuseField($("#setup-form .code-inputs"), CODE_ERROR);
           if (o.serverAccessRequired) {
             await browserRequest("/auth/login", { code });
             o.serverAccessRequired = false;
@@ -13080,10 +13119,14 @@ function renderOnboarding() {
         }
         if (o.step === 2 && !o.paired) {
           o.url = String(f.get("url")).trim();
-          if (!o.url) throw new Error("Enter your hub address.");
-          if (readCode("onboarding").length !== 6 && !o.initialized)
-            throw new Error("Enter all six digits.");
+          const badAddress = !hubEndpoint(o.url);
+          const badCode = readCode("onboarding").length !== 6 && !o.initialized;
+          if (badCode) refuseField($("#setup-form .code-inputs"), CODE_ERROR);
+          if (badAddress) refuseField($("#setup-form [name=url]"), ADDRESS_ERROR);
+          if (badAddress || badCode) return;
         }
+        if (o.step === 3 && !$("#setup-form [name=root]").value.trim())
+          return refuseField($("#setup-form [name=root]"), "Choose a folder.");
         if (o.step === 3) o.root = (await inspectRoot()).root;
         if (!o.initialized) {
           await (
@@ -13107,9 +13150,15 @@ function renderOnboarding() {
           o.url = String(f.get("url") || o.url).trim();
           const code = readCode("onboarding");
           if (!current.hub) {
-            if (code.length !== 6) throw new Error("Enter all six digits.");
+            if (o.paired) {
+              o.paired = false;
+              renderOnboarding();
+              showError(new Error("This device is no longer paired. Enter a new code from your hub."));
+              return;
+            }
+            if (code.length !== 6) return refuseField($("#setup-form .code-inputs"), CODE_ERROR);
             try {
-              await api("/v1/connect", { url: o.url, code });
+              await api("/v1/connect", { url: hubEndpoint(o.url), code });
             } catch (error) {
               if (!(await api("/v1/status")).hub) throw error;
               o.paired = true;

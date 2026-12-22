@@ -350,7 +350,7 @@ test("a Devices load failure shows one notice with Retry and a hint naming the m
   });
   await until(() => ui.q('#notice [data-action="refresh"]'));
   assert.equal(ui.qa("#notice .notice-card").length, 1);
-  assert.equal(ui.q("#notice .notice-actions").textContent.trim(), "Retry now");
+  assert.equal(ui.q("#notice .notice-actions").textContent.trim(), "Retry");
   await until(() => [...ui.qa("#content .hint")].some((el) => el.textContent === "Discovery unavailable."));
   assert.equal(ui.qa("#content .hint").some((el) => /Discovery is down/.test(el.textContent)), false, "the technical text is not repeated");
 });

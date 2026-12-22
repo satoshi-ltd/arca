@@ -392,3 +392,20 @@ test("covers arrive in small batches while a long download is still running, and
   await refreshMusic(replica);
   assert.ok(!disk.has(`/covers/${STALE}-small.jpg`), "the complete pass prunes");
 });
+
+test("an audio library the hub fails to serve reports why until it is read", async () => {
+  const { replica } = phone({ cover: async () => ({}) });
+  replica.store.musicVersion = async () => null;
+  replica.store.musicLibrary = async () => null;
+  replica.client.api = async () => {
+    throw Object.assign(new Error("The library index is damaged."), { status: 500 });
+  };
+  await refreshMusic(replica);
+  const tick = replica.musicTick;
+  assert.ok(tick, "the open library is told to read again");
+  assert.equal((await folderLibrary(replica, "v")).error, "The library index is damaged.");
+  replica.client.api = async () => ({ unchanged: true });
+  await refreshMusic(replica);
+  assert.equal((await folderLibrary(replica, "v")).error, "");
+  assert.ok(replica.musicTick > tick);
+});

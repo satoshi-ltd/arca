@@ -3,9 +3,10 @@ import { ErrorNotice } from "./Notice";
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "./Text";
-import { EmptyState, HistoryGlyph, Icon, OfflineEmpty, useDesign } from "./components";
+import { EmptyState, HistoryGlyph, Icon, OfflineEmpty, OfflineNote, useDesign } from "./components";
 import { historyCaption } from "./home-data";
 import { bytes } from "./format";
+import { offlineHistory } from "./history-empty.js";
 import { recentWhen } from "./history-days.js";
 import { knownRecent, rememberRecent } from "./recent-cache";
 
@@ -57,9 +58,7 @@ export function FolderRecent({
   if (!connected && !page)
     return (
       <OfflineEmpty
-        icon="history"
-        title="No saved versions"
-        text="Connect to view recent versions. Local files remain in Files."
+        {...offlineHistory("No saved versions")}
         retry={() => {
           reconnect?.();
           retry((n) => n + 1);
@@ -74,9 +73,7 @@ export function FolderRecent({
   if (!page.versions.length && unreachable)
     return (
       <OfflineEmpty
-        icon="history"
-        title="No saved versions"
-        text="You are offline. Versions appear here once the hub is reachable."
+        {...offlineHistory("No saved versions")}
         retry={() => {
           reconnect?.();
           retry((n) => n + 1);
@@ -87,7 +84,7 @@ export function FolderRecent({
     <View style={s.section}>
       {error && <ErrorNotice error={error} hubName={hubName} hubOnly retry={() => retry((n) => n + 1)} />}
       {(!connected || page.offline) && (
-        <Text style={s.caption}>Offline · last known versions</Text>
+        <OfflineNote>showing saved versions</OfflineNote>
       )}
       {!!page.versions.length && (
         <View style={s.group}>

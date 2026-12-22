@@ -14,7 +14,7 @@ import {
   EmptyState,
   Field,
   Icon,
-  OfflineEmpty,
+  LibraryState,
   PressScale,
   Scaffold,
   Section,
@@ -780,6 +780,9 @@ function ResumeCard({ item, cover, canPlay, start, more, deviceId, relative }) {
 export function MusicLibrary({
   library,
   saved,
+  error,
+  hubName,
+  devices,
   indexing,
   offline,
   route,
@@ -827,12 +830,14 @@ export function MusicLibrary({
   }, [scrollKey]);
   if (!library) return <Scaffold label="Loading the library" />;
   if (!saved)
-    return offline ? (
-      <OfflineEmpty
-        icon="music"
-        title="You are offline"
-        text="Connect to the hub to load this Audio library."
-        retry={reconnect}
+    return offline || error ? (
+      <LibraryState
+        kind="audio"
+        state={offline ? "offline" : "failed"}
+        hubName={hubName}
+        error={error}
+        retry={offline ? reconnect : sync}
+        devices={devices}
       />
     ) : (
       <>
@@ -845,22 +850,9 @@ export function MusicLibrary({
     );
   if (!library.tracks.size)
     return streamed && offline ? (
-      <OfflineEmpty
-        icon="music"
-        title="You are offline"
-        text="Connect to the hub to load this Audio library."
-        retry={reconnect}
-      />
+      <LibraryState kind="audio" state="offline" hubName={hubName} retry={reconnect} devices={devices} />
     ) : (
-      <EmptyState
-        icon="arca"
-        title="Nothing to play on this phone yet"
-        text={
-          indexing
-            ? "The hub is reading this folder's tags. Tracks appear here as they sync."
-            : "Tracks and episodes appear here as this folder finishes syncing."
-        }
-      />
+      <LibraryState kind="audio" state={indexing ? "reading" : "empty"} />
     );
   const tabs = musicTabs(library);
   const tab = tabs.includes(route[0]?.kind) ? route[0].kind : tabs[0];
@@ -1248,17 +1240,20 @@ export function MusicLibrary({
   );
 }
 
-function PlaylistName({ name = "", label, locked, busy, submit }) {
-  const { s } = useDesign();
+function PlaylistName({ name = "", label, locked, busy, submit, error, clearError }) {
   const [value, setValue] = useState(name);
   const clean = value.trim();
   const ready = !locked && !!clean && clean !== name;
   return (
-    <View style={s.group}>
+    <>
       <Field
         label="Playlist name"
         value={value}
-        onChangeText={setValue}
+        error={error}
+        onChangeText={(next) => {
+          clearError();
+          setValue(next);
+        }}
         autoFocus
         autoCapitalize="sentences"
         returnKeyType="done"
@@ -1268,7 +1263,7 @@ function PlaylistName({ name = "", label, locked, busy, submit }) {
       <SheetFooter>
         <Button primary label={label} disabled={!ready} busy={busy} onPress={() => submit(clean)} />
       </SheetFooter>
-    </View>
+    </>
   );
 }
 
@@ -1290,7 +1285,7 @@ function DownloadActions({ names, act, divider }) {
   ));
 }
 
-export function MusicSheet({ sheet, library, cover, locked, busy, open, change, remove, removeTrack, favorite, downloads }) {
+export function MusicSheet({ sheet, library, cover, locked, busy, open, change, remove, removeTrack, favorite, downloads, nameError, clearNameError }) {
   const { s } = useDesign();
   if (sheet.kind === "music-actions")
     return (
@@ -1372,6 +1367,8 @@ export function MusicSheet({ sheet, library, cover, locked, busy, open, change, 
         label="Create"
         locked={locked}
         busy={busy}
+        error={nameError}
+        clearError={clearNameError}
         submit={(name) => change("create", { name, track: sheet.track })}
       />
     );
@@ -1382,6 +1379,8 @@ export function MusicSheet({ sheet, library, cover, locked, busy, open, change, 
         label="Rename"
         locked={locked}
         busy={busy}
+        error={nameError}
+        clearError={clearNameError}
         submit={(name) => change("rename", { name, playlist: sheet.playlist })}
       />
     );

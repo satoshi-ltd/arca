@@ -2092,7 +2092,7 @@ export class Engine {
       if (this.config.role === "replica" && !this.config.hub) return;
       if (e.syncInterrupted) {
         if (this.progress?.volume)
-          this.folderStates.set(this.progress.volume, { state: "pending" });
+          this.folderStates.set(this.progress.volume, { state: "pending", lastCompleted: this.store.volume(this.progress.volume)?.last_sync });
         this.progress = null;
         this.phase = "idle";
         if (!this.hubUnavailable) this.error = null;

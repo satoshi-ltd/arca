@@ -83,7 +83,7 @@ test("up to date is exactly the heading and the footer, whatever the number of f
 test("disconnected and choose a folder keep their heading and list no folders", async (t) => {
   const ui = await tray(t, { role: "replica", phase: "unlinked", lastSync: null, volumes: [folder("saved", { conflicts: 2 })] });
   assert.equal(ui.$(".tray-heading strong").textContent, "Disconnected");
-  assert.equal(ui.$(".tray-heading p").textContent, "Not yet verified");
+  assert.equal(ui.$(".tray-heading p").textContent, "Local files are kept on this device");
   const logo = ui.$(".tray-heading .tray-brand-icon");
   assert.equal(logo.getAttribute("src"), "assets/arca-icon-small.svg");
   assert.equal(logo.getAttribute("alt"), "Arca");
@@ -334,7 +334,8 @@ test("tray offers Start service and Quit while the daemon is unavailable", async
   ui.$('[data-action="start"]').click();
   await settle();
   assert.ok(ui.commands().includes("start_daemon"));
-  assert.equal(ui.$(".tray-heading strong").textContent, "Up to date");
+  assert.equal(ui.$(".tray-heading strong").textContent, "Not synced yet");
+  assert.equal(ui.$(".tray-heading p").textContent, "No completed sync yet · 0 folders");
 });
 
 test("the native tray reads offline while only the hub is unreachable", () => {
@@ -863,4 +864,12 @@ test("a Dock click shows the main window again when it is hidden or minimized", 
   assert.match(source, /fn show_main_window[\s\S]*?w\.show\(\);\s*let _ = w\.unminimize\(\);\s*let _ = w\.set_focus\(\);[\s\S]*?t\.hide\(\)/, "one function shows, unminimizes, focuses and closes the popover");
   assert.match(source, /"open" => \{\s*show_main_window\(app\);\s*\}/, "Open Arca uses it too");
   assert.match(source, /fn a_dock_click_shows_the_window_only_while_it_is_not_showing\(\)/, "the Rust test exists");
+});
+
+test("the tray tells a first sync still to come from a sync that is pending", async (t) => {
+  const ui = await tray(t, { role: "replica", phase: "idle", lastSync: null, volumes: [folder("docs", { sync: { state: "pending", lastCompleted: LAST } })] });
+  assert.equal(ui.$(".tray-heading strong").textContent, "Pending");
+  assert.match(ui.$(".tray-heading p").textContent, /^Last completed /);
+  const source = fs.readFileSync(new URL("../apps/desktop/src-tauri/src/main.rs", import.meta.url), "utf8");
+  assert.match(source, /"idle" if tray_state\(status\) == "alert" => "Arca · needs attention",\s+"idle" if status\["lastSync"\]\.is_null\(\)[\s\S]{0,160}\["lastCompleted"\][\s\S]{0,60}=> "Arca · not synced yet",\s+"idle" => "Arca · sync pending",/);
 });

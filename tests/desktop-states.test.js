@@ -92,8 +92,8 @@ test("a folder row's state tints its tile, leads its subtitle and drops the pill
   assert.ok(projects.querySelector('[data-action="locate-folder"]'));
   assert.match(projects.querySelector(".row-main").getAttribute("aria-label"), /, Path missing$/);
   const music = row("music");
-  assert.equal(music.querySelector(".tile.wa, .tile.er, .tile.id"), null, "pending keeps the normal tile");
-  assert.equal(music.querySelector(".meta").textContent, "Pending · 20 files · 2.0 KB");
+  assert.equal(music.querySelector(".tile.wa, .tile.er, .tile.id"), null, "a folder that never synced keeps the normal tile");
+  assert.equal(music.querySelector(".meta").textContent, "Not synced yet · 20 files · 2.0 KB");
   assert.equal(row("backups").querySelector(".meta").textContent, "20 files · 2.0 KB");
   assert.equal(w.document.querySelector(".folder-card .pill"), null, "no folder row carries a state pill");
   const app = source("app.js");

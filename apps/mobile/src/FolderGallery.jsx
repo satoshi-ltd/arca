@@ -23,8 +23,7 @@ import { Text } from "./Text";
 import {
   Eyebrow,
   Button,
-  EmptyState,
-  OfflineEmpty,
+  LibraryState,
   StatusRow,
   Icon,
   MediaPlaceholder,
@@ -382,6 +381,8 @@ const Tile = memo(function Tile({
 export function FolderGallery({
   api,
   connected,
+  hubName,
+  devices,
   offline = false,
   paused = false,
   store,
@@ -1744,16 +1745,16 @@ export function FolderGallery({
           />
         )}
       {!!error && linked && !sections.length && (
-        <View style={s.stack}>
-          <Text style={s.caption}>{error}</Text>
-          <Button
-            label="Retry"
-            onPress={() => {
-              setError("");
-              setRetry((value) => value + 1);
-            }}
-          />
-        </View>
+        <LibraryState
+          kind="photos"
+          state="failed"
+          hubName={hubName}
+          error={error}
+          retry={() => {
+            setError("");
+            setRetry((value) => value + 1);
+          }}
+        />
       )}
       {density === "years" &&
         years.map((year) => (
@@ -1862,26 +1863,23 @@ export function FolderGallery({
         !(error && linked) &&
         (loading || (!gallery && linked) ? (
           <Scaffold label="Loading photos" />
-        ) : connected && offline ? (
-          <OfflineEmpty
-            icon="image"
-            title="Nothing saved on this phone"
-            text="You are offline. Photos from this folder appear here once they have downloaded."
-            retry={() => {
+        ) : !linked ? (
+          <LibraryState
+            kind="photos"
+            state="offline"
+            hubName={hubName}
+            devices={devices}
+            retry={connected ? () => {
               reconnect?.();
               setError("");
               setRetry((value) => value + 1);
-            }}
+            } : undefined}
           />
         ) : (
-          <EmptyState
-            icon="arca"
-            title="No photos yet"
-            text={
-              uploads
-                ? "Photos from this phone appear here as they upload."
-                : "Photos added to this folder appear here."
-            }
+          <LibraryState
+            kind="photos"
+            state="empty"
+            text={uploads ? "Photos from this phone appear here as they upload." : undefined}
           />
         ))}
       <PhotoViewer

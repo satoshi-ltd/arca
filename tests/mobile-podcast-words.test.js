@@ -26,6 +26,5 @@ test("episodes are named as episodes and Now playing draws the podcast glyph", (
 });
 
 test("a library whose contents are not known yet does not call itself music", () => {
-  assert.doesNotMatch(music, /"Loading music"|artists and albums after the next sync|"No music on this phone yet"/);
-  assert.match(music, /title="Nothing to play on this phone yet"/);
+  assert.doesNotMatch(music, /"Loading music"|artists and albums after the next sync/);
 });

@@ -160,7 +160,7 @@ const poll = async (ui) => {
 test("the sidebar heading draws its tick and settles once when it turns Up to date, never at first sight or on a refresh already Up to date", async (t) => {
   const ui = await boot(t, { lucide: true });
   visible(ui);
-  assert.equal(ui.$("#connection").textContent, "Checking sync");
+  assert.equal(ui.$("#connection").textContent, "Pending");
   assert.equal(ui.running(ui.$("#connection svg")).length, 0);
   ui.status.lastSync = new Date().toISOString();
   await poll(ui);
