@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.44 — 2026-12-22
+
+- iPhone: files are hashed by the system instead of in JavaScript, off the interface's thread, so checking downloads, scanning folders and preparing album uploads no longer block the app.
+
+Needs: native build
+
 ## 0.10.43 — 2026-12-22
 
 - iPhone: a background sync that starts while the phone is locked can read its credential, so it no longer fails. An existing pairing moves over by itself the first time the updated app opens.

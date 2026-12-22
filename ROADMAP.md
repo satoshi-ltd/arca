@@ -30,9 +30,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 - **MOB-EXPORT-DEADLINE** — A large video's export is limited by stalls, not by total time
   `bug · agent · normal · native` · small
   iOS and Android give the whole export one 90 s deadline, so an original that needs longer (an iCloud download, a long 4K clip) never uploads. Accept: the deadline restarts on each chunk in Swift and Kotlin; the JS contract test covers the error codes.
-- **NAT-IOS-HASH** — Native hashing on iOS
-  `feature · agent · high · native`
-  accept: a Swift `hashFile` using CryptoKit reads 1 MiB at a time off the main thread with the same storage check as Android's, and a JS test shows the native path is used instead of the JavaScript SHA-256 fallback in `files.js` (today every download verification, scan, album upload and preview check on iOS hashes in JavaScript and blocks the UI).
 
 ## In progress
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -15,6 +16,17 @@ public class ArcaNetworkModule: Module {
     }
     guard roots.contains(where: { target.path.hasPrefix($0 + "/") }) else { throw NetworkUnavailable() }
     return target
+  }
+  private func sha256(of file: URL) throws -> String {
+    let handle = try FileHandle(forReadingFrom: file)
+    defer { try? handle.close() }
+    var digest = SHA256()
+    while try autoreleasepool(invoking: {
+      guard let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty else { return false }
+      digest.update(data: data)
+      return true
+    }) {}
+    return digest.finalize().map { String(format: "%02x", $0) }.joined()
   }
   private func liveRequestSession(_ id: String) throws -> URLSession {
     requestLock.lock(); defer { requestLock.unlock() }
@@ -63,6 +75,14 @@ public class ArcaNetworkModule: Module {
     }
     AsyncFunction("exportGalleryAsset") { (id: String, destination: String) async throws -> [[String: String]] in
       return try await GalleryExport.export(id: id, destination: destination)
+    }
+    AsyncFunction("hashFile") { (uri: String) async throws -> String in
+      guard let file = try? self.privateFile(uri) else { throw FileOutsideStorage() }
+      return try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global(qos: .utility).async {
+          continuation.resume(with: Result { try self.sha256(of: file) })
+        }
+      }
     }
     AsyncFunction("copyText") { (text: String) async in
       await MainActor.run { UIPasteboard.general.string = text }
@@ -225,6 +245,10 @@ public class ArcaNetworkModule: Module {
     return parts.count == 4 && parts[0] == 100 && (64...127).contains(parts[1]) && parts.allSatisfy { (0...255).contains($0) }
   }
 }
+class FileOutsideStorage: Exception {
+  override var reason: String { "File is outside app storage" }
+}
+
 class NetworkUnavailable: Exception {
   override var reason: String { "Connect to the hub’s local Wi-Fi and use its private IPv4 address, or connect Tailscale on both devices." }
 }

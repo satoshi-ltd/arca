@@ -107,6 +107,31 @@ test("a child of a listed folder and the staging file of a copy into a bracketed
   assert.match(staged, javaLegal, staged);
 });
 
+test("iOS hashes a file of the app natively, in blocks and only inside app storage, like Android", async (t) => {
+  const swift = fs.readFileSync(new URL("../apps/mobile/modules/arca-network/ios/ArcaNetworkModule.swift", import.meta.url), "utf8");
+  const [, body] = swift.match(/AsyncFunction\("hashFile"\) \{ \(uri: String\) async throws -> String in([\s\S]*?)\n    \}\n/);
+  assert.match(body, /self\.privateFile\(uri\)/);
+  assert.match(body, /DispatchQueue\.global\(qos: \.utility\)\.async/);
+  assert.match(swift, /import CryptoKit/);
+  assert.match(swift, /read\(upToCount: 1024 \* 1024\)/);
+  const container = "file:///var/mobile/Containers/Data/Application/2D0B/";
+  const document = Paths.document;
+  Paths.document = { uri: `${container}Documents/` };
+  Paths.cache = { uri: `${container}Library/Caches/` };
+  const hashed = [];
+  native.hashFile = async (file) => (hashed.push(file), "native");
+  made.length = 0;
+  t.after(() => {
+    Paths.document = document;
+    delete Paths.cache;
+    delete native.hashFile;
+  });
+  const own = [`${container}Documents/arca/s/folders/v/a.jpg`, `${container}Library/Caches/arca-incoming/b.jpg`];
+  for (const uri of own) assert.equal(await files.hash(uri), "native");
+  assert.deepEqual(hashed, own);
+  assert.deepEqual(made, [], "the JavaScript hash never opens them");
+});
+
 test("the Android exporter returns the staged original under the address it was given, which the phone hashes natively", async (t) => {
   const exporter = fs.readFileSync(
     new URL("../apps/mobile/modules/arca-network/android/src/main/java/expo/modules/arcanetwork/GalleryExport.kt", import.meta.url),
