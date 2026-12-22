@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.42 — 2026-12-22
+
+- Android: moving to a new phone no longer copies Arca's data to it. The new phone used to start with the old one's credential and identity, so two phones synced as one; now it starts empty, pairs and syncs again from the hub.
+
+Needs: native build
+
 ## 0.10.41 — 2026-12-22
 
 - Desktop and web: Continue and Start over play a podcast episode inside its show, and a long track inside its album, so Next works and playback goes on. Until now they played that one item and stopped.

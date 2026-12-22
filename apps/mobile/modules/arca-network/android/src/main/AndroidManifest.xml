@@ -4,7 +4,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-  <application>
+  <application android:dataExtractionRules="@xml/arca_data_extraction_rules">
     <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="true" />
     <service android:name=".MusicService" android:exported="true" android:foregroundServiceType="mediaPlayback">
       <intent-filter>
