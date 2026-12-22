@@ -50,11 +50,11 @@ import {
 import { player, useMusicPlayer } from "./music-player";
 import { ChangeFade, RiseOnce, useFlight, useRetained } from "./motion";
 import { motion } from "./design-tokens.js";
-import { fraction, resumeCandidate, savedPosition, timeLeft } from "./audio-positions.js";
+import { fraction, isFinished, playedRow, resumeCandidate, savedPosition, timeLeft } from "./audio-positions.js";
 import { sleepLabel } from "./sleep-timer.js";
 import { useNow } from "./audio-session.js";
 import { downloadGlyph } from "./video-downloads.js";
-import { loadingControl, playbackError, playingNoun } from "./stream-state.js";
+import { loadedIn, loadingControl, playbackError, playingNoun } from "./stream-state.js";
 
 const PAGE = 120;
 
@@ -492,12 +492,13 @@ function TrackList({
           const current = isCurrent(row);
           const saved = current ? null : savedPosition(positions, track);
           const glyph = download ? downloadGlyph(download(track)) : null;
+          const played = track.podcast && !current && isFinished(playedRow(positions, track));
           return (
             <PressScale
               key={key}
               scale={false}
               accessibilityRole="button"
-              accessibilityLabel={`${canPlay ? (saved ? "Resume" : "Play") : "Open"} ${track.title}, ${track.artist}${saved ? `, ${timeLeft(saved.duration - saved.position)}` : ""}${glyph ? `, ${glyph.label}` : ""}`}
+              accessibilityLabel={`${canPlay ? (saved ? "Resume" : "Play") : "Open"} ${track.title}, ${track.artist}${saved ? `, ${timeLeft(saved.duration - saved.position)}` : ""}${played ? ", played" : ""}${glyph ? `, ${glyph.label}` : ""}`}
               accessibilityActions={
                 actions ? [{ name: "actions", label: rowActions(track) }] : undefined
               }
@@ -536,6 +537,7 @@ function TrackList({
               {!track.podcast && !!track.duration && !saved && !current && (
                 <Text style={s.caption}>{formatDuration(track.duration)}</Text>
               )}
+              {played && <Icon name="check" size={20} color={c.mute} />}
               {actions && (
                 <Pressable
                   accessibilityRole="button"
@@ -573,6 +575,15 @@ const readyRows = (library, ids) =>
       number: track.track ?? index + 1,
     }));
 
+function CollectionPlay({ tracks, label, start, toggle }) {
+  const [state] = useMusicPlayer(true);
+  const settled = useRef(null);
+  if (state?.id && !state.buffering) settled.current = state.id;
+  const here = loadedIn(state, settled.current, tracks);
+  const playing = here && isPlaying(state);
+  return <Button primary label={playing ? "Pause" : label(here)} icon={playing ? "pause" : "play"} onPress={here ? toggle : start} />;
+}
+
 function Collection({
   title,
   subtitle,
@@ -598,6 +609,7 @@ function Collection({
   download,
   streamed,
   flat = false,
+  toggle,
 }) {
   const { s, wide, compact } = useDesign();
   const flight = useFlight("collection", true);
@@ -629,11 +641,11 @@ function Collection({
         <View style={s.collectionActions}>
           {canPlay && first && (
             <View style={s.collectionAction}>
-              <Button
-                primary
-                label={resume ? "Continue" : "Play"}
-                icon="play"
-                onPress={() => play(context, start.track, false, start.index, start.position)}
+              <CollectionPlay
+                tracks={tracks}
+                label={(loaded) => (resume || (show && loaded) ? "Continue" : "Play")}
+                start={() => play(context, start.track, false, start.index, start.position)}
+                toggle={toggle}
               />
             </View>
           )}
@@ -1128,6 +1140,7 @@ export function MusicLibrary({
           context={folderContext(folderId, show.id)}
           canPlay={canPlay}
           play={play}
+          toggle={() => command("toggle")}
           isCurrent={playingRow}
           cover={cover}
           actions={(row) => trackActions({ track: row.track })}
@@ -1156,6 +1169,7 @@ export function MusicLibrary({
           context={folderContext(folderId, album.id)}
           canPlay={canPlay}
           play={play}
+          toggle={() => command("toggle")}
           isCurrent={playingRow}
           cover={cover}
           actions={(row) => trackActions({ track: row.track })}
@@ -1182,6 +1196,7 @@ export function MusicLibrary({
         context={folderContext(folderId, playlist.id)}
         canPlay={canPlay}
         play={play}
+        toggle={() => command("toggle")}
         isCurrent={(row) =>
           playingRow(row) &&
           baseContext(node.context) === playlist.id &&
@@ -1554,9 +1569,10 @@ export function MiniPlayer({ library, cover, open, command, sleep, stream }) {
           accessibilityRole="button"
           accessibilityLabel={noun ? `Next ${noun}` : "Next"}
           hitSlop={8}
+          accessibilityState={{ disabled: !state.hasNext }}
           disabled={!state.hasNext}
           onPress={() => command("next")}
-          style={s.miniControl}
+          style={[s.miniControl, !state.hasNext && s.disabled]}
         >
           <Icon name="skip-forward" size={22} color={c.ink} />
         </Pressable>

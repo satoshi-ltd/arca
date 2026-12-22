@@ -261,7 +261,7 @@ test("the decided phone geometry: display headline, 64 dp Now playing header, fl
   const led = '<div class="m-setting m-line"><div class="m-tile"><span data-icon="[a-z0-9-]+" data-size="16"><\\/span><\\/div><div class="m-stack m-grow"><span class="m-row-title">';
   assert.equal(searching.split('<div class="m-setting m-line">').length - 1, 9);
   assert.equal((searching.match(new RegExp(led, "g")) || []).length, 9, "a recent search, an action and Show all lead with the app's tile and row title");
-  assert.match(search, /<View style=\{\[s\.tile, item\.type === "artist" && s\.searchCoverRound\]\}>\s+<Icon name=\{[^}]+\} size=\{16\} color=\{c\.accent\} \/>/);
+  assert.match(search, /<View style=\{s\.tile\}>\s+<Icon name=\{[^}]+\} size=\{16\} color=\{c\.accent\} \/>/);
   const { kit } = await kitRules();
   assert.deepEqual(kit(".m-srch-sel", "background"), [s.historyRowChosen.backgroundColor], "the Fold's chosen result is filled as the app fills it");
   for (const hit of phone.match(/<div class="m-row">.*?<div class="m-row-action">/g) || []) assert.match(hit, /<div class="m-stack"><span class="m-row-title">[^<]+<\/span><span class="m-caption">/);
@@ -282,8 +282,8 @@ test("the kit's mini player and Now playing follow the app's structure", async (
   const page = fs.readFileSync(new URL("../design/mobile.html", import.meta.url), "utf8");
   const players = page.match(/<div class="m-player-controls">.*?<\/div>/g);
   assert.ok(players.length > 0);
-  for (const player of players) assert.match(player, /^<div class="m-player-controls">(<span class="m-player-control"><span data-icon="[\w-]+" data-size="22"><\/span><\/span>){2}<\/div>$/);
-  assert.equal((read("MusicLibrary.jsx").match(/style=\{s\.miniControl\}/g) || []).length, 2);
+  for (const player of players) assert.match(player, /^<div class="m-player-controls">(<span class="m-player-control( m-disabled" aria-label="Next track, unavailable)?"><span data-icon="[\w-]+" data-size="22"><\/span><\/span>){2}<\/div>$/);
+  assert.equal((read("MusicLibrary.jsx").match(/s\.miniControl\b/g) || []).length, 2);
   const links = page.match(/<div class="m-np-links">.*?<\/div>/g);
   assert.ok(links.length > 0);
   for (const link of links) assert.match(link, /^<div class="m-np-links"><span class="m-np-link">[^<]+<\/span>(<span class="m-np-link">·<\/span><span class="m-np-link">[^<]+<\/span>)?<\/div>$/);

@@ -24,4 +24,7 @@ export function playbackError(state, { podcast = false, noun = podcast ? "episod
   return noun === "episode" ? raw.replace(/\btrack\b/g, "episode") : raw;
 }
 
-export const loadingControl = (state) => !!state?.buffering && !state?.error;
+export const loadedIn = (state, settled, tracks) =>
+  !!state?.id && !state.ended && settled === state.id && tracks.includes(parseTrackNode(state.id)?.track);
+
+export const loadingControl = (state) => !!state?.buffering && !state.error && state.playWhenReady !== false;

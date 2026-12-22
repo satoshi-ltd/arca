@@ -10,6 +10,7 @@ import {
   librarySummary as videoSummary,
   searchVideos,
   shelfTarget,
+  videoBack,
   videoSearchRoute,
   videoSheet,
   watchedTargets,
@@ -377,7 +378,7 @@ export default function App() {
   const downloads = useRef(null);
   const [audioDownloads, setAudioDownloads] = useState(() => new Map());
   const audioManager = useRef(null);
-  const videoBack = useRef(null);
+  const videoBackPress = useRef(null);
   const [musicEdits, setMusicEdits] = useState(0);
   const [filesLoading, setFilesLoading] = useState(false);
   const [recentLoading, setRecentLoading] = useState(false);
@@ -1298,7 +1299,7 @@ export default function App() {
       ? videoSummary(shownVideo.library)
       : "Streams from hub · not on this phone";
   const videoTitleOpen = videoDeep && !!shownVideo?.library;
-  videoBack.current = videoTitleOpen ? () => setVideoRoute(videoRoute.slice(0, 1)) : null;
+  videoBackPress.current = videoTitleOpen ? () => setVideoRoute(videoBack(videoRoute, shownVideo.library)) : null;
   async function networkType() {
     const network = requireOptionalNativeModule("ExpoNetwork") ? require("expo-network") : null;
     return network ? network.getNetworkStateAsync() : null;
@@ -2498,7 +2499,7 @@ export default function App() {
     lastDepth.current = depth;
     lastPlace.current = place;
   }, [depth, place]);
-  const screenKey = `${screen}:${onboarding ? onboardingStep : ""}:${folder?.id || ""}${musicView ? `:${musicAt ? musicAt.level + 1 : musicRoute.length}:${JSON.stringify(musicAt ? musicRoute[musicAt.level] : musicRoute.at(-1))}` : videoView ? `:${videoRoute.length}:${videoRoute[1]?.id ?? ""}` : `:${directory}`}`;
+  const screenKey = `${screen}:${onboarding ? onboardingStep : ""}:${folder?.id || ""}${musicView ? `:${musicAt ? musicAt.level + 1 : musicRoute.length}:${JSON.stringify(musicAt ? musicRoute[musicAt.level] : musicRoute.at(-1))}` : videoView ? `:${videoRoute.length}:${videoRoute.length > 1 ? videoRoute.at(-1).id ?? "" : ""}` : `:${directory}`}`;
   const musicPageMenu = musicDeep && !musicSplit ? musicMenu(musicRoute[musicAt.level], musicShown, audioStreaming) : null;
   const musicArtist =
     musicDeep && musicSplit && musicRoute[musicAt.level].kind === "artist"
@@ -2669,8 +2670,8 @@ export default function App() {
         setMusicRoute(musicRoute.slice(0, -1));
         return true;
       }
-      if (folder && view === "Folders" && videoBack.current) {
-        videoBack.current();
+      if (folder && view === "Folders" && videoBackPress.current) {
+        videoBackPress.current();
         return true;
       }
       if (folder && view === "Folders") {

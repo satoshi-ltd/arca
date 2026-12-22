@@ -472,6 +472,7 @@ export function titleActions(item, saved = null) {
 export function deleteChoices(item, season = null) {
   if (!item) return [];
   if (item.kind === "movie") return [{ name: "delete-movie", label: "Delete movie…", title: item.title, items: [item], unit: "movie" }];
+  if (item.kind === "other") return [{ name: "delete-video", label: "Delete video…", title: item.title, items: [item], unit: "video" }];
   if (item.kind === "episode") return [{ name: "delete-episode", label: "Delete episode…", title: episodeTitle(item), items: [item], unit: "episode" }];
   if (item.kind !== "show") return [];
   const chosen = item.seasons.find((entry) => entry.season === season);
@@ -488,8 +489,27 @@ export function survivesDeletion(item, deleted) {
 }
 
 export function routeAfterDeletion(route, library, deleted) {
-  const open = library?.items.get(route[1]?.id);
-  return open && !survivesDeletion(open, deleted) ? route.slice(0, 1) : route;
+  const kept = route.filter((entry) => {
+    const item = entry.kind === "title" && library?.items.get(entry.id);
+    return !item || survivesDeletion(item, deleted);
+  });
+  if (kept.length === route.length) return route;
+  return kept.filter((entry, index) => entry.kind !== "title" || entry.id !== kept[index + 1]?.id);
+}
+
+export function videoBack(route, library) {
+  let back = route.slice(0, -1);
+  while (back.length > 1 && (!library?.items.has(back.at(-1).id) || back.at(-1).id === route.at(-1).id)) back = back.slice(0, -1);
+  return back.length ? back : route;
+}
+
+export function shownSeason(library, show, entry = {}) {
+  const focus = entry.episode ? library.items.get(entry.episode) : null;
+  return (
+    show.seasons.find((item) => item.season === entry.season) ||
+    show.seasons.find((item) => item.season === (focus || playTarget(library, show))?.season) ||
+    show.seasons[0]
+  );
 }
 
 export function downloadTargets(item) {
@@ -511,7 +531,9 @@ export function artKeys(value) {
   return keys;
 }
 
-export function videoBackLabel(route) {
+export function videoBackLabel(route, library = null) {
+  const back = videoBack(route, library).at(-1);
+  if (back?.kind === "title") return library.items.get(back.id).title;
   return TAB_LABELS[route?.[0]?.kind] || "Library";
 }
 

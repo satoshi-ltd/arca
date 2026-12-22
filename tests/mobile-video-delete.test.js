@@ -115,6 +115,27 @@ test("a finished delete leaves the route alone unless it still shows the deleted
   assert.equal(routeAfterDeletion(andor, null, show), andor);
 });
 
+test("a delete takes the title out of the middle of a Related route too", () => {
+  const lib = library();
+  const home = { kind: "movies" };
+  const [andor, heat] = [{ kind: "title", id: "s1" }, { kind: "title", id: "m1" }];
+  const gone = [lib.items.get("m1")];
+  assert.deepEqual(routeAfterDeletion([home, andor, heat], lib, gone), [home, andor], "back to the title it was opened from");
+  assert.deepEqual(routeAfterDeletion([home, heat, andor], lib, gone), [home, andor]);
+  assert.deepEqual(routeAfterDeletion([home, andor, heat, andor], lib, gone), [home, andor], "the two visits around it become one level");
+});
+
+test("an Others video deletes as a video, in the sheet, the confirmation and the notice", () => {
+  const lib = normalizeLibrary({ version: "1", other: [{ id: "o1", path: "Beach.mp4", rev: 3, title: "Beach" }] });
+  const [choice] = deleteChoices(lib.items.get("o1"));
+  assert.deepEqual([choice.label, choice.items], ["Delete video…", [lib.items.get("o1")]]);
+  const confirm = deleteVideo(choice);
+  assert.deepEqual([confirm.title, confirm.label], ["Delete “Beach”?", "Delete video"]);
+  assert.match(confirm.message, /^Removes the file from the hub/);
+  assert.equal(deleteNotice({ deleted: choice.items, failed: [] }, choice.unit), "Video deleted.");
+  assert.equal(deleteNotice({ deleted: [], failed: choice.items }, choice.unit), "Deleted 0 of 1 video. 1 could not be removed.");
+});
+
 test("the sheet, the episode actions and the confirmation are wired to the hub client and the download removal", () => {
   assert.match(screen, /<View style=\{s\.destructiveActionGroup\}>[\s\S]*?danger[\s\S]*?act\(choice\.name\)/);
   assert.match(screen, /\{!!more && \(\s+<Pressable accessibilityRole="button" accessibilityLabel="Episode actions" hitSlop=\{4\} onPress=\{\(\) => more\(ep\)\} style=\{\(\{ pressed \}\) => \[s\.musicRowAction, pressed && s\.musicPressed\]\}>\s+<Icon name="more" size=\{20\} color=\{c\.mute\} \/>/, "phone and Fold rows show the music row ⋯");

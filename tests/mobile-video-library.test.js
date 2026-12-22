@@ -21,6 +21,8 @@ import {
   titleFacts,
   titleFile,
   titleActions,
+  shownSeason,
+  videoBack,
   videoBackLabel,
   videoSearchRoute,
   videoSheet,
@@ -379,4 +381,27 @@ test("a watched episode with a leftover position never wins Play: the next unwat
   const left = (updated) => ({ position: 2800, duration: 2880, updated, device: "other" });
   assert.equal(nextEpisode(build([episode(1, 1, { watched: true }), episode(1, 2, { watched: true, position: left(90) }), episode(1, 3)])).id, "e:Breaking Bad/S1E3.mkv");
   assert.equal(nextEpisode(build([episode(1, 1, { watched: true }), episode(1, 2, { watched: true, position: left(90) }), episode(1, 3, { position: { position: 600, duration: 2880, updated: 10, device: "other" } })])).id, "e:Breaking Bad/S1E3.mkv", "an unwatched episode in progress beats a newer leftover on a watched one");
+});
+
+test("Back from a Related title names and opens the one before it, skipping titles the library lost", () => {
+  const library = normalizeLibrary(sample());
+  const tab = { kind: "movies" };
+  const inception = { kind: "title", id: "m:inception|2010" };
+  const bluey = { kind: "title", id: "s:bluey" };
+  const gone = { kind: "title", id: "m:gone" };
+  assert.equal(videoBackLabel([tab, inception], library), "Movies");
+  assert.equal(videoBackLabel([tab, inception, bluey], library), "Inception");
+  assert.deepEqual(videoBack([tab, inception, bluey], library), [tab, inception]);
+  assert.deepEqual(videoBack([tab, inception, gone, bluey], library), [tab, inception]);
+  assert.equal(videoBackLabel([tab, gone, bluey], library), "Movies");
+  assert.deepEqual(videoBack([tab, gone], library), [tab]);
+  assert.deepEqual(videoBack([tab, inception, gone, inception], library), [tab], "never back to the title already open");
+});
+
+test("the season a show opens on is the chosen one, the focused episode's, then the next to watch", () => {
+  const library = normalizeLibrary(sample());
+  const show = library.shows.find((item) => item.seasons.length === 3);
+  assert.equal(shownSeason(library, show, { season: 2 }).season, 2);
+  assert.equal(shownSeason(library, show, { episode: show.seasons[1].episodes[0].id }).season, 2);
+  assert.equal(shownSeason(library, show).season, 1);
 });

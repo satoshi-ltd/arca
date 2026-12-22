@@ -423,7 +423,9 @@
 }
 .m-action.m-disabled,
 .m-button.m-disabled,
-.m-viewer-button.m-disabled {
+.m-viewer-button.m-disabled,
+.m-transport > .m-disabled,
+.m-player-control.m-disabled {
   opacity: 0.5;
 }
 .m-approval-title {
@@ -1659,9 +1661,6 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
-}
-.m-srch-round {
-  border-radius: 50%;
 }
 .m-srch-chip {
   display: inline-flex;

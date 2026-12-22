@@ -93,7 +93,7 @@ test("a track still downloading stays in its album, dimmed, labelled and not pla
   assert.match(waiting, /style=\{\[s\.caption, s\.musicPending\]\}>\s+\{NOTES\[row\.state\]\}/);
   assert.match(read("src/theme.js"), /musicPending: \{ color: c\.mute \},/);
   assert.match(library, /subtitle=\{albumSummary\(album\)\}\s+coverUri=\{cover\(album\.cover, "large"\)\}\s+rows=\{albumRows\(library, album\)\}\s+tracks=\{album\.tracks\}/, "rows include pending tracks; Play and Shuffle use the tracks on the phone");
-  assert.match(library, /: \{ track: first, index: 0, position: savedPosition\(positions, first\)\?\.position \|\| 0 \};[\s\S]*?onPress=\{\(\) => play\(context, start\.track, false, start\.index, start\.position\)\}/, "Play starts at the first track on the phone, where it was left");
+  assert.match(library, /: \{ track: first, index: 0, position: savedPosition\(positions, first\)\?\.position \|\| 0 \};[\s\S]*?start=\{\(\) => play\(context, start\.track, false, start\.index, start\.position\)\}/, "Play starts at the first track on the phone, where it was left");
 });
 
 test("playlists get their tab, screen, search group and Recent rows, and every track row ends in a ⋯", () => {
@@ -448,7 +448,7 @@ test("an album's Play and Shuffle take their own row under the header, an equal 
   const head = library.slice(library.indexOf("<View style={[s.musicHeader, wide && s.musicHeaderWide]}>"), library.indexOf("<TrackList"));
   const text = head.slice(0, head.indexOf("<View style={s.collectionActions}>"));
   assert.doesNotMatch(text, /<Button/, "nothing but the title and facts sits beside the cover");
-  assert.match(head, /<View style=\{s\.collectionActions\}>\s+\{canPlay && first && \(\s+<View style=\{s\.collectionAction\}>\s+<Button\s+primary/);
+  assert.match(head, /<View style=\{s\.collectionActions\}>\s+\{canPlay && first && \(\s+<View style=\{s\.collectionAction\}>\s+<CollectionPlay/);
   assert.match(head, /<View style=\{s\.collectionAction\}>\s+<Button label="Shuffle" icon="shuffle" onPress=\{shuffle\} \/>\s+<\/View>/);
   assert.match(head, /\{shownMenu && <Button iconOnly label=\{menuLabel\} icon="more" onPress=\{shownMenu\} \/>\}/, "the streamed library's ⋯ keeps its square");
   const theme = read("src/theme.js");

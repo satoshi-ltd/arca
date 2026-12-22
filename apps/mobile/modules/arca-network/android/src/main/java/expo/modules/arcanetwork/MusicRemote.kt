@@ -75,7 +75,7 @@ class MusicRemote(private val context: Context, private val emit: (Map<String, A
     val controller = controller()
     return withContext(Dispatchers.Main) {
       when (name) {
-        "toggle" -> if (controller.isPlaying) controller.pause() else {
+        "toggle" -> if (controller.playWhenReady && controller.playbackState in setOf(Player.STATE_READY, Player.STATE_BUFFERING)) controller.pause() else {
           if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
           if (controller.playbackState == Player.STATE_ENDED) controller.seekToDefaultPosition(0)
           controller.play()

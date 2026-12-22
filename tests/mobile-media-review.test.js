@@ -66,6 +66,7 @@ test("a streamed track shows buffering, names the hub when it fails and never sa
   assert.equal(loadingControl({ buffering: true }), true);
   assert.equal(loadingControl({ buffering: true, error: "x" }), false);
   assert.equal(loadingControl({ buffering: false, playing: true }), false);
+  assert.equal(loadingControl({ buffering: true, playWhenReady: false }), false, "a pause while loading shows Play");
   const failed = { error: GENERIC_TRACK_ERROR };
   assert.equal(playbackError(failed, { streamed: true, reachable: false, hubName: "Casa" }), "Hub Casa unreachable");
   assert.equal(playbackError(failed, { streamed: true, reachable: true, hubName: "Casa" }), "Couldn't stream this track from Casa.");

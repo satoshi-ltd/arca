@@ -1998,7 +1998,7 @@ test("the library trail is a quiet path at the control size: soft 24 px crumbs, 
   const css = source("style.css");
   assert.match(css, /\n\.folder-breadcrumb\.music-trail \{[^}]*min-height: var\(--space-6\);[^}]*gap: var\(--space-1\);[^}]*overflow: hidden;[^}]*padding: 0;[^}]*border-bottom: 0;[^}]*font-size: var\(--text-control\);/);
   assert.match(css, /\n\.music-trail \.small-button \{\s+height: var\(--space-6\);\s+min-height: var\(--space-6\);\s+padding: 0 var\(--space-1\);\s+border-radius: var\(--r-small\);\s+color: var\(--soft\);/);
-  assert.match(css, /\n\.music-trail \[aria-current\] \{\s+min-width: 0;\s+flex-shrink: 1;\s+overflow: hidden;\s+text-overflow: ellipsis;\s+font-weight: 600;/);
+  assert.match(css, /\n\.music-trail \[aria-current\] \{\s+min-width: calc\(var\(--detail-tile\) \* 2\);\s+flex-shrink: 1;\s+overflow: hidden;\s+text-overflow: ellipsis;\s+font-weight: 600;/);
   assert.doesNotMatch(css, /text-button/);
   assert.match(source("app.js"), /button\(escape\(label\), action, id, "ghost small-button"\)/);
 });
@@ -2289,4 +2289,77 @@ test("Continue and Start over play the episode inside its show and a long track 
     next().click();
     await loaded("One");
   }
+});
+
+test("an episode's player skips 15 s back and 30 s forward, links the show once and shows a date only when it has one", async (t) => {
+  const dated = track("Show/2026-10-08 One.mp3", { title: "One", album: "Show", genre: "Podcast", duration: 3000 });
+  const bonus = track("Show/Bonus.mp3", { title: "Bonus", album: "Show", genre: "Podcast", duration: 3000 });
+  const song = track("Miles/01 So What.mp3", { title: "So What", artist: "Miles Davis", album: "Kind of Blue", duration: 562 });
+  const ui = await open(t, { library: () => ({ version: "v1", indexing: false, tracks: [dated, bonus, song] }) });
+  const { $, $$, w } = ui;
+  const controls = () => $$("#music-player .music-player-controls button").map((el) => el.getAttribute("aria-label"));
+  await until(() => $(".music-page .music-artist-row") && ui.idle());
+  await ui.click('[data-action="music-tab"][data-id="podcasts"]', () => $('.music-card[data-action="music-show"]'));
+  await ui.click('.music-card[data-action="music-show"]', () => $(".music-tracks .music-track[data-path]"));
+  const row = (path) => $$(".music-tracks .music-track[data-path]").find((el) => el.dataset.path === path).querySelector(".music-track-play");
+  row(dated.path).click();
+  await until(() => ui.text(".music-player-track strong") === "One" && ui.idle() && !$("audio").paused);
+  assert.deepEqual(controls(), ["Back 15 seconds", "Previous", "Pause", "Next", "Forward 30 seconds"]);
+  assert.deepEqual($$("#music-player .video-skip-count").map((el) => el.textContent), ["15", "30"]);
+  const audio = $("audio");
+  audio.currentTime = 100;
+  $('#music-player [data-player="forward30"]').click();
+  assert.equal(audio.currentTime, 130);
+  $('#music-player [data-player="back15"]').click();
+  assert.equal(audio.currentTime, 115);
+  audio.currentTime = 5;
+  $('#music-player [data-player="back15"]').click();
+  assert.equal(audio.currentTime, 0, "never before the start");
+  audio.currentTime = 60;
+  audio.dispatchEvent(new w.Event("error"));
+  await until(() => ui.idle());
+  $('#music-player [data-player="forward30"]').click();
+  assert.equal(audio.currentTime, 60, "nothing to skip in an episode that failed");
+  assert.equal(ui.text(".music-player-track p"), "Show · Oct 8, 2026");
+  assert.deepEqual($$("#music-player .music-player-link").map((el) => [el.textContent, el.dataset.player]), [["Show", "show"]], "the date is not a link");
+  assert.equal($("#music-mini .music-mini-track").getAttribute("aria-label"), "One, Show, open Show");
+  row(bonus.path).click();
+  await until(() => ui.text(".music-player-track strong") === "Bonus" && ui.idle());
+  assert.equal(ui.text(".music-player-track p"), "Show", "no dot without a date");
+  await ui.click('[data-action="music-crumb"][data-id="0"]', () => $('[data-action="music-tab"][data-id="albums"]'));
+  await ui.click('[data-action="music-tab"][data-id="albums"]', () => $('.music-card[data-action="music-album"]'));
+  await ui.click('.music-card[data-action="music-album"]', () => $(".music-tracks .music-track[data-path]"));
+  row(song.path).click();
+  await until(() => ui.text(".music-player-track strong") === "So What" && ui.idle());
+  assert.deepEqual(controls().filter((name) => /Shuffle|Repeat|seconds/.test(name)), ["Shuffle", "Repeat"], "music keeps shuffle and repeat");
+  assert.equal(ui.text(".music-player-track p"), "Miles Davis · Kind of Blue");
+});
+
+test("under 760px the resume card's buttons take a second line and an episode's still narrows", () => {
+  const css = source("style.css");
+  const at = css.lastIndexOf("@media screen and (max-width: 760px)");
+  const narrow = css.slice(at, css.indexOf("\n}\n", at));
+  assert.match(narrow, /\.resume-card \{\s*flex-wrap: wrap;/);
+  assert.match(narrow, /\.resume-card > \.primary \{\s*margin-left: calc\(var\(--detail-tile\) \+ var\(--row-gap\)\);/);
+  assert.match(narrow, /\.video-episode-play \{\s*grid-template-columns: calc\(var\(--detail-tile\) \* 2\) minmax\(0, 1fr\);/);
+  for (const rule of ["\n.resume-card {", "\n.resume-text {", "\n.video-episode-play {"]) assert.ok(css.lastIndexOf(rule) < at, `${rule.trim()} comes before its narrow override`);
+});
+
+test("Next before a resumed episode's metadata arrives leaves the skips working on the next one", async (t) => {
+  const episode = (day, title) => track(`Show/${day} ${title}.mp3`, { title, album: "Show", genre: "Podcast", duration: 4200 });
+  const [middle, oldest] = [episode("2026-10-07", "Two"), episode("2026-10-06", "One")];
+  const ui = await open(t, {
+    library: () => ({ version: "v1", indexing: false, tracks: [middle, oldest] }),
+    positions: (volume) => [{ volume: volume.id, path: middle.path, hash: middle.hash, position: 1300, duration: 4200, at: Date.now() }],
+  });
+  const { $ } = ui;
+  const loaded = (title) => until(() => ui.text(".music-player-track strong") === title && ui.idle() && !$("audio").paused);
+  await until(() => $(".music-continue-play[data-id]") && ui.idle());
+  $(".music-continue-play[data-id]").click();
+  await loaded("Two");
+  $('#music-player [data-player="next"]').click();
+  await loaded("One");
+  $("audio").currentTime = 100;
+  $('#music-player [data-player="forward30"]').click();
+  assert.equal($("audio").currentTime, 130);
 });

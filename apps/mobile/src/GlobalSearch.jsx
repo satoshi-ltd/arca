@@ -17,9 +17,9 @@ const LEAD = { recent: "clock", folder: "folders", song: "music", album: "album"
 function Lead({ item, cover }) {
   const { s, c } = useDesign();
   const art = cover && ["song", "album", "artist", "show", "episode"].includes(item.type) && item.cover ? cover(item.cover) : null;
-  if (art) return <Image source={{ uri: art }} resizeMethod="resize" style={[s.searchCover, item.type === "artist" && s.searchCoverRound]} />;
+  if (art) return <Image source={{ uri: art }} resizeMethod="resize" style={s.searchCover} />;
   return (
-    <View style={[s.tile, item.type === "artist" && s.searchCoverRound]}>
+    <View style={s.tile}>
       <Icon name={LEAD[item.type] || item.icon || fileIcon(item.path || "")} size={16} color={c.accent} />
     </View>
   );

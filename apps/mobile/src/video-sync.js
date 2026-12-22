@@ -242,9 +242,9 @@ export async function deleteVideos({ client, volume, items, removeDownloads = as
 }
 
 export function deleteNotice({ deleted, failed }, unit) {
-  const noun = (n) => (unit === "movie" ? (n === 1 ? "movie" : "movies") : n === 1 ? "episode" : "episodes");
+  const noun = (n) => (n === 1 ? unit : `${unit}s`);
   const total = deleted.length + failed.length;
-  if (!failed.length) return unit === "movie" ? "Movie deleted." : `${deleted.length} ${noun(deleted.length)} deleted.`;
+  if (!failed.length) return unit === "movie" ? "Movie deleted." : unit === "video" ? "Video deleted." : `${deleted.length} ${noun(deleted.length)} deleted.`;
   return `Deleted ${deleted.length} of ${total} ${noun(total)}. ${failed.length} could not be removed.`;
 }
 

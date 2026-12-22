@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.47 — 2026-12-22
+
+- Podcasts: on desktop and web an episode has Back 15 seconds and Forward 30 seconds in the player, and only the show's name is a link, with the date as plain text. The phone marks the episodes played to the end.
+- Phone: Play on an album, playlist or show turns into Pause while it plays and resumes where it stopped, Next is dimmed when nothing follows, and artists keep square covers in Search.
+- Movies & TV: a title opened from Related returns to the title it came from, on every client.
+- Movies & TV: the videos in Others can be marked as watched, downloaded and deleted, from a ⋯ on desktop and web and a long press on the phone. A long press on any movie or show poster on the phone opens its actions.
+- Desktop and web: in a narrow window the "Pick up where you left off" card and the episode rows keep their text readable.
+
+Needs: native build · desktop build · hub redeploy
+
 ## 0.10.46 — 2026-12-22
 
 - Photos, Audio and Movies & TV say "empty", "still reading", "offline with nothing saved" and "could not be read" with the same words on the phone, and a library the hub fails to serve no longer reads as being offline. Saved lists shown offline carry one message.

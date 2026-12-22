@@ -22,7 +22,7 @@ test("every step deeper pushes forward and every step back pushes back", () => {
 test("the screen remounts on every level and restores the scroll it left when going back", () => {
   assert.match(app, /key=\{screenKey\}/);
   const key = app.split("\n").find((line) => line.includes("const screenKey = "));
-  for (const part of ['${onboarding ? onboardingStep : ""}', "videoRoute.length}:${videoRoute[1]?.id ?? \"\"}", ":${directory}"]) assert.ok(key.includes(part), part);
+  for (const part of ['${onboarding ? onboardingStep : ""}', "videoRoute.length}:${videoRoute.length > 1 ? videoRoute.at(-1).id ?? \"\" : \"\"}", ":${directory}"]) assert.ok(key.includes(part), part);
   assert.match(app, /\{!musicView && <ScrollMemory id=\{screenKey\} restore=\{screenEnter === "back"\} \/>\}/);
   const pane = fs.readFileSync(new URL("../apps/mobile/src/KeyboardPane.jsx", import.meta.url), "utf8");
   assert.match(pane, /if \(restore\) frame = requestAnimationFrame\([\s\S]*?scrollTo\(scrollOffset\(id\)\)/);

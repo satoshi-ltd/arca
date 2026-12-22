@@ -10,7 +10,7 @@ test("a show page says Continue and starts the episode in progress", () => {
   assert.match(music, /const resume = show \? showResume\(show, library, positions\) : null;/, "the page resumes the episode its tile resumes");
   assert.match(music, /\{ track: resume\.track, index: tracks\.indexOf\(resume\.track\.id\), position: isCurrent\(\{ track: resume\.track \}\) \? null : resume\.row\.position \}/, "the loaded episode is toggled, not restarted");
   assert.match(music, /menuLabel="Show actions"\s+episodes\s+show=\{show\}/);
-  assert.match(music, /label=\{resume \? "Continue" : "Play"\}\s+icon="play"\s+onPress=\{\(\) => play\(context, start\.track, false, start\.index, start\.position\)\}/);
+  assert.match(music, /label=\{\(loaded\) => \(resume \|\| \(show && loaded\) \? "Continue" : "Play"\)\}\s+start=\{\(\) => play\(context, start\.track, false, start\.index, start\.position\)\}/);
 });
 
 test("episodes are named as episodes and Now playing draws the podcast glyph", () => {

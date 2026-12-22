@@ -34,6 +34,7 @@ import {
   posterGrid,
   relatedShelf,
   shelfTarget,
+  shownSeason,
   progress,
   resumeLine,
   seasonLabel,
@@ -44,6 +45,7 @@ import {
   keptTitles,
   titleActions,
   trailerUrl,
+  videoBack,
   videoBackLabel,
   videoShelves,
   videoTabs,
@@ -165,16 +167,16 @@ function EpisodeState({ ep, row }) {
   );
 }
 
-function VideoCard({ card, wide, art, open, fill, hold }) {
+function VideoCard({ card, wide, art, open, fill, hold, more }) {
   const { s } = useDesign();
-  const removable = card.removable && !!hold;
+  const held = card.removable ? hold && { act: () => hold(card), name: "remove", label: "Remove from Watch next" } : more && { act: () => more(card.item), name: "more", label: "Title actions" };
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={cardLabel(card)}
-      accessibilityActions={removable ? [{ name: "remove", label: "Remove from Watch next" }] : undefined}
-      onAccessibilityAction={removable ? () => hold(card) : undefined}
-      onLongPress={removable ? () => hold(card) : undefined}
+      accessibilityActions={held ? [{ name: held.name, label: held.label }] : undefined}
+      onAccessibilityAction={held?.act}
+      onLongPress={held?.act}
       onPress={() => open(card.item)}
       style={({ pressed }) => [
         wide ? s.videoCardWide : fill ? s.videoCardFill : s.videoCard,
@@ -209,21 +211,21 @@ function VideoCard({ card, wide, art, open, fill, hold }) {
   );
 }
 
-function Shelf({ shelf, art, open, hold }) {
+function Shelf({ shelf, art, open, hold, more }) {
   const { s } = useDesign();
   return (
     <View style={s.videoShelfBlock}>
       <Eyebrow>{shelf.title}</Eyebrow>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.videoShelf}>
         {shelf.cards.map((card) => (
-          <VideoCard key={card.key} card={card} wide={shelf.wide} art={art} open={open} hold={hold} />
+          <VideoCard key={card.key} card={card} wide={shelf.wide} art={art} open={open} hold={hold} more={more} />
         ))}
       </ScrollView>
     </View>
   );
 }
 
-function Grid({ cards, art, open, scrollRef, scrollY }) {
+function Grid({ cards, art, open, more, scrollRef, scrollY }) {
   const { s, wide } = useDesign();
   const position = useContext(ScrollPosition);
   const rows = useMemo(() => gridRows(cards, gridColumns(wide)), [cards, wide]);
@@ -270,7 +272,7 @@ function Grid({ cards, art, open, scrollRef, scrollY }) {
           }
         >
           {row.map((card) => (
-            <VideoCard key={card.key} card={card} art={art} open={open} fill />
+            <VideoCard key={card.key} card={card} art={art} open={open} more={more} fill />
           ))}
         </View>
       ))}
@@ -289,7 +291,9 @@ function Band({ item, art, back, backLabel, more, children }) {
       <View style={s.videoBandBar}>
         <Pressable accessibilityRole="button" accessibilityLabel={backLabel} onPress={back} style={({ pressed }) => [s.videoBandButton, pressed && s.pressedFade]}>
           <Icon name="back" color={c.onMedia} />
-          <Text style={s.videoBandLabel}>{backLabel}</Text>
+          <Text numberOfLines={1} style={s.videoBandLabel}>
+            {backLabel}
+          </Text>
         </Pressable>
         {!!more && (
           <Pressable accessibilityRole="button" accessibilityLabel="Title actions" onPress={more} style={({ pressed }) => [s.videoBandIcon, pressed && s.pressedFade]}>
@@ -400,22 +404,19 @@ function Seasons({ show, season, choose }) {
   );
 }
 
-function TitlePage({ library, item, route, setRoute, art, play, more, mark, open, download, startDownload, cancelDownload, canDownload, kept, online }) {
+function TitlePage({ library, item, route, setRoute, art, play, more, hold, mark, open, download, startDownload, cancelDownload, canDownload, kept, online }) {
   const { s, wide, compact } = useDesign();
-  const back = () => setRoute(route.slice(0, 1));
+  const at = route.at(-1);
+  const back = () => setRoute(videoBack(route, library));
+  const backLabel = videoBackLabel(route, library);
   const actions = titleActions(item);
   const watched = actions[0] === "unwatched";
   const show = item.kind === "show";
   const trailer = trailerUrl(item, online);
   const watchTrailer = () => Linking.openURL(trailer).catch(() => {});
   const trailerButton = !!trailer && <Button label="Trailer" icon="external" onPress={watchTrailer} />;
-  const focus = route[1].episode ? library.items.get(route[1].episode) : null;
   const target = playTarget(library, item);
-  const season =
-    show &&
-    (item.seasons.find((entry) => entry.season === route[1].season) ||
-      item.seasons.find((entry) => entry.season === (focus || target)?.season) ||
-      item.seasons[0]);
+  const season = show && shownSeason(library, item, at);
   const languages = titleFile(library, item) ? languageChips(titleFile(library, item)) : null;
   const head = (
     <View style={s.videoHead}>
@@ -484,12 +485,12 @@ function TitlePage({ library, item, route, setRoute, art, play, more, mark, open
     </View>
   );
   const related = relatedShelf(library, item);
-  const relatedRow = related && <Shelf shelf={related} art={art} open={open} />;
+  const relatedRow = related && <Shelf shelf={related} art={art} open={open} more={hold} />;
   const episodesPane = show && (
     <View style={s.stack}>
       <View style={s.row}>
         <View style={s.flex}>
-          <Seasons show={item} season={season.season} choose={(value) => setRoute([route[0], { ...route[1], season: value, episode: undefined }])} />
+          <Seasons show={item} season={season.season} choose={(value) => setRoute([...route.slice(0, -1), { ...at, season: value, episode: undefined }])} />
         </View>
         {wide && (
           <Text style={s.caption}>
@@ -553,7 +554,7 @@ function TitlePage({ library, item, route, setRoute, art, play, more, mark, open
   if (compact)
     return (
       <View style={s.musicPage}>
-        <Band item={item} art={art} back={back} backLabel={videoBackLabel(route)} more={() => more(item, season?.season)}>
+        <Band item={item} art={art} back={back} backLabel={backLabel} more={() => more(item, season?.season)}>
           {hero}
         </Band>
         {episodesPane}
@@ -562,7 +563,7 @@ function TitlePage({ library, item, route, setRoute, art, play, more, mark, open
     );
   return (
     <View style={s.musicPage}>
-      <Band item={item} art={art} back={back} backLabel={videoBackLabel(route)} more={() => more(item, season?.season)}>
+      <Band item={item} art={art} back={back} backLabel={backLabel} more={() => more(item, season?.season)}>
         {!wide && stage}
       </Band>
       {wide ? (
@@ -623,6 +624,7 @@ export function VideoLibrary({
     setSortState(value);
   };
   const tab = route[0]?.kind;
+  const at = route.length > 1 ? route.at(-1) : null;
   const keptCards = useMemo(() => (offline && kept ? keptTitles(library, keptPlayable) : []), [library, offline, kept, keptPlayable]);
   if (!library)
     return offline || error ? (
@@ -634,10 +636,11 @@ export function VideoLibrary({
   const open = (item) => {
     const target = shelfTarget(item);
     if (target.play) play(item, item.position?.position || 0);
-    else setRoute([route[0], target.route]);
+    else setRoute([...route, target.route]);
   };
-  if (route[1]?.kind === "title") {
-    const item = shown.items.get(route[1].id);
+  const actions = (item) => more(item, item.kind === "show" ? shownSeason(shown, item)?.season : undefined);
+  if (at?.kind === "title") {
+    const item = shown.items.get(at.id);
     if (item)
       return (
         <TitlePage
@@ -648,6 +651,7 @@ export function VideoLibrary({
           art={art}
           play={play}
           more={more}
+          hold={actions}
           mark={mark}
           open={open}
           download={download}
@@ -663,7 +667,7 @@ export function VideoLibrary({
         icon="clapperboard"
         title="No longer in this library"
         text="It was removed or renamed on the hub."
-        action={<Button label={videoBackLabel(route)} icon="back" onPress={() => setRoute(route.slice(0, 1))} />}
+        action={<Button label={videoBackLabel(route, shown)} icon="back" onPress={() => setRoute(videoBack(route, shown))} />}
       />
     );
   }
@@ -671,7 +675,7 @@ export function VideoLibrary({
     return (
       <View style={s.musicPage}>
         <Text style={s.caption}>{OFFLINE_KEPT}</Text>
-        <Grid key="kept" cards={keptCards} art={art} open={open} scrollRef={scrollRef} scrollY={scrollY} />
+        <Grid key="kept" cards={keptCards} art={art} open={open} more={actions} scrollRef={scrollRef} scrollY={scrollY} />
       </View>
     );
   if (offline) {
@@ -680,7 +684,7 @@ export function VideoLibrary({
     return (
       <View style={s.musicPage}>
         <Text style={s.caption}>{OFFLINE_DOWNLOADS}</Text>
-        <Grid key="downloads" cards={saved} art={art} open={open} scrollRef={scrollRef} scrollY={scrollY} />
+        <Grid key="downloads" cards={saved} art={art} open={open} more={actions} scrollRef={scrollRef} scrollY={scrollY} />
       </View>
     );
   }
@@ -693,7 +697,7 @@ export function VideoLibrary({
   const sorter = <SegmentedControl scroll={!wide} options={MOVIE_SORTS} value={sort} onChange={setSort} />;
   const body =
     current === "home" ? (
-      videoShelves(shown, download).map((shelf) => <Shelf key={shelf.key} shelf={shelf} art={art} open={open} hold={hold} />)
+      videoShelves(shown, download).map((shelf) => <Shelf key={shelf.key} shelf={shelf} art={art} open={open} hold={hold} more={actions} />)
     ) : (
       <>
         {sorting && (!wide || tabs.length < 2) && sorter}
@@ -702,6 +706,7 @@ export function VideoLibrary({
           cards={posterGrid(shown, current, { sort })}
           art={art}
           open={current === "other" ? (item) => play(item, item.position?.position || 0) : open}
+          more={actions}
           scrollRef={scrollRef}
           scrollY={scrollY}
         />

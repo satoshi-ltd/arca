@@ -161,14 +161,15 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
   const bothLinks = !podcast && !!(track?.artist || state?.artist) && !!(track?.album || state?.album);
   // Side by side, the links only grow up and down, so neither takes the other's taps.
   const linkSlop = touchSlop(Platform.OS, g.touchBodyLine);
-  const control = (label, icon, onPress, active = false, primary = false, busy = false) => (
+  const control = (label, icon, onPress, active = false, primary = false, busy = false, disabled = false) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={active ? { selected: true } : busy ? { busy: true } : undefined}
+      accessibilityState={active ? { selected: true } : busy ? { busy: true } : disabled ? { disabled } : undefined}
       hitSlop={8}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [primary ? s.playButton : s.playerControl, pressed && s.musicPressed]}
+      style={({ pressed }) => [primary ? s.playButton : s.playerControl, pressed && s.musicPressed, disabled && s.disabled]}
     >
       {busy ? <Busy color={c.onAccent} /> : <Icon name={icon} size={primary ? 28 : 24} color={primary ? c.onAccent : active ? c.accent : c.ink} />}
     </Pressable>
@@ -277,7 +278,7 @@ export function NowPlayingPage({ visible, library, stream, cover, command, play,
           : control("Shuffle", "shuffle", () => command("shuffle", state.shuffle ? 0 : 1), state.shuffle)}
         {control(podcast ? "Previous episode" : "Previous track", "skip-back", () => command("previous"))}
         {control(loading ? "Loading" : playing ? "Pause" : "Play", playing ? "pause" : "play", () => command("toggle"), false, true, loading)}
-        {control(podcast ? "Next episode" : "Next track", "skip-forward", () => command("next"))}
+        {control(podcast ? "Next episode" : "Next track", "skip-forward", () => command("next"), false, false, false, !state.hasNext)}
         {podcast
           ? control("Forward 30 seconds", "rotate-cw", () => seek(position + 30000))
           : control(

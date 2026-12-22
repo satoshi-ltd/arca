@@ -601,3 +601,36 @@ test("the car hears why an empty library has nothing to play and what to do, unt
   assert.match(service, /open\?\.let \{ putParcelable\(MediaConstants\.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT, it\) \}/);
   assert.match(read(`${native}/test/java/expo/modules/arcanetwork/MusicStreamTest.kt`), /@Test fun aLibraryWithoutAPlayableTrackTellsTheCarWhy\(\)[\s\S]*away\.carMessage\(true\)/);
 });
+
+test("a page's Play follows the player only for a loaded track of that page, not while another loads or once it ended", async () => {
+  const { loadedIn } = await import("../apps/mobile/src/stream-state.js");
+  const { folderContext, trackNodeId } = await import("../apps/mobile/src/music-library.js");
+  const id = trackNodeId(folderContext("m", "album:1"), "m:a.mp3");
+  const tracks = ["m:a.mp3", "m:b.mp3"];
+  assert.equal(loadedIn({ id, ended: false }, id, tracks), true);
+  assert.equal(loadedIn({ id, ended: false, buffering: true }, id, tracks), true, "a rebuffer keeps the control");
+  assert.equal(loadedIn({ id, ended: false, buffering: true }, null, tracks), false, "still loading");
+  assert.equal(loadedIn({ id, ended: true }, id, tracks), false);
+  assert.equal(loadedIn({ id, ended: false }, id, ["m:c.mp3"]), false);
+  assert.equal(loadedIn(null, null, tracks), false);
+});
+
+test("the primary button pauses and resumes the page's track, finished episodes end with a check, and Next dims at the end", () => {
+  const read = (name) => fs.readFileSync(new URL(`../apps/mobile/src/${name}`, import.meta.url), "utf8");
+  const music = read("MusicLibrary.jsx");
+  const now = read("NowPlayingPage.jsx");
+  assert.match(music, /label=\{playing \? "Pause" : label\(here\)\} icon=\{playing \? "pause" : "play"\} onPress=\{here \? toggle : start\}/);
+  assert.equal(music.split('toggle={() => command("toggle")}').length - 1, 4, "the shows grid, album, playlist and show pages");
+  assert.match(music, /const played = track\.podcast && !current && isFinished\(playedRow\(positions, track\)\);/);
+  assert.match(music, /\$\{played \? ", played" : ""\}/);
+  assert.match(music, /\{played && <Icon name="check" size=\{20\} color=\{c\.mute\} \/>\}\s+\{actions && \(/);
+  assert.match(music, /disabled=\{!state\.hasNext\}\s+onPress=\{\(\) => command\("next"\)\}\s+style=\{\[s\.miniControl, !state\.hasNext && s\.disabled\]\}/);
+  assert.match(now, /"skip-forward", \(\) => command\("next"\), false, false, false, !state\.hasNext\)/);
+  assert.match(now, /disabled=\{disabled\}[\s\S]{0,160}disabled && s\.disabled\]/);
+  assert.doesNotMatch(read("GlobalSearch.jsx") + read("theme.js"), /searchCoverRound/, "an artist keeps its square cover in Search");
+});
+
+test("Pause also pauses a track that is rebuffering", () => {
+  const remote = fs.readFileSync(new URL("../apps/mobile/modules/arca-network/android/src/main/java/expo/modules/arcanetwork/MusicRemote.kt", import.meta.url), "utf8");
+  assert.match(remote, /"toggle" -> if \(controller\.playWhenReady && controller\.playbackState in setOf\(Player\.STATE_READY, Player\.STATE_BUFFERING\)\) controller\.pause\(\) else \{/);
+});

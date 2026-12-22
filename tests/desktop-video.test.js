@@ -418,7 +418,7 @@ test("the tabs and the sort share one row; Movies sorts and stacks a saga, and H
   assert.equal(ui.text(".video-more .section-label"), "Related");
   assert.deepEqual(ui.texts(".video-more .music-card strong"), ["The Two Towers"]);
   await ui.click(ui.$(".video-more .music-card"), () => ui.text(".video-backdrop h2") === "The Two Towers");
-  assert.deepEqual(ui.texts("#content .music-trail :is(button, [aria-current])"), ["Folders", "video", "The Two Towers"], "a related title opens its own page");
+  assert.deepEqual(ui.texts("#content .music-trail :is(button, [aria-current])"), ["Folders", "video", "The Fellowship of the Ring", "The Two Towers"], "a related title keeps the one it was opened from");
   const css = fs.readFileSync(new URL("../apps/desktop/src/style.css", import.meta.url), "utf8");
   assert.match(css, /\.video-tools \{\s*flex-wrap: wrap;\s*\}\s*\.video-tools > \.segmented\.video-sort \{\s*margin-left: auto;/, "a narrow window wraps the sort to its own row, aligned right");
   assert.doesNotMatch(css, /video-chip|video-genres|video-filters/);
@@ -2293,4 +2293,82 @@ test("a danger item alone in a ⋯ menu draws no divider above it", () => {
 test("the player fades in like the photo viewer", () => {
   const css = source("style.css");
   assert.match(css, /\.video-player:not\(\[hidden\]\) \{\s*animation: overlay-enter var\(--motion-enter\) var\(--motion-ease\);/);
+});
+
+test("Related titles stack on the trail, and each crumb, Escape and browser Back return to the title before", async (t) => {
+  const ui = await boot(t);
+  const crumbs = () => ui.texts("#content .music-trail :is(button, [aria-current])");
+  const page = (title) => () => ui.text(".video-backdrop h2") === title;
+  const [one, two] = ["The Fellowship of the Ring", "The Two Towers"];
+  await openMovie(ui, one);
+  await ui.click(".video-more .music-card", page(two));
+  await ui.click(".video-more .music-card", page(one));
+  assert.deepEqual(crumbs(), ["Folders", "video", one, two, one]);
+  ui.press("Escape");
+  await until(() => page(two)() && ui.idle());
+  assert.deepEqual(crumbs(), ["Folders", "video", one, two]);
+  await ui.click('[data-action="video-crumb"][data-id="0"]', page(one));
+  await ui.click(".video-more .music-card", page(two));
+  ui.w.history.back();
+  await until(() => page(one)() && ui.idle());
+  assert.deepEqual(crumbs(), ["Folders", "video", one]);
+  await ui.click('[data-action="video-crumb"][data-id="tab"]', () => ui.$(".video-tools .video-sort"));
+  await ui.click(ui.$$(".video-page .music-card").find((el) => el.querySelector("strong").textContent === two), page(two));
+  assert.deepEqual(crumbs(), ["Folders", "video", two], "a title opened from a tab starts a new trail");
+});
+
+test("an Others card plays on a click and its menu marks it watched and deletes it", async (t) => {
+  const removals = [];
+  const ui = await boot(t, { removal: (body) => removals.push(body) });
+  await library(ui);
+  await ui.click('[data-action="video-tab"][data-id="other"]', () => cardTitles(ui).includes("Beach"));
+  const card = () => ui.$(".video-still-grid .music-continue");
+  assert.equal(card().querySelector(".music-card").dataset.action, "video-play");
+  assert.equal(card().querySelector("summary").getAttribute("aria-label"), "Beach actions");
+  assert.deepEqual([...card().querySelectorAll(".menu-items button")].map((el) => el.textContent), ["Mark as watched", "Delete video…"]);
+  await ui.click(card().querySelector('[data-action="video-watched"]'), () => ui.posts.some((post) => post.route === "/v1/video/watched" || post[0] === "/v1/video/watched"));
+  await until(() => card()?.querySelector('[data-action="video-watched"]').textContent === "Mark as unwatched");
+  await ui.click(card().querySelector('[data-action="video-delete"]'), () => ui.$("#dialog").open);
+  assert.equal(ui.text("#submit-dialog"), "Delete video");
+});
+
+test("on a desktop that streams the library an Others card also downloads", async (t) => {
+  const ui = await boot(t, { status: replicaStatus(), downloads: fakeDownloads() });
+  await library(ui);
+  await ui.click('[data-action="video-tab"][data-id="other"]', () => cardTitles(ui).includes("Beach"));
+  assert.deepEqual(ui.texts(".video-still-grid .menu-items button"), ["Mark as watched", "Download", "Delete video…"]);
+});
+
+test("deleting the title between two visits to another leaves one level, not two", async (t) => {
+  const ui = await boot(t, { removal: () => ({ ok: true }) });
+  const page = (title) => () => ui.text(".video-backdrop h2") === title;
+  const [one, two] = ["The Fellowship of the Ring", "The Two Towers"];
+  await openMovie(ui, one);
+  await ui.click(".video-more .music-card", page(two));
+  await ui.click(".video-more .music-card", page(one));
+  await ui.click(".video-more .music-card", page(two));
+  await ui.click('.video-menu [data-action="video-delete"]', () => ui.$("#dialog").open);
+  await ui.click("#submit-dialog", page(one));
+  assert.deepEqual(ui.texts("#content .music-trail :is(button, [aria-current])"), ["Folders", "video", one]);
+});
+
+test("a history entry saved without a trail still opens its title", async (t) => {
+  const ui = await boot(t);
+  await openMovie(ui);
+  const saved = ui.w.history.state;
+  const { trail, ...view } = saved.view;
+  assert.deepEqual([...trail], []);
+  await ui.click('[data-action="video-crumb"][data-id="tab"]', () => !ui.$(".video-backdrop h2"));
+  ui.w.dispatchEvent(new ui.w.PopStateEvent("popstate", { state: { ...saved, view } }));
+  await until(() => ui.$(".video-backdrop h2") && ui.idle());
+  assert.equal(ui.text(".video-backdrop h2"), "Inception");
+  assert.deepEqual(ui.texts("#content .music-trail :is(button, [aria-current])"), ["Folders", "video", "Inception"]);
+});
+
+test("an Others card's menu opens inward and its check clears the actions, and long trails cut every title", () => {
+  const css = fs.readFileSync(new URL("../apps/desktop/src/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.video-still-grid \.music-continue-menu > \.menu-items \{\s*right: 0;\s*left: auto;/);
+  assert.match(css, /\.video-still-grid \.video-watched \{\s*right: auto;\s*left: var\(--space-2\);/);
+  assert.match(css, /\.music-trail > \.small-button:nth-of-type\(n \+ 3\) \{\s*display: block;\s*flex-shrink: 1;\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;/);
+  assert.match(css, /\.music-trail \[aria-current\] \{\s*min-width: calc\(var\(--detail-tile\) \* 2\);/);
 });

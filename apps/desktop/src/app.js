@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.46";
+const APP_VERSION = "0.10.47";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -6555,6 +6555,7 @@ function musicLoad(at = 0) {
   musicContinuing = null;
   const audio = musicAudio();
   state.failed = false;
+  state.seeking = false;
   state.renewed = false;
   state.at = at;
   state.loading = native;
@@ -6694,8 +6695,8 @@ function musicPrevious() {
   else musicStep(-1);
   musicTouch();
 }
-function musicPlayerButton(action, label, symbol, pressed = null, disabled = false, cls = "ghost") {
-  return `<button type="button" class="${cls} icon-button" data-player="${action}" data-symbol="${symbol}" data-tooltip="${label}" aria-label="${label}"${pressed === null ? "" : ` aria-pressed="${pressed}"`}${disabled ? " disabled" : ""}>${icon(symbol)}</button>`;
+function musicPlayerButton(action, label, symbol, pressed = null, disabled = false, cls = "ghost", text = "") {
+  return `<button type="button" class="${cls} icon-button${text ? " video-skip" : ""}" data-player="${action}" data-symbol="${symbol}" data-tooltip="${label}" aria-label="${label}"${pressed === null ? "" : ` aria-pressed="${pressed}"`}${disabled ? " disabled" : ""}>${icon(symbol)}${text ? `<span class="video-skip-count" aria-hidden="true">${text}</span>` : ""}</button>`;
 }
 function patchPlayerButtons(markup) {
   const swapped = [];
@@ -6732,12 +6733,12 @@ function musicControlButtons() {
   const state = musicPlayer;
   const episode = !!musicCurrent()?.podcast;
   return (
-    (episode ? "" : musicPlayerButton("shuffle", "Shuffle", "shuffle", state.shuffle)) +
+    (episode ? musicPlayerButton("back15", "Back 15 seconds", "rotate-ccw", null, false, "ghost", "15") : musicPlayerButton("shuffle", "Shuffle", "shuffle", state.shuffle)) +
     musicPlayerButton("previous", "Previous", "skip-back") +
     musicToggleButton("primary music-play") +
     musicNextButton() +
     (episode
-      ? ""
+      ? musicPlayerButton("forward30", "Forward 30 seconds", "rotate-cw", null, false, "ghost", "30")
       : musicPlayerButton(
           "repeat",
           { off: "Repeat", all: "Repeat all", one: "Repeat one" }[state.repeat],
@@ -6931,7 +6932,7 @@ function renderMini(track) {
   } else
     card.innerHTML = `<button type="button" class="music-mini-track" data-player="show">${cover}<span class="music-mini-text"><strong></strong><span></span></span></button>${musicToggleButton("primary music-mini-play")}<progress class="music-mini-progress" max="1000" value="0" aria-hidden="true"></progress>`;
   const open = card.querySelector(".music-mini-track");
-  open.setAttribute("aria-label", `${track.title} by ${track.artist}, open ${track.album}`);
+  open.setAttribute("aria-label", track.podcast ? `${track.title}, ${track.album}, open ${track.album}` : `${track.title} by ${track.artist}, open ${track.album}`);
   open.dataset.tooltip = `Open ${track.album}`;
   open.querySelector("strong").textContent = track.title;
   open.querySelector(".music-mini-text > span").textContent = track.podcast ? track.album : track.artist;
@@ -6967,6 +6968,12 @@ function musicBroadcast(force = false) {
   if (!force && key === musicBroadcastKey) return;
   musicBroadcastKey = key;
   window.__TAURI__.event.emit("music-state", payload)?.catch?.(() => {});
+}
+function musicSkip(seconds) {
+  if (musicPlayer.loading || musicPlayer.seeking || musicPlayer.failed) return;
+  const audio = musicAudio();
+  audio.currentTime = Math.max(0, Math.min(audio.duration || Infinity, audio.currentTime + seconds));
+  musicProgress();
 }
 function musicTouch() {
   const loaded = musicPlayer?.loadedTrack;
@@ -7062,7 +7069,7 @@ function renderPlayer() {
   const fresh = !root.querySelector(".music-player-track") || root.dataset.kind !== kind;
   root.dataset.kind = kind;
   if (fresh)
-    root.innerHTML = `<div class="music-player-track"><button type="button" class="music-player-cover" data-player="show" tabindex="-1" aria-hidden="true">${cover}</button><div><button type="button" class="music-player-title" data-player="show"><strong></strong></button><p><button type="button" class="music-player-link" data-player="artist"></button> · <button type="button" class="music-player-link" data-player="show"></button></p></div></div><div class="music-player-center"><div class="music-player-controls">${musicControlButtons()}</div><div class="music-seek"><span class="mono" data-music-time="elapsed">0:00</span><input type="range" class="music-range" data-player="seek" aria-label="Seek" min="0" max="1" step="any" value="0"><span class="mono" data-music-time="total">0:00</span></div></div><div class="music-player-volume"><span class="sleep-slot">${musicSleepMenu()}</span>${musicMuteButton(1)}<input type="range" class="music-range" data-player="volume" aria-label="Volume" min="0" max="1" step="0.01" value="1"></div>`;
+    root.innerHTML = `<div class="music-player-track"><button type="button" class="music-player-cover" data-player="show" tabindex="-1" aria-hidden="true">${cover}</button><div><button type="button" class="music-player-title" data-player="show"><strong></strong></button><p>${track.podcast ? '<button type="button" class="music-player-link" data-player="show"></button><span class="music-player-day"></span>' : '<button type="button" class="music-player-link" data-player="artist"></button> · <button type="button" class="music-player-link" data-player="show"></button>'}</p></div></div><div class="music-player-center"><div class="music-player-controls">${musicControlButtons()}</div><div class="music-seek"><span class="mono" data-music-time="elapsed">0:00</span><input type="range" class="music-range" data-player="seek" aria-label="Seek" min="0" max="1" step="any" value="0"><span class="mono" data-music-time="total">0:00</span></div></div><div class="music-player-volume"><span class="sleep-slot">${musicSleepMenu()}</span>${musicMuteButton(1)}<input type="range" class="music-range" data-player="volume" aria-label="Volume" min="0" max="1" step="0.01" value="1"></div>`;
   else {
     root.querySelector(".music-player-cover > .music-cover").outerHTML = cover;
     patchPlayerButtons(musicControlButtons());
@@ -7073,14 +7080,12 @@ function renderPlayer() {
   title.dataset.tooltip = `Open ${track.album}`;
   const [artist, album] = root.querySelectorAll(".music-player-link");
   if (track.podcast) {
+    const day = episodeDay(track.date);
     artist.textContent = track.album;
-    artist.dataset.player = "show";
     artist.dataset.tooltip = `Open ${track.album}`;
-    album.textContent = episodeDay(track.date) || "";
-    album.dataset.tooltip = `Open ${track.album}`;
+    root.querySelector(".music-player-day").textContent = day ? ` · ${day}` : "";
   } else {
     artist.textContent = track.artist;
-    artist.dataset.player = "artist";
     artist.dataset.tooltip = `Open ${track.artist}`;
     album.textContent = track.album;
     album.dataset.tooltip = `Open ${track.album}`;
@@ -7180,6 +7185,8 @@ document.addEventListener("click", (event) => {
   else if (name === "artist") void navigate(musicShowArtist);
   else if (name === "previous") musicPrevious();
   else if (name === "next") musicStep(1);
+  else if (name === "back15") musicSkip(-15);
+  else if (name === "forward30") musicSkip(30);
   else if (name === "shuffle") {
     const current = musicPlayer.order[musicPlayer.position];
     musicPlayer.shuffle = musicChoice.shuffle = !musicPlayer.shuffle;
@@ -7538,7 +7545,15 @@ async function handleMusic(name, id) {
   renderMusic(v, scroll);
 }
 const VIDEO_TAB_SYMBOLS = { home: "house", movies: "film", shows: "tv", kids: "smile", other: "video" };
-const VIDEO_HOME = { tab: "home", title: null, season: null, sort: "az" };
+const VIDEO_HOME = { tab: "home", title: null, season: null, sort: "az", trail: [] };
+const videoAtTab = () => ({ ...videoView, title: null, season: null, trail: [] });
+function videoWithout(id) {
+  const trail = [...videoView.trail, { title: videoView.title, season: videoView.season }]
+    .filter((step) => step.title && step.title !== id)
+    .filter((step, index, steps) => step.title !== steps[index + 1]?.title);
+  const at = trail.pop();
+  return { ...videoView, title: at?.title || null, season: at?.season ?? null, trail };
+}
 const videoLibraries = new Map();
 const videoFailures = new Map();
 const videoLoading = new Map();
@@ -7783,14 +7798,19 @@ function videoWatchCard(v, entry) {
   return `<div class="video-card">${card}<button type="button" class="video-quick-watched" data-action="video-watch-remove" data-id="${escape(entry.item.id)}" data-tooltip="Remove from Watch next" aria-label="${escape(`Remove from Watch next: ${entry.title}`)}">${icon("x")}</button></div>`;
 }
 function videoOtherCard(v, item) {
-  return videoCard(
+  const items =
+    button(item.watched ? "Mark as unwatched" : "Mark as watched", "video-watched", item.id, "secondary", item.watched ? "eye-off" : "check") +
+    videoDownloadItem(v, item) +
+    (videoEditable(v) && item.path ? button("Delete video…", "video-delete", item.id, "danger menu-item-separated", "trash-2") : "");
+  const label = escape(`${item.title} actions`);
+  return `<div class="music-continue">${videoCard(
     v,
     "video-play",
     item.id,
     videoArt(v.id, item.still || null, "video", " video-still", "small", videoWatchedMark(item) + videoBar(item)),
     item.title,
     inProgress(item) ? videoProgressLabel(item) : videoLength(itemDuration(item)),
-  );
+  )}<details class="details-menu file-actions-menu music-continue-menu"><summary class="ghost icon-button" aria-label="${label}" data-tooltip="${label}">${icon("ellipsis")}</summary><div class="menu-items" role="menu">${items}</div></details></div>`;
 }
 function videoGrid(cards, cls = "") {
   return `<div class="music-grid${cls}">${cards.join("")}</div>`;
@@ -7951,7 +7971,8 @@ function videoShow(v, library, show, live) {
 }
 function videoTrail(v, library) {
   const item = library && videoView.title && library.items.get(videoView.title);
-  const crumbs = [["Folders", "back-folders", ""], [v.name, "video-crumb", item ? "tab" : "root"], ...(item ? [[item.title]] : [])];
+  const steps = item ? videoView.trail.map((step, index) => [library.items.get(step.title)?.title, "video-crumb", String(index)]).filter(([name]) => name) : [];
+  const crumbs = [["Folders", "back-folders", ""], [v.name, "video-crumb", item ? "tab" : "root"], ...steps, ...(item ? [[item.title]] : [])];
   return trailNav(crumbs);
 }
 const videoDeep = () => !!videoView.title;
@@ -7986,12 +8007,12 @@ function videoDownloadsOnly(v, library) {
 function videoBody(v, entry) {
   const library = entry.library;
   const away = videoAway(v, entry);
-  if (away && videoView.title && !videoHeldTitles(v, library).all.some((item) => item.id === videoView.title)) videoView.title = null;
+  if (away && videoView.title && !videoHeldTitles(v, library).all.some((item) => item.id === videoView.title)) videoView = videoAtTab();
   if (videoView.title) {
     const item = library.items.get(videoView.title);
     if (item?.kind === "movie") return `<div class="music-view video-view">${videoMovie(v, item, videoLive(entry))}${videoRelated(v, library, item)}</div>`;
     if (item?.kind === "show") return `<div class="music-view video-view">${videoShow(v, library, item, videoLive(entry))}${videoRelated(v, library, item)}</div>`;
-    videoView.title = null;
+    videoView = videoAtTab();
   }
   if (away) return videoDownloadsOnly(v, library);
   const tabs = videoTabs(library);
@@ -8961,7 +8982,7 @@ window.addEventListener("popstate", (event) => {
   if (!ready || !videoShowing(detailId)) return;
   if (videoPlayer) closeVideoPlayer(false);
   const saved = event.state?.video === detailId ? event.state : null;
-  videoView = saved ? saved.view : { ...videoView, title: null, season: null };
+  videoView = saved ? { ...VIDEO_HOME, ...saved.view } : videoAtTab();
   renderVideo(folderVolume(detailId), saved?.scroll || 0);
 });
 function videoMatchRows(results) {
@@ -9260,7 +9281,7 @@ async function handleVideo(name, id) {
       modalHeader(`Delete “${escape(item.kind === "episode" ? episodeName(item) : item.title)}”?`, VIDEO_DELETE_NOTE, "trash-2"),
       async () => {
         await deleteVideoFile(v, item);
-        if (videoView.title === item.id) videoView = { ...videoView, title: null };
+        videoView = videoWithout(item.id);
         notice("Video deleted.");
         await refreshVideo(v.id, true);
       },
@@ -9293,7 +9314,7 @@ async function handleVideo(name, id) {
           }
         }
         const leave = () => {
-          if (videoView.title === show.id) videoView = { ...videoView, title: null, season: null };
+          videoView = videoWithout(show.id);
         };
         if (removed === files.length) leave();
         if (failed.length)
@@ -9331,12 +9352,18 @@ async function handleVideo(name, id) {
   } else if (name === "video-title") {
     if (!item) return;
     push();
-    videoView = { ...videoView, title: id, season: null };
+    const trail = videoView.title ? [...videoView.trail, { title: videoView.title, season: videoView.season, scroll: page()?.scrollTop || 0 }] : [];
+    videoView = { ...videoView, title: id, season: null, trail };
     window.history.pushState(videoEntry(v.id), "", location.hash);
   } else if (name === "video-crumb") {
     if (id === "root") videoView = { ...VIDEO_HOME, sort: videoView.sort };
-    else if (id === "tab") videoView = { ...videoView, title: null, season: null };
-    else return;
+    else if (id === "tab") videoView = videoAtTab();
+    else {
+      const step = videoView.trail[id];
+      if (!step) return;
+      videoView = { ...videoView, title: step.title, season: step.season, trail: videoView.trail.slice(0, Number(id)) };
+      scroll = step.scroll;
+    }
     window.history.replaceState(videoEntry(v.id), "", location.hash);
   } else return;
   renderVideo(v, scroll);

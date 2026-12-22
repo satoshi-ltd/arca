@@ -1255,3 +1255,19 @@ body.kit {
     animation: none;
   }
 }
+.kit-narrow {
+  max-width: calc(var(--detail-tile) * 10);
+}
+.resume-card.kit-narrow-resume {
+  flex-wrap: wrap;
+}
+.resume-card.kit-narrow-resume > .resume-text {
+  flex-basis: calc(100% - var(--detail-tile) - var(--row-gap));
+}
+.resume-card.kit-narrow-resume > .primary {
+  margin-left: calc(var(--detail-tile) + var(--row-gap));
+}
+.video-episodes.kit-narrow-episodes .video-episode-play {
+  grid-template-columns: calc(var(--detail-tile) * 2) minmax(0, 1fr);
+  gap: var(--space-3);
+}

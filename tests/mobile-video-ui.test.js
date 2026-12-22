@@ -61,8 +61,8 @@ test("title pages own their header: the backdrop band carries back and the menu,
   assert.match(app, /const videoTitleOpen = videoDeep && !!shownVideo\?\.library;/);
   assert.match(app, /\{!onboarding && !videoTitleOpen && \(\s+<View\s+style=\{\[\s+s\.viewHeader,/);
   const back = app.slice(app.indexOf("const handler = () => {"), app.indexOf("const selectTab"));
-  assert.ok(back.indexOf("videoBack.current()") < back.lastIndexOf("setFolder(null)"));
-  assert.match(library, /<Band item=\{item\} art=\{art\} back=\{back\} backLabel=\{videoBackLabel\(route\)\} more=\{\(\) => more\(item, season\?\.season\)\}>\s+\{!wide && stage\}/);
+  assert.ok(back.indexOf("videoBackPress.current()") < back.lastIndexOf("setFolder(null)"));
+  assert.match(library, /<Band item=\{item\} art=\{art\} back=\{back\} backLabel=\{backLabel\} more=\{\(\) => more\(item, season\?\.season\)\}>\s+\{!wide && stage\}/);
   assert.match(library, /Resume|playLabel\(library, item\)/);
   assert.match(library, /<DockTile label="Start over" icon="rotate-ccw" onPress=\{\(\) => play\(target, 0\)\} \/>/);
   assert.match(library, /spoken=\{watched \? "Watched, mark as unwatched" : "Mark as watched"\}/);
@@ -238,7 +238,7 @@ test("new video sources carry no comments and take colours from the palette", ()
 });
 
 test("title pages end with the hub's Related row, in the right pane on the Fold and above a show's episodes", () => {
-  assert.match(library, /const relatedRow = related && <Shelf shelf=\{related\} art=\{art\} open=\{open\} \/>;/);
+  assert.match(library, /const relatedRow = related && <Shelf shelf=\{related\} art=\{art\} open=\{open\} more=\{hold\} \/>;/);
   assert.match(library, /<View style=\{s\.videoSplitMain\}>\s+\{!show && facts\}\s+\{relatedRow\}\s+\{episodesPane\}/);
   assert.match(library, /\{facts\}\s+\{relatedRow\}\s+\{episodesPane\}/);
   assert.match(library, /mark=\{mark\}\s+open=\{open\}/, "tapping a related poster opens its page");
@@ -285,8 +285,9 @@ test("offline, the library shows its downloads, or asks to connect when there ar
   const offline = library.slice(library.indexOf("  if (offline) {"), library.indexOf("const caption ="));
   assert.match(offline, /const saved = downloadedTitles\(shown, download\);/);
   assert.match(offline, /if \(!saved\.length\) return <LibraryState kind="video" state="offline" hubName=\{hubName\} retry=\{retry\} devices=\{openDevices\} \/>;/);
-  assert.match(offline, /<Text style=\{s\.caption\}>\{OFFLINE_DOWNLOADS\}<\/Text>\s+<Grid key="downloads" cards=\{saved\} art=\{art\} open=\{open\} scrollRef=\{scrollRef\} scrollY=\{scrollY\} \/>/);
-  assert.ok(library.indexOf('route[1]?.kind === "title"') < library.indexOf("  if (offline) {"), "a downloaded title still opens offline");
+  assert.match(offline, /<Text style=\{s\.caption\}>\{OFFLINE_DOWNLOADS\}<\/Text>\s+<Grid key="downloads" cards=\{saved\} art=\{art\} open=\{open\} more=\{actions\} scrollRef=\{scrollRef\} scrollY=\{scrollY\} \/>/);
+  const opened = library.indexOf('if (at?.kind === "title"');
+  assert.ok(opened !== -1 && opened < library.indexOf("  if (offline) {"), "a downloaded title still opens offline");
   assert.match(library, /videoShelves\(shown, download\)\.map/);
 });
 
@@ -326,8 +327,8 @@ test("Watch next marks a next episode Next and a recent arrival New over its sti
 });
 
 test("a Watch next card opens a sheet on long press with Details and Remove, and Undo restores it", () => {
-  assert.match(library, /onLongPress=\{removable \? \(\) => hold\(card\) : undefined\}/);
-  assert.match(library, /accessibilityActions=\{removable \? \[\{ name: "remove", label: "Remove from Watch next" \}\] : undefined\}/, "TalkBack offers the same action");
+  assert.match(library, /const held = card\.removable \? hold && \{ act: \(\) => hold\(card\), name: "remove", label: "Remove from Watch next" \} : more && \{ act: \(\) => more\(card\.item\), name: "more", label: "Title actions" \};/);
+  assert.match(library, /accessibilityActions=\{held \? \[\{ name: held\.name, label: held\.label \}\] : undefined\}\s+onAccessibilityAction=\{held\?\.act\}\s+onLongPress=\{held\?\.act\}/, "TalkBack offers the same action");
   assert.match(library, /<ActionRow label="Remove from Watch next" icon="circle-minus"/);
   assert.match(app, /hold=\{\(card\) => setSheet\(\{ kind: "video-watch", card, volume: folder\.id \}\)\}/);
   assert.match(app, /client\.api\("\/v1\/video\/watch-next\/remove", \{ volume, id \}\)/);
