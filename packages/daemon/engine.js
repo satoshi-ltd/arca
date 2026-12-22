@@ -39,7 +39,7 @@ import {
   applyFolderRetention,
   releaseReplicaObjects,
 } from "./maintenance.js";
-import { datesFeed, FolderBackoff, SyncWork, covers, within } from "./sync-work.js";
+import { datesFeed, FolderBackoff, SyncWork, covers, coversExactly, within } from "./sync-work.js";
 import { Scanner } from "./scanner.js";
 import { moveToTrash } from "./trash.js";
 import { fileHeld } from "./open-files.js";
@@ -1710,7 +1710,8 @@ export class Engine {
                     .filter(
                       (r) =>
                         !s.excluded(v.id, r.path) &&
-                        !covers(plan.paths, r.path),
+                        !coversExactly(plan.paths, r.path) &&
+                        !diskNames.has(r.path.toLowerCase()),
                     )
                     .map((r) => r.path);
                   const incomingDisk = paths.length

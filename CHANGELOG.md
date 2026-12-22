@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.39 — 2026-12-22
+
+- A change that the system reports under another spelling of a synced folder (`dir` for `Dir`, or accents written the way macOS stores them) is now scanned at once. Until now an edit could wait up to six hours, and a file deleted on the hub could stay on the device and come back everywhere.
+
+Needs: desktop build · hub redeploy
+
 ## 0.10.38 — 2026-12-22
 
 - Phone: Arca keeps a short trace of why each sync ended, which folder turn failed or gave way, which photo-library pages it read and which photos failed or went back to pending. It is there to find out why a phone's sync stays idle; it holds no file contents or credentials, stays on the phone and goes with Erase this device.

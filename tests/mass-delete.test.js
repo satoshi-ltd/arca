@@ -493,6 +493,6 @@ test("a changed name that differs only by letter case from a synced folder never
     throw error;
   }
   hub.engine.work.mark(volume.id, "linked");
-  await hub.incremental();
+  await assert.rejects(hub.incremental(), /Symlink requires attention: Linked\/d\.txt/);
   assert.ok(live(hub, "Linked/d.txt"), "a link standing where the file was is not its absence");
 });

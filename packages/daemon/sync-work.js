@@ -16,12 +16,39 @@ const usable = (name) => {
     return false;
   }
 };
-const present = (v, name) => {
-  try {
-    return Boolean(fs.lstatSync(path.join(v.path, ...name.split("/")), { throwIfNoEntry: false }));
-  } catch {
-    return true;
-  }
+const diskSpeller = (v) => {
+  const listings = new Map();
+  const list = (directory) => {
+    if (!listings.has(directory)) {
+      const exact = new Map(),
+        folded = new Map();
+      for (const entry of fs.readdirSync(directory)) {
+        const name = entry.normalize("NFC");
+        exact.set(name, entry);
+        if (!folded.has(name.toLowerCase())) folded.set(name.toLowerCase(), name);
+      }
+      listings.set(directory, { exact, folded });
+    }
+    return listings.get(directory);
+  };
+  return (scope) => {
+    const parts = scope.normalize("NFC").split("/");
+    let directory = v.path;
+    for (const [index, part] of parts.entries()) {
+      try {
+        const entries = list(directory);
+        const name = entries.exact.has(part) ? part : entries.folded.get(part.toLowerCase());
+        if (name === undefined) return { name: parts.join("/"), present: false };
+        parts[index] = name;
+        directory = path.join(directory, entries.exact.get(name));
+        if (index < parts.length - 1 && fs.lstatSync(directory).isSymbolicLink())
+          return { name: parts.join("/"), present: true };
+      } catch (error) {
+        return { name: parts.join("/"), present: !["ENOENT", "ENOTDIR"].includes(error.code) };
+      }
+    }
+    return { name: parts.join("/"), present: true };
+  };
 };
 export const coversExactly = (paths, name) =>
   paths === null || paths.some((p) => name === p || name.startsWith(p + "/"));
@@ -58,6 +85,7 @@ export class SyncWork {
     this.retries.set(volume, names);
   }
   mark(volume, name = "") {
+    name = (name || "").normalize("NFC");
     // Missing filenames and policy changes require a complete reconciliation.
     if (
       !name ||
@@ -108,9 +136,16 @@ export class SyncWork {
       entries.some((e) => e.path === "");
     const retried = paths === undefined ? [...(this.retries.get(v.id) || [])] : [];
     let scope = paths ?? (full ? null : [...entries.map((e) => e.path), ...retried]);
-    const listed = scope?.length;
-    if (scope && paths === undefined) scope = scope.filter((p) => usable(p) || present(v, p));
-    const dropped = scope?.length !== listed;
+    let dropped = false;
+    if (scope?.length) {
+      const spell = diskSpeller(v);
+      const spelled = scope
+        .map((p) => ({ p, ...spell(p) }))
+        .filter(({ p, present }) => paths !== undefined || usable(p) || present);
+      dropped = spelled.length !== scope.length;
+      // The reported spelling stays beside the disk's: the index may still hold rows under it that a rename left behind.
+      scope = [...new Set(spelled.flatMap(({ p, name }) => (usable(p) ? [name, p.normalize("NFC")] : [name])))];
+    }
     if (scope)
       scope = scope.filter(
         (p, i, scope) =>

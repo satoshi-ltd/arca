@@ -1045,3 +1045,118 @@ test("R1 one file a replica cannot write never backs off its folder", async (t) 
   assert.equal(read(hub, "fresh.txt"), "fresh");
   assert.equal(read(a, "remote.txt"), "r");
 });
+
+test("S1 an edit reported under another letter case of its synced folder is uploaded in the same cycle", async (t) => {
+  const { hub, volume, connect, write, head, list } = await setup(t);
+  const a = await connect("a");
+  write(a, "Dir/Sub/note.txt", "one");
+  await a.sync();
+  write(a, "Dir/Sub/note.txt", "two, edited");
+  a.engine.work.mark(volume.id, "dir/sub/NOTE.txt");
+  await a.incremental();
+  assert.equal(head("Dir/Sub/note.txt").size, "two, edited".length);
+  write(a, "Dir/Sub/new.txt", "new");
+  a.engine.work.mark(volume.id, "dir");
+  await a.incremental();
+  assert.ok(head("Dir/Sub/new.txt"));
+  assert.deepEqual(list(a), ["Dir/", "Dir/Sub/", "Dir/Sub/new.txt", "Dir/Sub/note.txt"]);
+  assert.equal(hub.engine.store.rows(volume.id).filter((row) => row.path.startsWith("dir")).length, 0);
+});
+
+test("S1 a hub deletion that arrives while its folder is dirty under another letter case removes the file and never brings it back", async (t) => {
+  const { hub, volume, connect, file, write, read, head } = await setup(t);
+  const a = await connect("a");
+  write(hub, "Dir/a.txt", "gone soon");
+  write(hub, "Dir/b.txt", "stays");
+  await hub.sync();
+  await a.sync();
+  fs.unlinkSync(file(hub, "Dir/a.txt"));
+  await hub.sync();
+  a.engine.work.mark(volume.id, "dir");
+  await a.incremental();
+  assert.equal(read(a, "Dir/a.txt"), null);
+  assert.equal(read(a, "Dir/b.txt"), "stays");
+  await a.sync();
+  await hub.sync();
+  assert.ok(head("Dir/a.txt").deleted);
+  assert.equal(read(hub, "Dir/a.txt"), null);
+});
+
+test("S1 a deletion the watcher reports with decomposed accents reaches the hub in the next cycle", async (t) => {
+  const { volume, connect, file, write, head } = await setup(t);
+  const a = await connect("a");
+  const name = "Canci\u00f3n/caf\u00e9.txt";
+  write(a, name, "song");
+  await a.sync();
+  assert.ok(!head(name).deleted);
+  fs.unlinkSync(file(a, name));
+  a.engine.work.mark(volume.id, name.normalize("NFD"));
+  assert.deepEqual(a.engine.store.db.prepare("SELECT path FROM sync_dirty WHERE volume=?").all(volume.id).map((row) => row.path).filter(Boolean), [name]);
+  await a.incremental();
+  assert.ok(head(name).deleted);
+});
+
+for (const [from, to] of [["Dir", "DIR"], ["\u00c9cole", "\u00e9cole"]])
+  for (const hubEdits of [false, true])
+    test(`S1 a file deleted while its folder is renamed ${from} to ${to} settles${hubEdits ? " although the hub edits it" : ""} and never holds other folders`, async (t) => {
+      const { hub, volume, connect, file, write } = await setup(t);
+      const zeta = await hub.api("/v1/volumes", { name: "Zeta" });
+      const a = await connect("a");
+      await a.api("/v1/select", { id: zeta.id });
+      write(a, `${from}/a.txt`, "a");
+      write(a, `${from}/b.txt`, "b");
+      write(a, "other.txt", "o");
+      await a.sync();
+      await a.incremental();
+      fs.renameSync(file(a, from), file(a, to));
+      fs.unlinkSync(file(a, `${to}/b.txt`));
+      for (const name of [from, to, `${to}/b.txt`]) a.engine.work.mark(volume.id, name);
+      if (hubEdits) {
+        write(hub, `${from}/b.txt`, "hub edit");
+        await hub.sync();
+      }
+      fs.writeFileSync(path.join(a.engine.store.volume(zeta.id).path, "z.txt"), "z");
+      a.engine.work.mark(zeta.id, "z.txt");
+      for (let i = 0; i < 4; i++) await a.incremental().catch(() => {});
+      assert.equal(a.engine.store.db.prepare("SELECT count(*) n FROM sync_dirty").get().n, 0);
+      assert.equal(a.engine.folderStates.get(volume.id).state, "synced");
+      assert.ok(hub.engine.store.current(zeta.id, "z.txt"));
+      const live = hub.engine.store.rows(volume.id).filter((row) => /b\.txt$/.test(row.path) && !row.deleted);
+      assert.equal(live.length, hubEdits ? 1 : 0);
+    });
+
+test("S1 a directory that can be listed but not entered never stops the plan", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (t) => {
+  const { hub, volume, file, write } = await setup(t);
+  write(hub, "D/sub/x.txt", "x");
+  await hub.sync();
+  fs.chmodSync(file(hub, "D"), 0o444);
+  try {
+    hub.engine.work.mark(volume.id, "D/sub/x.txt");
+    assert.deepEqual(hub.engine.work.plan(hub.engine.store.volume(volume.id), true).paths, ["D/sub/x.txt"]);
+  } finally {
+    fs.chmodSync(file(hub, "D"), 0o755);
+  }
+});
+
+test("S1 a file that appears under a folder dirty in another letter case is scanned before the hub's version lands on it", async (t) => {
+  const { hub, volume, connect, write, read } = await setup(t);
+  const a = await connect("a");
+  write(hub, "other.txt", "already here");
+  await hub.sync();
+  await a.sync();
+  await a.incremental();
+  write(hub, "Dir/a.txt", "from the hub");
+  await hub.sync();
+  a.engine.work.mark(volume.id, "dir");
+  const scan = a.engine.scanner.scan.bind(a.engine.scanner);
+  const scopes = [];
+  a.engine.scanner.scan = async (v, paths, ...rest) => {
+    const found = await scan(v, paths, ...rest);
+    if (!scopes.length) write(a, "Dir/a.txt", "written meanwhile");
+    scopes.push(paths);
+    return found;
+  };
+  await a.incremental().catch(() => {});
+  assert.ok(scopes.slice(1).some((paths) => paths?.includes("Dir/a.txt")), JSON.stringify(scopes));
+  assert.equal(read(a, "Dir/a.txt"), "written meanwhile");
+});
