@@ -3,7 +3,12 @@ import * as SQLite from "expo-sqlite";
 import { resolvePrivateURL, nativeFetch } from "./private-network";
 import { createClient } from "./client";
 
-const KEY = "arca.hub";
+const KEY = "arca.hub.background";
+const LOCKED_KEY = "arca.hub";
+const saveSecret = (value) =>
+  SecureStore.setItemAsync(KEY, value, {
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+  });
 const database = SQLite.openDatabaseAsync("arca.sqlite");
 async function db() {
   const value = await database;
@@ -34,15 +39,23 @@ export const client = createClient({
   secrets: {
     async read() {
       const value = await SecureStore.getItemAsync(KEY);
-      return value ? JSON.parse(value) : null;
+      if (value) return JSON.parse(value);
+      // The keychain keeps an item's accessibility when it is updated, so the credential moves to a new key once.
+      const locked = await SecureStore.getItemAsync(LOCKED_KEY);
+      if (!locked) return null;
+      try {
+        await saveSecret(locked);
+        await SecureStore.deleteItemAsync(LOCKED_KEY);
+      } catch {}
+      return JSON.parse(locked);
     },
-    write(value) {
-      return SecureStore.setItemAsync(KEY, JSON.stringify(value), {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-      });
+    async write(value) {
+      await saveSecret(JSON.stringify(value));
+      await SecureStore.deleteItemAsync(LOCKED_KEY).catch(() => {});
     },
-    clear() {
-      return SecureStore.deleteItemAsync(KEY);
+    async clear() {
+      await SecureStore.deleteItemAsync(LOCKED_KEY);
+      await SecureStore.deleteItemAsync(KEY);
     },
   },
   cache: {

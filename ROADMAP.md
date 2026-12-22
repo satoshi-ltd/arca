@@ -27,9 +27,6 @@ A purely visual idea is not filed here as Proposed: its board in `design/proposa
 
 ## Queue
 
-- **SEC-IOS-HARDENING** — The iPhone's background sync can read its credential while the phone is locked
-  `bug · agent · normal · native` · small
-  The credential is stored `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, so a background task that starts on a locked phone cannot load it and ends as failed. Accept: after-first-unlock, this device only, re-saved once, pinned by a test; in the same change `NSAllowsLocalNetworking` replaces `NSAllowsArbitraryLoads` (the native module already refuses plain HTTP outside verified addresses) and the config test pins it.
 - **MOB-EXPORT-DEADLINE** — A large video's export is limited by stalls, not by total time
   `bug · agent · normal · native` · small
   iOS and Android give the whole export one 90 s deadline, so an original that needs longer (an iCloud download, a long 4K clip) never uploads. Accept: the deadline restarts on each chunk in Swift and Kotlin; the JS contract test covers the error codes.
@@ -60,7 +57,7 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
   `feature · agent · normal · native`
   Importing or sharing a GB-size file flushes it all on the JavaScript thread. Accept: `replaceFile` runs its fsyncs and rename as an async native function on Android and iOS, `files.js` awaits it, and the recovery contract (a failure before the rename leaves the destination untouched) keeps its tests.
 - **NAT-IOS-BACKGROUND-DOWNLOAD** — iPhone downloads continue in the background
-  `feature · agent · normal · native · depends: SEC-IOS-HARDENING`
+  `feature · agent · normal · native`
   accept: an iOS background `URLSession` keeps fetching a pending download into its partial file while the app is suspended; the next cycle verifies the hash before materializing, pause, Stop syncing and Erase cancel it, and no file reaches the working copy without the journal; JS tests cover the hand-off contract.
 - **MOB-SLEEP-FADE** — The phone's sleep timer fades out before pausing
   `feature · agent · low · native`

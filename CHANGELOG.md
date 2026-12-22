@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.43 — 2026-12-22
+
+- iPhone: a background sync that starts while the phone is locked can read its credential, so it no longer fails. An existing pairing moves over by itself the first time the updated app opens.
+- iPhone: plain HTTP is allowed only to local names and private or Tailscale addresses. A hub behind an HTTPS proxy needs TLS 1.2 or newer.
+
+Needs: native build
+
 ## 0.10.42 — 2026-12-22
 
 - Android: moving to a new phone no longer copies Arca's data to it. The new phone used to start with the old one's credential and identity, so two phones synced as one; now it starts empty, pairs and syncs again from the hub.
