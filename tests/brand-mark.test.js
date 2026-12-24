@@ -7,6 +7,7 @@ import {
   brandDraw,
   brandDrawing,
   brandDrawings,
+  brandGlyphBox,
   brandModule,
   brandTile,
 } from "../packages/core/brand-mark.js";
@@ -51,6 +52,10 @@ test("each rendered size uses the drawing for its range", () => {
   assert.doesNotMatch(icon, /metadata|c2pa/);
   const smallIcon = read("apps/desktop/src/assets/arca-icon-small.svg");
   assert.ok(smallIcon.includes(`d="${small.arch}"`) && smallIcon.includes(doorAttrs(small.door)), "arca-icon-small.svg is the small drawing");
+  const glyph = read("apps/desktop/src/assets/arca-glyph.svg");
+  assert.ok(glyph.includes(`viewBox="${brandGlyphBox}" fill="${brandColors.tile}"`), "arca-glyph.svg is cropped, one green");
+  assert.ok(glyph.includes(`<path d="${display.arch}"/><path ${doorAttrs(display.door)}/></svg>`), "arca-glyph.svg has no tile");
+  assert.doesNotMatch(glyph, /<rect/);
   const html = read("apps/desktop/src/index.html");
   const sidebar = html.slice(html.indexOf('class="brand-mark"'), html.indexOf("</svg>", html.indexOf('class="brand-mark"')));
   assert.ok(sidebar.includes(`d="${small.arch}"`), "the 28 px sidebar mark uses the small drawing");

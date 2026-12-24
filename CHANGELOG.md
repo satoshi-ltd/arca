@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.51 — 2026-12-24
+
+- The Arca mark now also comes as a flat SVG, the arch and door in one green with no tile, at `apps/desktop/src/assets/arca-glyph.svg`.
+
 ## 0.10.50 — 2026-12-22
 
 - A release that finishes building late no longer replaces a newer one: the desktop updater keeps offering the highest published version, and the website keeps the page of the latest release.
