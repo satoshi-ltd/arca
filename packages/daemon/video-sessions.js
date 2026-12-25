@@ -115,6 +115,9 @@ export class VideoSessions {
     this.behind = options.behindSegments ?? 100;
     this.aheadBytes = options.aheadBytes ?? 1024 ** 3;
     this.behindBytes = options.behindBytes ?? 1024 ** 3;
+    this.trickleMs = options.trickleMs ?? 4000;
+    this.secondMs = options.secondMs ?? 1000;
+    this.quietMs = options.quietMs ?? 60000;
     this.sessions = new Map();
     this.sequences = new Map();
     try {
@@ -129,9 +132,16 @@ export class VideoSessions {
       }
     }, options.sweepMs ?? 10000);
     this.timer.unref?.();
+    if (process.platform !== "win32") {
+      this.pacer = setInterval(() => {
+        for (const session of this.sessions.values()) if (session.directory) this.pace(session);
+      }, options.paceMs ?? 500);
+      this.pacer.unref?.();
+    }
   }
   close() {
     clearInterval(this.timer);
+    clearInterval(this.pacer);
     for (const id of [...this.sessions.keys()]) this.end(id);
   }
   async halt() {
@@ -236,13 +246,60 @@ export class VideoSessions {
       } else if (!session.paused && tooFar) {
         child.kill("SIGSTOP");
         session.paused = true;
+        session.stoppedAt = Date.now();
+        session.holdMs = this.hold(this.listing(session));
       } else if (session.paused && produced - watched <= this.ahead / 2 && aheadBytes <= this.aheadBytes / 2) {
         child.kill("SIGCONT");
         session.paused = false;
-      }
+      } else if (
+        session.paused &&
+        !session.trickling &&
+        aheadBytes <= this.capBytes &&
+        (session.active || Date.now() - session.touched < this.quietMs) &&
+        Date.now() - session.stoppedAt >= session.holdMs
+      )
+        this.trickle(session);
     } catch {
       session.paused = false;
     }
+  }
+  listing(session) {
+    try {
+      const text = fs.readFileSync(path.join(session.directory, "index.m3u8"), "utf8");
+      return {
+        seconds: [...text.matchAll(/#EXTINF:([\d.]+)/g)].map((match) => Number(match[1])),
+        target: Number(/#EXT-X-TARGETDURATION:(\d+)/.exec(text)?.[1]) || 0,
+      };
+    } catch {
+      return { seconds: [], target: 0 };
+    }
+  }
+  // Waiting as long as the film just listed keeps a held conversion at the viewer's speed, inside AVPlayer's 1.5 target durations.
+  hold({ seconds, target }, from = seconds.length - 1) {
+    const added = seconds.slice(Math.max(0, from)).reduce((sum, value) => sum + value, 0);
+    return added ? Math.min(added, target || added) * this.secondMs : this.trickleMs;
+  }
+  // AVPlayer drops an EVENT playlist that stops changing, so a suspended FFmpeg must keep listing segments.
+  trickle(session) {
+    const child = session.process;
+    const before = this.listing(session).seconds.length;
+    const deadline = Date.now() + this.trickleMs;
+    session.trickling = true;
+    child.kill("SIGCONT");
+    const stop = () => {
+      const running = session.paused && this.sessions.has(session.id) && child.exitCode === null && child.signalCode === null;
+      const listed = this.listing(session);
+      if (running && listed.seconds.length <= before && Date.now() < deadline) return void setTimeout(stop, 5).unref?.();
+      session.trickling = false;
+      session.stoppedAt = Date.now();
+      session.holdMs = listed.seconds.length > before ? this.hold(listed, before) : 0;
+      try {
+        if (running) child.kill("SIGSTOP");
+      } catch {
+        session.paused = false;
+      }
+    };
+    setTimeout(stop, 5).unref?.();
   }
   prune(session) {
     if (!(session.highest >= 0)) return;

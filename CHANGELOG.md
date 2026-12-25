@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.52 — 2026-12-25
+
+- A converted video (an MKV, or audio the player cannot take) no longer stops after a few minutes: the hub or this computer keeps the stream's playlist growing while it holds the conversion back.
+- Desktop: if a converted video does fail mid-film, the player restarts it once where it was.
+
+Needs: desktop build · hub redeploy
+
 ## 0.10.51 — 2026-12-24
 
 - The Arca mark now also comes as a flat SVG, the arch and door in one green with no tile, at `apps/desktop/src/assets/arca-glyph.svg`.

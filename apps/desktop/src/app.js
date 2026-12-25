@@ -157,7 +157,7 @@ function clearGalleryPages() {
     .catch(() => {});
 }
 const native = Boolean(window.__TAURI__?.core.invoke);
-const APP_VERSION = "0.10.51";
+const APP_VERSION = "0.10.52";
 // Keep native zoom bounded and persistent, matching Alpi's desktop shortcuts.
 function installDesktopZoom() {
   const webview = window.__TAURI__?.webview?.getCurrentWebview();
@@ -8475,11 +8475,16 @@ function videoFailed() {
   const state = videoPlayer;
   const video = videoElement();
   if (!state || state.failed || !video?.getAttribute("src")) return;
+  if (state.asking || state.pendingSeek != null) return void (state.pendingPlay ??= !state.held);
   const code = video.error?.code;
-  if (code === 2 && state.renewed == null) {
+  const compatible = state.mode === "compatible";
+  if ((code === 2 || (compatible && state.started)) && state.renewed == null) {
     const at = videoResumePoint();
     state.renewed = at;
-    if (state.mode === "compatible") return void videoRestart(at, state.stream);
+    if (compatible) {
+      state.pendingPlay = !state.held;
+      return void videoRestart(at, state.stream);
+    }
     const serial = state.serial;
     api("/v1/video/playback?" + new URLSearchParams({ volume: state.volume, path: state.item.path, hash: state.item.hash })).then(
       ({ url }) => {
@@ -8674,8 +8679,12 @@ async function videoPlay(v, item, at = 0) {
   paintVideoSubtitles();
   video.addEventListener("timeupdate", videoProgress);
   video.addEventListener("durationchange", videoProgress);
-  video.addEventListener("play", videoControls);
+  video.addEventListener("play", () => {
+    state.held = false;
+    videoControls();
+  });
   video.addEventListener("pause", () => {
+    if (!video.error) state.held = true;
     saveVideoPosition();
     videoBusy(false);
     videoControls();

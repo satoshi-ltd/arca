@@ -928,6 +928,51 @@ test("with the hub away, a network error on this device's own copy reopens it at
   assert.doesNotMatch(refused.text("#video-player .video-message"), /Connect to your hub/, "only the daemon's offline answer reads as offline");
 });
 
+test("a converted stream that stops mid-film restarts once where it was, then explains", async (t) => {
+  const ui = await boot(t);
+  await openEpisode(ui);
+  const fail = () => {
+    Object.defineProperty(ui.video(), "error", { configurable: true, get: () => ({ code: 3 }) });
+    ui.video().dispatchEvent(new ui.w.Event("error"));
+  };
+  ui.video().time = 100;
+  fail();
+  ui.video().time = 0;
+  await until(() => ui.video().getAttribute("src").includes("from=1600") && ui.idle());
+  assert.equal(compatibleRoutes(ui)[1].start, "1600");
+  assert.equal(ui.$("#video-player .video-message").hidden, true);
+  fail();
+  await until(() => !ui.$("#video-player .video-message").hidden);
+  assert.equal(compatibleRoutes(ui).length, 2, "one restart, not a loop");
+});
+
+test("a converted stream that fails never undoes a seek and stays paused if it was paused", async (t) => {
+  const ui = await boot(t);
+  await openEpisode(ui);
+  const emit = (name) => ui.video().dispatchEvent(new ui.w.Event(name));
+  const fail = () => {
+    Object.defineProperty(ui.video(), "error", { configurable: true, get: () => ({ code: 3 }) });
+    emit("error");
+  };
+  ui.video().length = 5;
+  ui.video().time = 1;
+  ui.video().dispatchEvent(new ui.w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  emit("pause");
+  fail();
+  ui.fire(300);
+  await until(() => ui.video().getAttribute("src").includes("from=1531") && ui.idle());
+  assert.deepEqual(compatibleRoutes(ui).map((query) => query.start), ["1500", "1531"], "the seek wins over the failure");
+  let played = 0;
+  const play = ui.video().play.bind(ui.video());
+  ui.video().play = () => (played++, play());
+  Object.defineProperty(ui.video(), "error", { configurable: true, get: () => null });
+  emit("pause");
+  ui.video().time = 100;
+  fail();
+  await until(() => ui.video().getAttribute("src").includes("from=1631") && ui.idle());
+  assert.equal(played, 0, "a paused film does not start on its own");
+});
+
 test("in a browser, the daemon's 503 for a video that needs the away hub still says to connect to it", async (t) => {
   const ui = await boot(t, {
     web: true,

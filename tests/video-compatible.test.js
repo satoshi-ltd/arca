@@ -357,6 +357,40 @@ test("conversion pauses far ahead of the viewer, keeps watched sessions under th
   assert.deepEqual(sessions.segments(long).sort((x, y) => x - y)[0], 50);
 });
 
+test("a suspended conversion keeps adding to the playlist at the film's own pace", { skip: process.platform === "win32" }, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "arca-compatible-trickle-"));
+  const sessions = new VideoSessions(home, { sweepMs: 3600000, paceMs: 10, trickleMs: 30000, secondMs: 20 });
+  t.after(() => {
+    sessions.close();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const session = fakeSession(sessions, "t", 40);
+  const playlist = path.join(session.directory, "index.m3u8");
+  fs.writeFileSync(playlist, "#EXTM3U\n#EXT-X-TARGETDURATION:15\n#EXTINF:2.0,\nseg-39.m4s\n");
+  const { signals } = session.process;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const until = async (done) => {
+    for (let n = 0; n < 600 && !done(); n++) await pause(5);
+    assert.ok(done(), signals.join(" "));
+  };
+  await until(() => signals.length >= 2);
+  assert.deepEqual(signals, ["SIGSTOP", "SIGCONT"], "released although the viewer asked for nothing");
+  await pause(60);
+  assert.equal(signals.length, 2, "stays released until the playlist grows");
+  const grown = Date.now();
+  fs.appendFileSync(playlist, "#EXTINF:10.0,\nseg-40.m4s\n");
+  await until(() => signals.length >= 3);
+  assert.equal(signals[2], "SIGSTOP");
+  await until(() => signals.length >= 4);
+  assert.ok(Date.now() - grown >= 190, "waits as long as the ten seconds of film just listed");
+  session.touched = Date.now() - 3600000;
+  fs.appendFileSync(playlist, "#EXTINF:1.0,\nseg-41.m4s\n");
+  await until(() => !session.trickling);
+  const settled = signals.length;
+  await pause(150);
+  assert.equal(signals.length, settled, "a player that stopped asking gets no more");
+});
+
 test("a heavy stream is bounded by bytes too: it pauses with little ahead and keeps little behind", { skip: process.platform === "win32" }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "arca-compatible-bytes-"));
   const sessions = new VideoSessions(home, { sweepMs: 3600000, aheadSegments: 30, behindSegments: 100, aheadBytes: 100, behindBytes: 100 });
