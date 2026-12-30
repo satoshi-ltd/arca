@@ -1017,6 +1017,7 @@ test("a full backup mirrors the hub's retention, keeps deleted shares and holds 
   const reused = await hub.api("/v1/volumes", { name: "Archive" });
   write(hub, reused, "new", "reused name");
   await hub.sync();
+  backup.prunedAt = 0;
   await mac.sync();
   assert.equal(backedUp(mac, other, "old"), "archived", "a deleted share stays in existing backups");
   assert.equal(fs.existsSync(path.join(root, "mirror-backup", "files")), false);
@@ -1032,6 +1033,156 @@ test("a full backup mirrors the hub's retention, keeps deleted shares and holds 
   } finally {
     hubStore.close();
   }
+});
+
+async function pruneOldVersions(hub, volume) {
+  const options = { id: volume.id, mode: "off" };
+  const { confirmation } = await hub.api("/v1/folder-retention", options);
+  await hub.api("/v1/folder-retention", { ...options, apply: true, confirmation });
+}
+
+test("backup cleanup racing a hub edit keeps the file restorable until the next archive arrives", async (t) => {
+  const { root, hub, volume, connect } = await setup(t);
+  const { recoverBackup } = await import("../packages/daemon/recovery.js");
+  const mac = await connect("backup-race");
+  const destination = path.join(root, "backup");
+  write(hub, volume, "note", "original");
+  write(hub, volume, "ready", "superseded");
+  write(hub, volume, "remove", "shared");
+  write(hub, volume, "keep", "shared");
+  await hub.sync();
+  await mac.api("/v1/backup", { enabled: true, path: destination });
+  await mac.sync();
+  write(hub, volume, "ready", "already verified");
+  await hub.sync();
+  const backup = mac.engine.openBackup();
+  const request = backup.json.bind(backup);
+  backup.prunedAt = 0;
+  backup.json = async (route, ...args) => {
+    if (route.includes("retained=1")) {
+      backup.json = request;
+      write(hub, volume, "note", "replacement");
+      fs.unlinkSync(path.join(volume.path, "remove"));
+      await hub.sync();
+      await pruneOldVersions(hub, volume);
+    }
+    return request(route, ...args);
+  };
+  await mac.sync();
+  assert.equal(mac.engine.backupState().error, null);
+  assert.equal(hub.engine.store.history(volume.id, "note").length, 1);
+  assert.equal(read(hub, volume, "note"), "replacement");
+  assert.equal(fs.existsSync(backup.store.blob(digest("superseded"))), false, "a verified replacement allows cleanup");
+  const restore = (name) => {
+    mac.engine.closeBackup();
+    const target = path.join(root, name);
+    recoverBackup(path.join(destination, "state"), target);
+    const restored = new Store(target);
+    try {
+      return restored.volume(volume.id).path;
+    } finally {
+      restored.close();
+    }
+  };
+  const before = restore("before");
+  assert.equal(fs.readFileSync(path.join(before, "note"), "utf8"), "original");
+  assert.equal(fs.readFileSync(path.join(before, "ready"), "utf8"), "already verified");
+  assert.equal(fs.readFileSync(path.join(before, "remove"), "utf8"), "shared");
+  await mac.sync();
+  assert.equal(mac.engine.backupState().error, null);
+  assert.equal(fs.existsSync(mac.engine.openBackup().store.blob(digest("original"))), false);
+  const after = restore("after");
+  assert.equal(fs.readFileSync(path.join(after, "note"), "utf8"), "replacement");
+  assert.equal(fs.existsSync(path.join(after, "remove")), false, "the archived deletion wins");
+  assert.equal(fs.readFileSync(path.join(after, "keep"), "utf8"), "shared");
+});
+
+test("backup cleanup keeps a share deleted between pages of retained revisions", async (t) => {
+  const { root, hub, volume, connect } = await setup(t);
+  const mac = await connect("backup-pages");
+  write(hub, volume, "first", "one");
+  await hub.sync();
+  write(hub, volume, "last", "two");
+  await hub.sync();
+  await mac.api("/v1/backup", { enabled: true, path: path.join(root, "backup") });
+  await mac.sync();
+  const backup = mac.engine.openBackup();
+  const request = backup.json.bind(backup);
+  let pages = 0;
+  backup.json = async (route, ...args) => {
+    const page = await request(route, ...args);
+    if (!route.includes("retained=1") || ++pages > 1) return page;
+    const next = hub.engine.store.current(volume.id, "first").rev;
+    await hub.api("/v1/delete-share", { id: volume.id, confirmedName: volume.name });
+    return { revs: page.revs.filter((rev) => rev <= next), next };
+  };
+  backup.prunedAt = 0;
+  await mac.sync();
+  assert.equal(mac.engine.backupState().error, null);
+  assert.equal(pages, 2);
+  assert.equal(backedUp(mac, volume, "first"), "one");
+  assert.equal(backedUp(mac, volume, "last"), "two");
+});
+
+test("backup cleanup keeps a verification failure when a share disappears before the retained list", async (t) => {
+  const { root, hub, volume, connect } = await setup(t);
+  const { recoverBackup } = await import("../packages/daemon/recovery.js");
+  const mac = await connect("backup-deleted");
+  const destination = path.join(root, "backup");
+  write(hub, volume, "note", "original");
+  await hub.sync();
+  await mac.api("/v1/backup", { enabled: true, path: destination });
+  await mac.sync();
+  write(hub, volume, "note", "replacement");
+  await hub.sync();
+  const backup = mac.engine.openBackup();
+  const request = backup.json.bind(backup);
+  backup.download = async () => {
+    throw new Error("Downloaded content failed integrity verification");
+  };
+  backup.json = async (route, ...args) => {
+    if (route.includes("retained=1"))
+      await hub.api("/v1/delete-share", { id: volume.id, confirmedName: volume.name });
+    return request(route, ...args);
+  };
+  backup.prunedAt = 0;
+  await mac.sync();
+  assert.match(mac.engine.backupState().error, /failed verification/);
+  assert.equal(backedUp(mac, volume, "note"), "original");
+  mac.engine.closeBackup();
+  assert.throws(() => recoverBackup(path.join(destination, "state"), path.join(root, "recovered")), /latest version of 1 file is damaged/);
+});
+
+test("backup cleanup keeps the last good copy of a damaged replacement while other paths prune", async (t) => {
+  const { root, hub, volume, connect } = await setup(t);
+  const mac = await connect("backup-damage");
+  write(hub, volume, "note", "good");
+  write(hub, volume, "other", "obsolete");
+  await hub.sync();
+  await mac.api("/v1/backup", { enabled: true, path: path.join(root, "backup") });
+  await mac.sync();
+  const backup = mac.engine.openBackup();
+  const download = backup.download.bind(backup);
+  write(hub, volume, "note", "new note");
+  write(hub, volume, "other", "new other");
+  await hub.sync();
+  await pruneOldVersions(hub, volume);
+  backup.download = async (hash, size) => {
+    if (hash === digest("new note"))
+      throw Object.assign(new Error("Downloaded content failed integrity verification"), { status: 409 });
+    return download(hash, size);
+  };
+  backup.prunedAt = 0;
+  await mac.sync();
+  assert.match(mac.engine.backupState().error, /failed verification/);
+  assert.equal(backedUp(mac, volume, "note"), "good");
+  assert.equal(fs.existsSync(backup.store.blob(digest("obsolete"))), false);
+  backup.download = download;
+  backup.scrubbedAt = backup.prunedAt = 0;
+  await mac.sync();
+  assert.equal(mac.engine.backupState().error, null);
+  assert.equal(backedUp(mac, volume, "note"), "new note");
+  assert.equal(fs.existsSync(backup.store.blob(digest("good"))), false);
 });
 
 test("a damaged object never stops the backup or counts as backed up, and is retried until it verifies", async (t) => {

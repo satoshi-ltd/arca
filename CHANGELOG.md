@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.53 — 2026-12-30
+
+- Full backup cleanup keeps the last good copy of a file if the hub replaces it during a backup or the new copy fails verification.
+
+Needs: desktop build
+
 ## 0.10.52 — 2026-12-25
 
 - A converted video (an MKV, or audio the player cannot take) no longer stops after a few minutes: the hub or this computer keeps the stream's playlist growing while it holds the conversion back.

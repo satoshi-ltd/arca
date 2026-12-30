@@ -2028,7 +2028,7 @@ export class Engine {
               revision: damaged === null ? through : Math.min(through, damaged - 1),
               hold: damaged,
             });
-          await this.pruneBackup(listed);
+          await this.pruneBackup(listed, through);
           this.damage = this.damagedMessage();
         }
       }
@@ -2234,33 +2234,53 @@ export class Engine {
     return parts.join(" ") || null;
   }
   // Mirrors the hub's retention: drop what the hub pruned, but keep deleted shares and never empty a folder.
-  async pruneBackup(listed) {
+  async pruneBackup(listed, through) {
     if (
       !this.hubListsRetained ||
+      !Number.isSafeInteger(through) ||
       Date.now() - (this.prunedAt || 0) < 6 * 3600000
     )
       return;
     this.prunedAt = Date.now();
     const s = this.store;
     const retained = new Set();
-    let after = 0;
-    do {
+    let after = 0, ahead = false;
+    while (true) {
       const page = await this.json(`/v1/archive?retained=1&after=${after}`);
       if (!Array.isArray(page.revs)) return;
-      for (const rev of page.revs) retained.add(rev);
+      for (const rev of page.revs) {
+        if (rev > through) ahead = true;
+        retained.add(rev);
+      }
+      if (!page.next) break;
       after = page.next;
-    } while (after);
-    const rows = s.db
-      .prepare("SELECT rev,row FROM backup_history")
-      .all()
-      .map((r) => ({ rev: r.rev, volume: JSON.parse(r.row).volume }));
-    const covered = new Set(
-      rows.filter((r) => retained.has(r.rev)).map((r) => r.volume),
-    );
-    const remove = rows.filter(
-      (r) =>
-        listed.has(r.volume) && covered.has(r.volume) && !retained.has(r.rev),
-    );
+    }
+    const damaged = s.db.prepare("SELECT rev,row,missing FROM backup_damaged").all();
+    if (after || damaged.length) {
+      // A share can leave the archive between pages or before a damage marker is cleared.
+      const { volumes } = await this.json("/v1/catalog");
+      listed = new Set(volumes.filter((v) => !v.video && listed.has(v.id)).map((v) => v.id));
+    }
+    const key = (row) => JSON.stringify([row.volume, row.path]);
+    const waiting = new Set(damaged.filter((r) => retained.has(r.rev)).map((r) => key(JSON.parse(r.row))));
+    const protectedPaths = new Set();
+    const covered = new Set();
+    const candidates = [];
+    for (const { rev, row } of s.db.prepare("SELECT rev,row FROM backup_history ORDER BY rev DESC").iterate()) {
+      const entry = JSON.parse(row);
+      if (!listed.has(entry.volume)) continue;
+      if (retained.has(rev)) covered.add(entry.volume);
+      // Retained IDs beyond the archive could replace any path. Keep its newest verified row, even a deletion.
+      if (ahead || waiting.size) {
+        const id = key(entry);
+        if ((ahead || waiting.has(id)) && !protectedPaths.has(id)) {
+          protectedPaths.add(id);
+          continue;
+        }
+      }
+      if (!retained.has(rev)) candidates.push({ rev, volume: entry.volume });
+    }
+    const remove = candidates.filter((r) => covered.has(r.volume));
     if (remove.length) {
       s.db.exec("BEGIN IMMEDIATE");
       try {
@@ -2272,9 +2292,9 @@ export class Engine {
         throw e;
       }
     }
-    for (const r of s.db.prepare("SELECT rev,row,missing FROM backup_damaged").all()) {
+    for (const r of damaged) {
       const listedVolume = listed.has(JSON.parse(r.row).volume);
-      if ((listedVolume && !retained.has(r.rev)) || (!listedVolume && r.missing))
+      if ((listedVolume && !ahead && !retained.has(r.rev)) || (!listedVolume && r.missing))
         s.db.prepare("DELETE FROM backup_damaged WHERE rev=?").run(r.rev);
     }
     const keep = new Set(

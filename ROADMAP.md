@@ -1,6 +1,6 @@
 # Arca roadmap
 
-Updated 2026-12-22 · Phase 1 release.
+Updated 2026-12-30 · Phase 1 release.
 
 This is the task pool. [SPEC.md](SPEC.md) owns current state, contracts, operations and the design system; [CHANGELOG.md](CHANGELOG.md) records what each version shipped; [AGENTS.md](AGENTS.md) defines the autonomous workflow that consumes this file.
 
@@ -97,6 +97,9 @@ Each ends with JavaScript and contract tests and needs a maintainer build; appro
 
 ### Reliability — normal
 
+- **BACKUP-SHARED-DAMAGE** — A failed repair flags every revision sharing the damaged object
+  `bug · agent · normal` · small
+  If a verified object becomes corrupt on disk and a second path needs the same hash, a failed download flags only the new revision until the periodic check reaches the first one. Accept: a test corrupts the object between checks, fails its download, verifies both revisions are marked damaged immediately and confirms that a successful retry repairs both.
 - **MOB-VIDEO-RELINK** — A phone does not upload a film again when its folder becomes a Movies & TV library
   `bug · agent · normal` · medium
   Found by the review of VIDEO-RELINK-UPLOAD, by reading only. The phone drops its cached hashes as soon as the catalog says the folder is a library, compares the new fingerprints with its old hashes, copies each film into its objects and uploads it before the hub's rows arrive; it also ignores the catalog's `fingerprinting`. Accept: a phone that keeps the folder waits while the hub fingerprints it and takes the hub's rows before queueing anything, and a test counts no upload and no copy.
